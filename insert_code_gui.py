@@ -266,10 +266,14 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         f.pack(side="bottom", fill="x")
         ttk.Button(f, text="Preview colors", command=self.preview_colors).pack(side="left")
         ttk.Button(f, text="Insert code", command=self.insert).pack(side="left", padx=8)
-        ttk.Button(f, text="Quit", command=self.destroy).pack(side="left")
+        ttk.Button(f, text="Structured text…", command=self.open_structured).pack(side="left")
+        ttk.Button(f, text="Quit", command=self.destroy).pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready — choose a document and paste or load some code.")
         ttk.Label(f, textvariable=self.status, anchor="w", relief="sunken", padding=4
                   ).pack(side="right", fill="x", expand=True)
+
+    def _output_target(self):
+        return self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
 
     # ---------- settings, drag & drop, code input ----------
 
@@ -528,6 +532,23 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             raise ValueError("Background must be a 6-digit hex color, e.g. F7F7F7")
         return theme, self.font_var.get().strip() or default_font(), size * 2, fill
 
+    def open_structured(self):
+        doc = self.doc_var.get().strip()
+        if not doc or not os.path.isfile(doc):
+            messagebox.showerror("Structured text", "Choose a valid Word document first.")
+            return
+        if self.selected is None:
+            messagebox.showerror(
+                "Structured text", "Click a line in the preview to choose where to insert.")
+            return
+        try:
+            _, data = engine.load(doc)
+            styles = ["Normal"] + engine.read_heading_styles(data)
+        except Exception as exc:
+            messagebox.showerror("Structured text", str(exc))
+            return
+        StructuredDialog(self, doc, self.selected, styles)
+
     def preview_colors(self):
         try:
             code = self._code()
@@ -587,7 +608,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                         % (exc.lineno, exc.msg)):
                     return
             theme, font_name, size, fill = self._style()
-            out = self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
+            out = self._output_target()
             count, backup_path = engine.insert_code(
                 doc, code, inserted_at, out=out, theme=theme,
                 font=font_name, size=size, fill=fill,
@@ -603,6 +624,156 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.status.set("Inserted %d lines into %s" % (count, os.path.basename(target)))
         self.refresh()
         self.select_row(inserted_at + 1, scroll=True)
+
+
+NUMBERING_LABELS = [
+    ("None", None),
+    ("Continue previous", "continue"),
+    ("1. 2. 3.", "decimal"),
+    ("a) b) c)", "lowerLetter"),
+    ("A) B) C)", "upperLetter"),
+    ("i) ii) iii)", "lowerRoman"),
+    ("• bullet", "bullet"),
+]
+NUMBERING_MAP = dict(NUMBERING_LABELS)
+
+
+class StructuredDialog(tk.Toplevel):
+    """Compose headings and numbered items in one insertion."""
+
+    def __init__(self, parent, doc, insert_at, styles):
+        super().__init__(parent)
+        self.parent_app = parent
+        self.doc = doc
+        self.insert_at = insert_at
+        self.styles = styles
+        self.row_frames = []
+        self.title("Structured text — headings and lists")
+        self.geometry("740x540")
+        self.minsize(640, 420)
+        self.transient(parent)
+        self._build()
+        self.add_row({"style": "Normal", "numbering": "A) B) C)", "level": "1"})
+
+    def _build(self):
+        ttk.Label(self, text="Each row becomes one paragraph, inserted in order after the "
+                  "selected paragraph. Mix lists and headings freely.",
+                  wraplength=700).pack(anchor="w", padx=12, pady=(10, 6))
+
+        style_bar = ttk.LabelFrame(self, text=" Text style ", padding=6)
+        style_bar.pack(fill="x", padx=12)
+        ttk.Label(style_bar, text="Font:").grid(row=0, column=0, sticky="w", padx=(0, 5))
+        self.font_var = tk.StringVar(value=self.parent_app.font_var.get() or default_font())
+        ttk.Combobox(style_bar, textvariable=self.font_var, width=20,
+                     values=["Consolas", "Courier New", "DejaVu Sans Mono",
+                             "Liberation Mono", "Menlo", "Calibri", "Arial"]
+                     ).grid(row=0, column=1)
+        ttk.Label(style_bar, text="Size (pt):").grid(row=0, column=2, sticky="w", padx=(14, 5))
+        self.size_var = tk.StringVar(value=self.parent_app.size_var.get())
+        ttk.Spinbox(style_bar, from_=8, to=24, textvariable=self.size_var, width=5
+                    ).grid(row=0, column=3)
+        self.bold_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(style_bar, text="Bold headings", variable=self.bold_var
+                        ).grid(row=0, column=4, sticky="w", padx=(14, 0))
+        ttk.Label(style_bar, text="Color:").grid(row=1, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
+        self.color_var = tk.StringVar(value="")
+        ttk.Entry(style_bar, textvariable=self.color_var, width=12).grid(row=1, column=1, sticky="w", pady=(6, 0))
+        ttk.Label(style_bar, text="optional hex, no #", foreground="#666666"
+                  ).grid(row=1, column=2, columnspan=3, sticky="w", padx=(10, 0), pady=(6, 0))
+
+        head = ttk.Frame(self)
+        head.pack(fill="x", padx=12, pady=(10, 2))
+        for label, width in (("Text", 36), ("Style", 14), ("Numbering", 16), ("Level", 5)):
+            ttk.Label(head, text=label, width=width, anchor="w").pack(side="left", padx=4)
+        ttk.Label(head, text="", width=3).pack(side="left")
+
+        area = ttk.Frame(self)
+        area.pack(fill="both", expand=True, padx=12, pady=4)
+        self.row_canvas = tk.Canvas(area, highlightthickness=0)
+        sb = ttk.Scrollbar(area, orient="vertical", command=self.row_canvas.yview)
+        self.row_canvas.configure(yscrollcommand=sb.set)
+        self.rows_frame = ttk.Frame(self.row_canvas)
+        self.canvas_window = self.row_canvas.create_window(
+            (0, 0), window=self.rows_frame, anchor="nw")
+        self.row_canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.rows_frame.bind(
+            "<Configure>", lambda e: self.row_canvas.configure(scrollregion=self.row_canvas.bbox("all")))
+        self.row_canvas.bind(
+            "<Configure>", lambda e: self.row_canvas.itemconfigure(self.canvas_window, width=e.width))
+
+        buttons = ttk.Frame(self)
+        buttons.pack(fill="x", padx=12, pady=(4, 10))
+        ttk.Button(buttons, text="Add row", command=self.add_row).pack(side="left")
+        ttk.Button(buttons, text="Insert", command=self.insert).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="left")
+
+    def add_row(self, values=None):
+        values = values or {}
+        f = ttk.Frame(self.rows_frame)
+        f.pack(fill="x", pady=2)
+        text = ttk.Entry(f, width=36)
+        text.insert(0, values.get("text", ""))
+        text.pack(side="left", padx=4)
+        style = ttk.Combobox(f, values=self.styles, width=14, state="readonly")
+        style.set(values.get("style", "Normal"))
+        style.pack(side="left", padx=4)
+        numbering = ttk.Combobox(f, values=[label for label, _ in NUMBERING_LABELS],
+                                 width=16, state="readonly")
+        numbering.set(values.get("numbering", "None"))
+        numbering.pack(side="left", padx=4)
+        level = ttk.Spinbox(f, from_=1, to=4, width=4)
+        level.set(values.get("level", "1"))
+        level.pack(side="left", padx=4)
+        ttk.Button(f, text="×", width=3, command=lambda: self.remove_row(f)).pack(side="left")
+        self.row_frames.append((f, text, style, numbering, level))
+
+    def remove_row(self, frame):
+        for i, row in enumerate(self.row_frames):
+            if row[0] is frame:
+                frame.destroy()
+                self.row_frames.pop(i)
+                return
+
+    def _gather(self):
+        blocks = []
+        for _, text, style, numbering, level in self.row_frames:
+            value = text.get().strip()
+            if not value:
+                continue
+            blocks.append({
+                "text": value,
+                "style": None if style.get() == "Normal" else style.get(),
+                "numbering": NUMBERING_MAP.get(numbering.get()),
+                "level": int(level.get()) - 1,
+            })
+        return blocks
+
+    def insert(self):
+        blocks = self._gather()
+        if not blocks:
+            messagebox.showwarning("Structured text", "Add at least one non-empty row.")
+            return
+        try:
+            size = int(self.size_var.get())
+            color = self.color_var.get().strip().lstrip("#") or None
+            if color and len(color) != 6:
+                raise ValueError("Color must be a 6-digit hex value")
+            count, backup_path = engine.insert_structured(
+                self.doc, self.insert_at, blocks,
+                out=self.parent_app._output_target(),
+                backup=self.parent_app.backup_var.get(),
+                font=self.font_var.get().strip() or default_font(),
+                size=size * 2, bold_headings=self.bold_var.get(), color=color)
+        except Exception as exc:
+            messagebox.showerror("Structured text", str(exc))
+            return
+
+        self.destroy()
+        self.parent_app.status.set("Inserted %d structured paragraph(s)" % count)
+        self.parent_app.refresh()
+        self.parent_app.select_row(min(self.insert_at + count,
+                                       len(self.parent_app.rows) - 1))
 
 
 def main():

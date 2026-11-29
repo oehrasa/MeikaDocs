@@ -25,6 +25,17 @@ from pygments.token import Token
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+NUMBERING_PART = "word/numbering.xml"
+STYLES_PART = "word/styles.xml"
+
+# Numbering formats offered by the GUI, mapped to WordprocessingML numFmt values.
+NUMBERING_FORMATS = {
+    "decimal": "decimal",
+    "lowerLetter": "lowerLetter",
+    "upperLetter": "upperLetter",
+    "lowerRoman": "lowerRoman",
+    "bullet": "bullet",
+}
 
 
 def qn(tag):
@@ -170,6 +181,132 @@ def save(path, infos, data):
         raise
 
 
+def _finish_write(docx_path, target, infos, data, backup):
+    """Create an optional .bak, then write the package atomically."""
+    backup_path = None
+    if backup and os.path.abspath(target) == os.path.abspath(docx_path):
+        backup_path = docx_path + ".bak"
+        shutil.copyfile(docx_path, backup_path)
+    save(target, infos, data)
+    return backup_path
+
+
+def read_heading_styles(data):
+    """Return the Heading style IDs actually present in the document."""
+    root = etree.fromstring(data[STYLES_PART])
+    ids = []
+    for style in root.iter(qn("w:style")):
+        sid = style.get(qn("w:styleId"))
+        if sid and sid.startswith("Heading") and sid[len("Heading"):].isdigit():
+            ids.append(sid)
+    return sorted(ids, key=lambda s: int(s[len("Heading"):]))
+
+
+def _next_id(root, tag, attr):
+    used = []
+    for el in root.iter(qn(tag)):
+        value = el.get(qn(attr))
+        if value and value.isdigit():
+            used.append(int(value))
+    return max(used, default=0) + 1
+
+
+def _lvl_text(fmt, level):
+    if fmt == "bullet":
+        return "\u2022"
+    return "%%%d." % level
+
+
+def ensure_numbering(data, fmt, level):
+    """Return a numId for fmt at level, creating a definition if necessary."""
+    if fmt not in NUMBERING_FORMATS:
+        raise ValueError("Unsupported numbering format: %s" % fmt)
+    if NUMBERING_PART not in data:
+        raise ValueError("This document has no word/numbering.xml")
+    root = etree.fromstring(data[NUMBERING_PART])
+
+    abstract = None
+    for candidate in root.findall(qn("w:abstractNum")):
+        if any((lvl.find(qn("w:numFmt")) is not None and
+                lvl.find(qn("w:numFmt")).get(qn("w:val")) == fmt)
+               for lvl in candidate.findall(qn("w:lvl"))):
+            abstract = candidate
+            break
+
+    if abstract is None:
+        abstract_id = _next_id(root, "w:abstractNum", "w:abstractNumId")
+        abstract = etree.Element(qn("w:abstractNum"))
+        abstract.set(qn("w:abstractNumId"), str(abstract_id))
+        etree.SubElement(abstract, qn("w:multiLevelType")).set(qn("w:val"), "hybridMultilevel")
+        for i in range(9):
+            lvl = etree.SubElement(abstract, qn("w:lvl"))
+            lvl.set(qn("w:ilvl"), str(i))
+            etree.SubElement(lvl, qn("w:start")).set(qn("w:val"), "1")
+            etree.SubElement(lvl, qn("w:numFmt")).set(qn("w:val"), fmt)
+            etree.SubElement(lvl, qn("w:lvlText")).set(
+                qn("w:val"), _lvl_text(fmt, i + 1))
+            etree.SubElement(lvl, qn("w:lvlJc")).set(qn("w:val"), "left")
+            ppr = etree.SubElement(lvl, qn("w:pPr"))
+            ind = etree.SubElement(ppr, qn("w:ind"))
+            ind.set(qn("w:left"), str(720 * (i + 1)))
+            ind.set(qn("w:hanging"), "360")
+        # Schema order: all abstractNum elements must precede num elements.
+        first_num = root.find(qn("w:num"))
+        if first_num is not None:
+            root.insert(list(root).index(first_num), abstract)
+        else:
+            root.append(abstract)
+
+    num_id = _next_id(root, "w:num", "w:numId")
+    num = etree.SubElement(root, qn("w:num"))
+    num.set(qn("w:numId"), str(num_id))
+    ref = etree.SubElement(num, qn("w:abstractNumId"))
+    ref.set(qn("w:val"), abstract.get(qn("w:abstractNumId")))
+    data[NUMBERING_PART] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return str(num_id)
+
+
+def find_adjacent_num_id(body, after_index):
+    """Reuse the numbering instance of the paragraph before/after insertion."""
+    for i in (after_index, after_index + 1):
+        if 0 <= i < len(body) and body[i].tag == qn("w:p"):
+            node = body[i].find(".//" + qn("w:numId"))
+            if (node is not None and node.get(qn("w:val"))
+                    and node.get(qn("w:val")) != "0"):
+                return node.get(qn("w:val"))
+    return None
+
+
+def structured_paragraph(text, style=None, num_id=None, level=0,
+                         font=None, size=20, bold=False, color=None):
+    """Build one paragraph for a heading or list item."""
+    p = etree.Element(qn("w:p"))
+    ppr = etree.SubElement(p, qn("w:pPr"))
+    if style:
+        etree.SubElement(ppr, qn("w:pStyle")).set(qn("w:val"), style)
+    if num_id is not None:
+        numpr = etree.SubElement(ppr, qn("w:numPr"))
+        etree.SubElement(numpr, qn("w:ilvl")).set(qn("w:val"), str(level))
+        etree.SubElement(numpr, qn("w:numId")).set(qn("w:val"), str(num_id))
+    run = etree.SubElement(p, qn("w:r"))
+    rpr = etree.SubElement(run, qn("w:rPr"))
+    if font:
+        fonts = etree.SubElement(rpr, etree.QName(W, "rFonts"))
+        for attr in ("ascii", "hAnsi", "cs"):
+            fonts.set(qn("w:" + attr), font)
+    etree.SubElement(rpr, qn("w:sz")).set(qn("w:val"), str(size))
+    etree.SubElement(rpr, qn("w:szCs")).set(qn("w:val"), str(size))
+    if bold:
+        etree.SubElement(rpr, qn("w:b"))
+    if color:
+        etree.SubElement(rpr, qn("w:color")).set(qn("w:val"), color)
+    node = etree.SubElement(run, qn("w:t"))
+    node.set(XML_SPACE, "preserve")
+    node.text = text
+    return p
+
+
 def describe_body(path):
     """Return [(index, text, is_image), ...] for every body child."""
     _, data = load(path)
@@ -215,14 +352,56 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
     target = out or docx_path
-    backup_path = None
-    overwriting_original = (os.path.abspath(target) == os.path.abspath(docx_path))
-    if backup and overwriting_original:
-        backup_path = docx_path + ".bak"
-        shutil.copyfile(docx_path, backup_path)
-
-    save(target, infos, data)
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
     return len(lines), backup_path
+
+
+def insert_structured(docx_path, after_index, blocks, out=None, backup=True,
+                      font=None, size=20, bold_headings=True, color=None):
+    """Insert headings/list items. Returns (block_count, backup_path).
+
+    Each block is a dict: text, style (None or a styleId), numbering
+    (None, "continue", or a NUMBERING_FORMATS key), level (0-based).
+    """
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    children = list(body)
+    if not 0 <= after_index < len(children):
+        raise IndexError("index %d out of range" % after_index)
+
+    # Numbering introduced earlier in this same batch can be continued too.
+    active_num_id = find_adjacent_num_id(children, after_index)
+
+    for offset, block in enumerate(blocks, start=1):
+        style = block.get("style") or None
+        numbering = block.get("numbering") or None
+        level = int(block.get("level", 0) or 0)
+        num_id = None
+        if numbering == "continue":
+            num_id = active_num_id
+            if num_id is None:
+                raise ValueError(
+                    "No numbered paragraph found next to the insertion point; "
+                    "choose a numbering format instead of 'Continue previous'.")
+        elif numbering:
+            num_id = ensure_numbering(data, numbering, level)
+            active_num_id = num_id
+        else:
+            # Suppress numbering inherited from a heading style (numId 0 = none).
+            num_id = "0"
+        bold = bool(bold_headings and style and style.startswith("Heading"))
+        body.insert(after_index + offset,
+                    structured_paragraph(block.get("text", ""), style, num_id,
+                                         level, font, size, bold, color))
+
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    return len(blocks), backup_path
 
 
 def main():

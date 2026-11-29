@@ -15,6 +15,8 @@ I made this out of frustation with libre
 - Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
 - Live **Preview colors** before writing anything
 - Remembers your theme, font, size, background, and output choice between runs
+- **Structured text** dialog for inserting headings and numbered lists (including
+  mixed A/B/C lists and headings in one insertion)
 - Three themes: `Editor (Geany-like)`, `Dark`, and `Plain black`
 - Adjustable font, font size, and background color
 - Overwrite the document (optional `.bak` backup) or save to a new file
@@ -97,6 +99,27 @@ launched from another location via a full path or a desktop shortcut.
    **Create .bak backup** is checked by default; untick it to overwrite without a
    backup (no backup is ever made when saving to a different file).
 6. Click **Preview colors** to check the result, then **Insert code**.
+
+## Headings and lists
+
+Click **Structured text…** in the button bar to open a small dialog. Each row
+becomes one paragraph, inserted in order after the selected paragraph, so you can
+mix an `A., B., C.` list with a heading in a single operation.
+
+| Field | Meaning |
+| --- | --- |
+| Text | The paragraph text |
+| Style | `Normal` or a Heading style detected in your document |
+| Numbering | `None`, `Continue previous`, `1. 2. 3.`, `a) b) c)`, `A) B) C)`, `i) ii) iii)`, bullet |
+| Level | List level 1–4 |
+
+The dialog also sets the font, size, optional text color, and whether headings are
+bold. **Continue previous** reuses the numbering instance beside the insertion
+point (or earlier in the same batch). If a format is not yet defined in the
+document, the tool adds a minimal numbering definition to `numbering.xml`.
+
+This feature is currently validated for **LibreOffice** rendering; Microsoft Word
+may render list indentation slightly differently.
 
 ## Settings
 
