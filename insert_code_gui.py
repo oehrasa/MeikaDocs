@@ -12,6 +12,7 @@ import json
 import os
 import platform
 import sys
+import tempfile
 import tkinter as tk
 from tkinter import (colorchooser, filedialog, messagebox, ttk,
                      font as tkfont)
@@ -85,6 +86,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.code_flags = set()       # indexes of inserted code-block paragraphs
         self.folded_rows = {}         # display line -> first index of folded block
         self.expanded_blocks = set()  # blocks forced open while folding is on
+        self.history = []             # snapshots for Undo
         self._settings_ready = False
         self._syntax_after = None
 
@@ -118,7 +120,18 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if DND_AVAILABLE:
             self.drop_target_register(DND_FILES)
             self.dnd_bind("<<Drop>>", self.on_drop)
+        for sequence, command in (
+                ("<Control-s>", lambda e: self.save()),
+                ("<Control-Shift-S>", lambda e: self.save_as()),
+                ("<Control-r>", lambda e: self.reload_document()),
+                ("<Control-f>", lambda e: self._focus_search())):
+            self.bind(sequence, command)
         self._schedule_syntax_check()
+
+    def _focus_search(self):
+        if getattr(self, "search_entry", None) is not None:
+            self.search_entry.focus_set()
+            self.search_entry.select_range(0, "end")
 
     def destroy(self):
         """Cancel pending timers before closing to avoid Tcl callback errors."""
@@ -192,23 +205,26 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ttk.Label(bar, text="Find:").pack(side="left")
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *_: self.refresh_matches())
-        entry = ttk.Entry(bar, textvariable=self.search_var, width=28)
+        self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=28)
+        entry = self.search_entry
         entry.pack(side="left", padx=(4, 4))
         entry.bind("<Return>", lambda *_: self.find_next(1))
         ttk.Button(bar, text="◀", width=3, command=lambda: self.find_next(-1)).pack(side="left")
         ttk.Button(bar, text="▶", width=3, command=lambda: self.find_next(1)).pack(side="left")
+        self.fold_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text="Fold code", variable=self.fold_var,
+                        command=self._on_fold_changed).pack(side="right", padx=(0, 8))
+        self.skip_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text="Hide blank", variable=self.skip_var,
+                        command=self.rebuild_preview).pack(side="right")
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))
         ttk.Button(options, text="Edit code block", command=self.edit_code_block
                    ).pack(side="left")
         ttk.Button(options, text="Match prev heading",
                    command=self.match_previous_heading).pack(side="left", padx=6)
-        self.fold_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text="Fold code blocks", variable=self.fold_var,
-                        command=self._on_fold_changed).pack(side="left", padx=(12, 0))
-        self.skip_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text="Hide blanks", variable=self.skip_var,
-                        command=self.rebuild_preview).pack(side="left", padx=(8, 0))
+        ttk.Button(options, text="Fix headings",
+                   command=self.fix_heading_lists).pack(side="left", padx=6)
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -249,7 +265,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.font_var = tk.StringVar(value=default_font())
         ttk.Combobox(f, textvariable=self.font_var, width=18,
                      values=["Consolas", "Courier New", "DejaVu Sans Mono",
-                             "Liberation Mono", "Menlo", "Monospace"]
+                             "Liberation Mono", "Menlo", "Times New Roman", "Monospace"]
                      ).grid(row=0, column=3)
 
         ttk.Label(f, text="Size (pt):").grid(row=0, column=4, sticky="w", padx=(14, 5))
@@ -289,7 +305,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ttk.Button(f, text="Insert code", command=self.insert).pack(side="left", padx=8)
         ttk.Button(f, text="Structured text…", command=self.open_structured).pack(side="left")
         ttk.Button(f, text="Refresh", command=self.reload_document).pack(side="left")
-        ttk.Button(f, text="Save", command=self.save).pack(side="left")
+        ttk.Button(f, text="Undo", command=self.undo).pack(side="left", padx=6)
+        ttk.Button(f, text="Restore .bak", command=self.restore_backup).pack(side="left")
+        ttk.Button(f, text="Save", command=self.save).pack(side="left", padx=6)
         ttk.Button(f, text="Save As…", command=self.save_as).pack(side="left")
         ttk.Button(f, text="Quit", command=self.destroy).pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready — choose a document and paste or load some code.")
@@ -367,6 +385,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             filetypes=[("Word document", "*.docx")])
         if path:
             self.doc_var.set(path)
+            self.last_output = None
             self._last_doc_dir = os.path.dirname(path)
             self.refresh()
             self.save_settings()
@@ -379,6 +398,61 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if path:
             self.out_var.set(path)
             self.mode_var.set("saveas")
+
+    def _record_history(self, source, description):
+        """Keep a snapshot of a file before it is changed."""
+        if not source or not os.path.isfile(source):
+            return
+        fd, path = tempfile.mkstemp(prefix="insert-code-undo-", suffix=".docx")
+        os.close(fd)
+        try:
+            engine.copy_document(source, path)
+        except Exception:
+            if os.path.exists(path):
+                os.unlink(path)
+            return
+        self.history.append((path, description))
+        while len(self.history) > 10:
+            old, _ = self.history.pop(0)
+            if os.path.exists(old):
+                os.unlink(old)
+
+    def undo(self):
+        """Restore the most recent pre-change snapshot."""
+        if not self.history:
+            messagebox.showwarning("Undo", "Nothing to undo in this session.")
+            return
+        path, description = self.history.pop()
+        target = self.last_output or self.doc_var.get().strip()
+        try:
+            engine.copy_document(path, target)
+        except Exception as exc:
+            messagebox.showerror("Undo", str(exc))
+            return
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        self.refresh()
+        self.status.set("Undid: " + description)
+
+    def restore_backup(self):
+        """Replace the current document with its .bak copy."""
+        target = self.last_output or self.doc_var.get().strip()
+        backup = target + ".bak" if target else ""
+        if not backup or not os.path.isfile(backup):
+            messagebox.showwarning("Restore", "No .bak file for this document.")
+            return
+        if not messagebox.askyesno(
+                "Restore", "Replace the current document with its .bak backup?"):
+            return
+        self._record_history(target, "before restore")
+        try:
+            engine.copy_document(backup, target)
+        except Exception as exc:
+            messagebox.showerror("Restore", str(exc))
+            return
+        self.refresh()
+        self.status.set("Restored from " + os.path.basename(backup))
 
     def reload_document(self):
         """Re-read the current document from disk (picks up external edits)."""
@@ -560,6 +634,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
         idx = self.selected
         source = self.last_output or self.doc_var.get().strip()
+        self._record_history(source, "match heading numbering")
         try:
             backup_path = engine.set_paragraph_numbering(
                 source, idx, previous[1]["num_id"], previous[1]["ilvl"],
@@ -574,6 +649,48 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.select_row(idx)
         self.preview.see("%d.0" % (self.display_rows.index(idx) + 1)
                          if idx in self.display_rows else "1.0")
+
+    def fix_heading_lists(self):
+        """Detect headings of one style on different lists and unify them."""
+        source = self.last_output or self.doc_var.get().strip()
+        if not source or not os.path.isfile(source):
+            messagebox.showwarning("Fix headings", "No document loaded.")
+            return
+        try:
+            _, data = engine.load(source)
+            rows = engine.describe_paragraphs(data)
+        except Exception as exc:
+            messagebox.showerror("Fix headings", str(exc))
+            return
+        groups = {}
+        for info in rows.values():
+            style = info.get("style") or ""
+            if style.startswith("Heading") and info.get("text", "").strip():
+                groups.setdefault(style, set()).add(info.get("num_id"))
+        mismatched = {s: ids for s, ids in groups.items()
+                      if len({x for x in ids if x and x != "0"}) > 1}
+        if not mismatched:
+            messagebox.showinfo("Fix headings",
+                                "Each heading style already uses a single list.")
+            return
+        detail = "\n".join(
+            "%s: %s" % (style, ", ".join(str(x) for x in ids))
+            for style, ids in sorted(mismatched.items()))
+        if not messagebox.askyesno(
+                "Fix headings",
+                "These heading styles use several lists:\n\n" + detail +
+                "\n\nUnify them onto one list per style?"):
+            return
+        self._record_history(source, "fix heading lists")
+        try:
+            fixed, master = engine.fix_heading_numbering(
+                source, out=self._output_target(), backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror("Fix headings", str(exc))
+            return
+        self.last_output = self._output_target() or source
+        self.refresh()
+        self.status.set("Fixed %d headings (list N%s)" % (len(fixed), master))
 
     def _on_fold_changed(self):
         """Toggling folding starts fresh: no block stays expanded."""
@@ -828,6 +945,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                     return
             theme, font_name, size, fill = self._style()
             out = self._output_target()
+            self._record_history(source, "replace code block" if replacing else "insert code")
             if replacing:
                 count, backup_path = engine.replace_code_block(
                     source, start, old_count, code, out=out, theme=theme,
@@ -914,7 +1032,8 @@ class StructuredDialog(tk.Toplevel):
         style_bar = ttk.LabelFrame(self, text=" Text style ", padding=6)
         style_bar.pack(fill="x", padx=12)
         font_list = ["Consolas", "Courier New", "DejaVu Sans Mono",
-                     "Liberation Mono", "Menlo", "Calibri", "Arial"]
+                     "Liberation Mono", "Menlo", "Times New Roman",
+                     "Calibri", "Arial"]
         ttk.Label(style_bar, text="Body font:").grid(row=0, column=0, sticky="w", padx=(0, 5))
         self.font_var = tk.StringVar(value=self.parent_app.font_var.get() or default_font())
         ttk.Combobox(style_bar, textvariable=self.font_var, width=20,
@@ -1067,6 +1186,9 @@ class StructuredDialog(tk.Toplevel):
             color = self.color_var.get().strip().lstrip("#") or None
             if color and len(color) != 6:
                 raise ValueError("Color must be a 6-digit hex value")
+            target = self.parent_app._output_target() or self.doc
+            self.parent_app._record_history(
+                target, "edit paragraph" if editing else "insert structured text")
             if editing:
                 block = blocks[0]
                 _, backup_path = engine.edit_paragraph(

@@ -16,6 +16,10 @@ I made this out of frustation with libre
 - Click any line in a plain-text document preview to choose the insertion point
 - Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
 - Live **Preview colors** before writing anything
+- **Fix headings** detects heading styles using several numbering lists and unifies
+  them in one click
+- **Undo** and **Restore .bak** buttons for recovering from a bad change
+- Keyboard shortcuts: Ctrl+S, Ctrl+Shift+S, Ctrl+R, Ctrl+F
 - **Refresh** button reloads the document from disk to pick up external edits
 - Headings are colour-coded in the preview with their numbering ID, plus
   **Match prev heading** to connect broken A/B/C sequences
@@ -155,8 +159,15 @@ each heading is highlighted and shows a badge like `[H4 · N17]`:
   N are *not* connected.
 
 To connect one, select it and click **Match prev heading** — it re-points the
-selected heading at the previous heading's list. Click **Refresh** in the button
-bar to reload the document from disk after editing it in LibreOffice or Word.
+selected heading at the previous heading's list. **Fix headings** scans the whole
+document and unifies every heading style onto one list. **Undo** rolls back the
+last change made in this session, and **Restore .bak** replaces the document with
+its backup. Click **Refresh** to reload the document from disk after editing it
+in LibreOffice or Word.
+
+Keyboard shortcuts: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Ctrl+R**
+refresh, **Ctrl+F** focus the Find box. Font lists include Consolas, Courier New,
+DejaVu Sans Mono, Liberation Mono, Menlo, **Times New Roman**, Calibri and Arial.
 
 This feature is currently validated for **LibreOffice** rendering; Microsoft Word
 may render list indentation slightly differently.

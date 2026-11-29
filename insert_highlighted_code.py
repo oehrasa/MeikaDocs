@@ -652,6 +652,78 @@ def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
     return True, backup_path
 
 
+def _set_num_pr(p, num_id, ilvl=0):
+    ppr = p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = etree.Element(qn("w:pPr"))
+        p.insert(0, ppr)
+    numpr = ppr.find(qn("w:numPr"))
+    if numpr is None:
+        numpr = etree.SubElement(ppr, qn("w:numPr"))
+    ilvl_node = numpr.find(qn("w:ilvl"))
+    if ilvl_node is None:
+        ilvl_node = etree.Element(qn("w:ilvl"))
+        numpr.insert(0, ilvl_node)
+    ilvl_node.set(qn("w:val"), str(ilvl))
+    numid_node = numpr.find(qn("w:numId"))
+    if numid_node is None:
+        numid_node = etree.SubElement(numpr, qn("w:numId"))
+    numid_node.set(qn("w:val"), str(num_id))
+
+
+def fix_heading_numbering(docx_path, out=None, backup=True):
+    """Unify headings of the same style onto one numbering instance.
+
+    Returns (fixed_indexes, master_num_id). The most common numId per heading
+    style wins; ties use the first heading in document order.
+    """
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+
+    by_style = {}
+    for i, p in enumerate(body):
+        if p.tag != qn("w:p"):
+            continue
+        info = read_paragraph_info(data, body, i)
+        style = info["style"] or ""
+        if not style.startswith("Heading") or not info["text"].strip():
+            continue
+        by_style.setdefault(style, []).append((i, info))
+
+    fixed = []
+    masters = []
+    for style, headings in by_style.items():
+        if len(headings) < 2:
+            continue
+        counts = {}
+        for _, info in headings:
+            nid = info["num_id"]
+            if nid and nid != "0":
+                counts[nid] = counts.get(nid, 0) + 1
+        if not counts:
+            continue
+        master = sorted(counts, key=lambda n: (-counts[n], n))[0]
+        master_ilvl = next(info["level"] for _, info in headings
+                           if info["num_id"] == master)
+        masters.append((len(headings), master))
+        for i, info in headings:
+            if info["num_id"] != master:
+                _set_num_pr(body[i], master, master_ilvl)
+                fixed.append(i)
+
+    if not fixed:
+        return [], None
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    master = max(masters)[1]
+    return sorted(fixed), master
+
+
 def describe_paragraphs(data):
     """Map body index -> {text, image, style, num_id, ilvl} for GUI preview."""
     root = etree.fromstring(data["word/document.xml"])
