@@ -12,6 +12,7 @@ CLI usage:
 Dependencies: pip install lxml pygments
 """
 import argparse
+import datetime
 import os
 import shutil
 import sys
@@ -181,12 +182,29 @@ def save(path, infos, data):
         raise
 
 
+def create_backup(source, label="change"):
+    """Keep a timestamped copy in a 'backups' folder next to the document."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(source)), "backups")
+    os.makedirs(folder, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
+    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in label)[:40]
+    base = os.path.basename(source)
+    path = os.path.join(folder, "%s.bak-%s-%s" % (base, stamp, safe))
+    number = 1
+    while os.path.exists(path):
+        path = os.path.join(folder, "%s.bak-%s-%s-%d" % (base, stamp, safe, number))
+        number += 1
+    shutil.copyfile(source, path)
+    return path
+
+
 def _finish_write(docx_path, target, infos, data, backup):
-    """Create an optional .bak, then write the package atomically."""
+    """Keep backups (latest .bak plus timestamped copy), then write atomically."""
     backup_path = None
     if backup and os.path.abspath(target) == os.path.abspath(docx_path):
         backup_path = docx_path + ".bak"
         shutil.copyfile(docx_path, backup_path)
+        create_backup(docx_path, "before-change")
     save(target, infos, data)
     return backup_path
 

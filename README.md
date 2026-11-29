@@ -207,7 +207,8 @@ python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --out
 python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --no-backup
 ```
 
-On Windows, replace `python3` with `python` or `py -3`.
+On Windows, replace `python3` with `python` or `py -3`. The CLI uses the same
+engine as the GUI, including atomic writes and the retained backup folder.
 
 ## Repository layout
 
@@ -235,8 +236,10 @@ unchanged.
 - The result is written to a temporary file in the same folder and then moved into
   place atomically, so an interrupted run cannot corrupt the target document.
 - Per-entry ZIP metadata (compression, timestamps) is preserved.
-- A `.bak` copy is made only when overwriting the original, and only when the
-  backup option is enabled.
+- Backups are kept, never removed: overwriting the original updates `<file>.bak`
+  and also adds a timestamped copy in a `backups/` folder beside the document.
+  Undo snapshots are kept in that same folder. Backups are made only when the
+  backup option is enabled and the result goes back to the original path.
 
 ## Customizing colors
 

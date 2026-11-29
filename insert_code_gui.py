@@ -12,7 +12,6 @@ import json
 import os
 import platform
 import sys
-import tempfile
 import tkinter as tk
 from tkinter import (colorchooser, filedialog, messagebox, ttk,
                      font as tkfont)
@@ -400,22 +399,14 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.mode_var.set("saveas")
 
     def _record_history(self, source, description):
-        """Keep a snapshot of a file before it is changed."""
+        """Keep a permanent timestamped snapshot before a change."""
         if not source or not os.path.isfile(source):
             return
-        fd, path = tempfile.mkstemp(prefix="insert-code-undo-", suffix=".docx")
-        os.close(fd)
         try:
-            engine.copy_document(source, path)
+            path = engine.create_backup(source, description)
         except Exception:
-            if os.path.exists(path):
-                os.unlink(path)
             return
         self.history.append((path, description))
-        while len(self.history) > 10:
-            old, _ = self.history.pop(0)
-            if os.path.exists(old):
-                os.unlink(old)
 
     def undo(self):
         """Restore the most recent pre-change snapshot."""
@@ -429,9 +420,6 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         except Exception as exc:
             messagebox.showerror("Undo", str(exc))
             return
-        finally:
-            if os.path.exists(path):
-                os.unlink(path)
         self.refresh()
         self.status.set("Undid: " + description)
 
