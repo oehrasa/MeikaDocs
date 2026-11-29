@@ -149,8 +149,9 @@ remembered in a JSON file:
 - Linux: `~/.config/insert-code/settings.json` (or `$XDG_CONFIG_HOME`)
 - macOS: `~/Library/Application Support/insert-code/settings.json`
 
-Delete that file to return to the defaults. Documents and code files are never
-stored there — the GUI still starts empty on every launch.
+Delete that file to return to the defaults. Documents, code files, and save paths
+are never stored there — the GUI starts empty and Save As opens in the current
+document's folder on every launch.
 
 ## Command-line usage
 

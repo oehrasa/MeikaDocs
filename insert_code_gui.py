@@ -100,8 +100,6 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.bg_var.set(saved["background"])
         self.mode_var.set(saved.get("mode", "backup"))
         self.backup_var.set(bool(saved.get("backup", True)))
-        if saved.get("out"):
-            self.out_var.set(saved["out"])
         self._last_doc_dir = saved.get("last_doc_dir") or None
         self._last_code_dir = saved.get("last_code_dir") or None
 
@@ -198,7 +196,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                         command=self.rebuild_preview).pack(side="right")
         self.fold_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Fold code blocks", variable=self.fold_var,
-                        command=self.rebuild_preview).pack(side="right", padx=(0, 8))
+                        command=self._on_fold_changed).pack(side="right", padx=(0, 8))
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -286,6 +284,12 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def _output_target(self):
         return self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
 
+    def _doc_dir(self):
+        doc = self.doc_var.get().strip()
+        if doc and os.path.isfile(doc):
+            return os.path.dirname(doc)
+        return self._last_doc_dir
+
     # ---------- settings, drag & drop, code input ----------
 
     def save_settings(self):
@@ -298,7 +302,6 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             "background": self.bg_var.get(),
             "mode": self.mode_var.get(),
             "backup": self.backup_var.get(),
-            "out": self.out_var.get(),
             "last_doc_dir": self._last_doc_dir,
             "last_code_dir": self._last_code_dir,
         })
@@ -354,7 +357,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def browse_out(self):
         path = filedialog.asksaveasfilename(
             title="Save result as", defaultextension=".docx",
-            initialdir=self._last_doc_dir,
+            initialdir=self._doc_dir(),
             filetypes=[("Word document", "*.docx")])
         if path:
             self.out_var.set(path)
@@ -382,7 +385,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
         path = filedialog.asksaveasfilename(
             title="Save a copy of the current document", defaultextension=".docx",
-            initialdir=self._last_doc_dir,
+            initialdir=self._doc_dir(),
             filetypes=[("Word document", "*.docx")])
         if not path:
             return
@@ -467,6 +470,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.hit_pos = -1
         self.rebuild_preview()
         self.status.set("Loaded %d elements from %s" % (len(self.rows), os.path.basename(path)))
+
+    def _on_fold_changed(self):
+        """Toggling folding starts fresh: no block stays expanded."""
+        self.expanded_blocks.clear()
+        self.rebuild_preview()
 
     def rebuild_preview(self):
         self.preview.configure(state="normal")
