@@ -102,9 +102,11 @@ launched from another location via a full path or a desktop shortcut.
    **Create .bak backup** is checked by default; untick it to overwrite without a
    backup (no backup is ever made when saving to a different file).
 6. Click **Preview colors** to check the result, then **Insert code**.
-7. **Save As…** writes a copy of the current document to a new file. Insert and
-   edit actions commit immediately to the output target chosen in section 5, so
-   there is no separate unsaved state — Save As is for making an extra copy.
+7. **Save** atomically rewrites the current result to its path; **Save As…**
+   writes a copy to a new file. Insert and edit actions commit immediately to the
+   output target chosen in section 5, so Save is mainly for explicitly committing
+   the current state. The structured-text dialog has only **Apply** — saving is
+   done from the main window.
 
 ## Headings and lists
 
@@ -125,10 +127,15 @@ modes:
 | Numbering | `None`, `Keep existing`, `Continue previous`, `1. 2. 3.`, `a) b) c)`, `A) B) C)`, `i) ii) iii)`, bullet |
 | Level | List level 1–4 |
 
-The dialog also sets the font, size, optional text color, and whether headings are
-bold. **Continue previous** reuses the numbering instance beside the insertion
-point (or earlier in the same batch). If a format is not yet defined in the
-document, the tool adds a minimal numbering definition to `numbering.xml`.
+The dialog has separate font/size controls for body text and headings. With
+**Match heading style** checked (default), heading font and size come from the
+document's own Heading style — for example Heading 4 here is 13 pt. Uncheck it to
+use the Heading font/size fields instead. Optional text color and **Bold headings**
+apply as well. Click **Apply** to commit; saving is done from the main window.
+
+**Continue previous** reuses the numbering instance beside the insertion point (or
+earlier in the same batch). If a format is not yet defined in the document, the
+tool adds a minimal numbering definition to `numbering.xml`.
 
 This feature is currently validated for **LibreOffice** rendering; Microsoft Word
 may render list indentation slightly differently.

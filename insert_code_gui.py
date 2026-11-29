@@ -79,6 +79,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.selected = None
         self.search_hits = []
         self.hit_pos = -1
+        self.last_output = None   # path written by the most recent insert/edit
         self.code_flags = set()       # indexes of inserted code-block paragraphs
         self.folded_rows = {}         # display line -> first index of folded block
         self.expanded_blocks = set()  # blocks forced open while folding is on
@@ -275,6 +276,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ttk.Button(f, text="Preview colors", command=self.preview_colors).pack(side="left")
         ttk.Button(f, text="Insert code", command=self.insert).pack(side="left", padx=8)
         ttk.Button(f, text="Structured text…", command=self.open_structured).pack(side="left")
+        ttk.Button(f, text="Save", command=self.save).pack(side="left")
         ttk.Button(f, text="Save As…", command=self.save_as).pack(side="left")
         ttk.Button(f, text="Quit", command=self.destroy).pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready — choose a document and paste or load some code.")
@@ -358,6 +360,20 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.out_var.set(path)
             self.mode_var.set("saveas")
 
+    def save(self):
+        """Atomically re-save the current document to its own path."""
+        doc = self.doc_var.get().strip()
+        path = self.last_output or doc
+        if not path or not os.path.isfile(path):
+            messagebox.showerror("Save", "No saved document to write to.")
+            return
+        try:
+            engine.save_current(path)
+        except Exception as exc:
+            messagebox.showerror("Save", str(exc))
+            return
+        self.status.set("Saved " + path)
+
     def save_as(self):
         """Copy the current document to a new file without changing it."""
         doc = self.doc_var.get().strip()
@@ -375,6 +391,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         except Exception as exc:
             messagebox.showerror("Save As", str(exc))
             return
+        self.last_output = path
         self.status.set("Saved copy to " + path)
 
     def load_code_file(self):
@@ -606,10 +623,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             _, data = engine.load(doc)
             styles = ["Normal"] + engine.read_heading_styles(data)
             info = engine.paragraph_info(data, self.selected)
+            style_info = engine.read_style_fonts(data)
         except Exception as exc:
             messagebox.showerror("Structured text", str(exc))
             return
-        StructuredDialog(self, doc, self.selected, styles, info)
+        StructuredDialog(self, doc, self.selected, styles, info, style_info)
 
     def preview_colors(self):
         try:
@@ -680,6 +698,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
 
         target = out or doc
+        self.last_output = target
         extra = "\nBackup saved as " + backup_path if backup_path else ""
         messagebox.showinfo("Done", "Inserted %d highlighted lines after paragraph #%d\ninto %s%s"
                             % (count, inserted_at, target, extra))
@@ -706,13 +725,14 @@ FORMAT_TO_LABEL = {value: label for label, value in NUMBERING_LABELS
 class StructuredDialog(tk.Toplevel):
     """Compose headings and numbered items in one insertion."""
 
-    def __init__(self, parent, doc, insert_at, styles, info=None):
+    def __init__(self, parent, doc, insert_at, styles, info=None, style_info=None):
         super().__init__(parent)
         self.parent_app = parent
         self.doc = doc
         self.insert_at = insert_at
         self.styles = styles
         self.info = info or {}
+        self.style_info = style_info or {}
         self.row_frames = []
         self.title("Structured text — headings and lists")
         self.geometry("740x560")
@@ -739,12 +759,12 @@ class StructuredDialog(tk.Toplevel):
 
         style_bar = ttk.LabelFrame(self, text=" Text style ", padding=6)
         style_bar.pack(fill="x", padx=12)
-        ttk.Label(style_bar, text="Font:").grid(row=0, column=0, sticky="w", padx=(0, 5))
+        font_list = ["Consolas", "Courier New", "DejaVu Sans Mono",
+                     "Liberation Mono", "Menlo", "Calibri", "Arial"]
+        ttk.Label(style_bar, text="Body font:").grid(row=0, column=0, sticky="w", padx=(0, 5))
         self.font_var = tk.StringVar(value=self.parent_app.font_var.get() or default_font())
         ttk.Combobox(style_bar, textvariable=self.font_var, width=20,
-                     values=["Consolas", "Courier New", "DejaVu Sans Mono",
-                             "Liberation Mono", "Menlo", "Calibri", "Arial"]
-                     ).grid(row=0, column=1)
+                     values=font_list).grid(row=0, column=1)
         ttk.Label(style_bar, text="Size (pt):").grid(row=0, column=2, sticky="w", padx=(14, 5))
         self.size_var = tk.StringVar(value=self.parent_app.size_var.get())
         ttk.Spinbox(style_bar, from_=8, to=24, textvariable=self.size_var, width=5
@@ -752,11 +772,24 @@ class StructuredDialog(tk.Toplevel):
         self.bold_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(style_bar, text="Bold headings", variable=self.bold_var
                         ).grid(row=0, column=4, sticky="w", padx=(14, 0))
-        ttk.Label(style_bar, text="Color:").grid(row=1, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
+
+        ttk.Label(style_bar, text="Heading font:").grid(row=1, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
+        self.heading_font_var = tk.StringVar(value="")
+        ttk.Combobox(style_bar, textvariable=self.heading_font_var, width=20,
+                     values=font_list).grid(row=1, column=1, pady=(6, 0))
+        ttk.Label(style_bar, text="Size (pt):").grid(row=1, column=2, sticky="w", padx=(14, 5), pady=(6, 0))
+        self.heading_size_var = tk.StringVar(value="")
+        ttk.Spinbox(style_bar, from_=8, to=24, textvariable=self.heading_size_var, width=5
+                    ).grid(row=1, column=3, pady=(6, 0))
+        self.use_style_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(style_bar, text="Match heading style", variable=self.use_style_var
+                        ).grid(row=1, column=4, sticky="w", padx=(14, 0), pady=(6, 0))
+
+        ttk.Label(style_bar, text="Color:").grid(row=2, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
         self.color_var = tk.StringVar(value="")
-        ttk.Entry(style_bar, textvariable=self.color_var, width=12).grid(row=1, column=1, sticky="w", pady=(6, 0))
+        ttk.Entry(style_bar, textvariable=self.color_var, width=12).grid(row=2, column=1, sticky="w", pady=(6, 0))
         ttk.Label(style_bar, text="optional hex, no #", foreground="#666666"
-                  ).grid(row=1, column=2, columnspan=3, sticky="w", padx=(10, 0), pady=(6, 0))
+                  ).grid(row=2, column=2, columnspan=3, sticky="w", padx=(10, 0), pady=(6, 0))
 
         head = ttk.Frame(self)
         head.pack(fill="x", padx=12, pady=(10, 2))
@@ -783,7 +816,7 @@ class StructuredDialog(tk.Toplevel):
         buttons.pack(fill="x", padx=12, pady=(4, 10))
         self.add_btn = ttk.Button(buttons, text="Add row", command=self.add_row)
         self.add_btn.pack(side="left")
-        ttk.Button(buttons, text="Insert", command=self.insert).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Apply", command=self.insert).pack(side="left", padx=8)
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="left")
 
     def _apply_mode(self):
@@ -837,69 +870,82 @@ class StructuredDialog(tk.Toplevel):
                 self.row_frames.pop(i)
                 return
 
+    def _font_size(self, style):
+        """Return (font, half-point size) suitable for this row's style."""
+        body_font = self.font_var.get().strip() or default_font()
+        body_size = int(self.size_var.get()) * 2
+        heading = bool(style and style.startswith("Heading"))
+        if heading and self.use_style_var.get():
+            font, size = self.style_info.get(style, (None, None))
+            return (font or self.heading_font_var.get().strip() or body_font,
+                    size or (int(self.heading_size_var.get() or self.size_var.get()) * 2))
+        if heading:
+            return (self.heading_font_var.get().strip() or body_font,
+                    int(self.heading_size_var.get() or self.size_var.get()) * 2)
+        return body_font, body_size
+
     def _gather(self):
         blocks = []
         for _, text, style, numbering, level in self.row_frames:
             value = text.get().strip()
             if not value:
                 continue
+            style_id = None if style.get() == "Normal" else style.get()
+            font, size = self._font_size(style_id)
             blocks.append({
                 "text": value,
-                "style": None if style.get() == "Normal" else style.get(),
+                "style": style_id,
                 "numbering": NUMBERING_MAP.get(numbering.get()),
                 "level": int(level.get()) - 1,
+                "font": font,
+                "size": size,
             })
         return blocks
 
     def insert(self):
+        """Apply the chosen edit or insertions."""
         blocks = self._gather()
         if not blocks:
             messagebox.showwarning("Structured text", "Add at least one non-empty row.")
             return
-        if self.mode_var.get() == "edit":
-            block = blocks[0]
-            try:
-                size = int(self.size_var.get())
-                color = self.color_var.get().strip().lstrip("#") or None
-                if color and len(color) != 6:
-                    raise ValueError("Color must be a 6-digit hex value")
-                _, backup_path = engine.edit_paragraph(
-                    self.doc, self.insert_at, text=block["text"],
-                    style=block["style"], numbering=block["numbering"],
-                    level=block["level"], font=self.font_var.get().strip() or default_font(),
-                    size=size * 2, bold=self.bold_var.get(), color=color,
-                    out=self.parent_app._output_target(),
-                    backup=self.parent_app.backup_var.get())
-            except Exception as exc:
-                messagebox.showerror("Structured text", str(exc))
-                return
-            extra = "\nBackup saved as " + backup_path if backup_path else ""
-            messagebox.showinfo("Done", "Edited paragraph #%d%s" % (self.insert_at, extra))
-            self.destroy()
-            self.parent_app.status.set("Edited paragraph #%d" % self.insert_at)
-            self.parent_app.refresh()
-            self.parent_app.select_row(self.insert_at)
-            return
+        editing = self.mode_var.get() == "edit"
         try:
-            size = int(self.size_var.get())
             color = self.color_var.get().strip().lstrip("#") or None
             if color and len(color) != 6:
                 raise ValueError("Color must be a 6-digit hex value")
-            count, backup_path = engine.insert_structured(
-                self.doc, self.insert_at, blocks,
-                out=self.parent_app._output_target(),
-                backup=self.parent_app.backup_var.get(),
-                font=self.font_var.get().strip() or default_font(),
-                size=size * 2, bold_headings=self.bold_var.get(), color=color)
+            if editing:
+                block = blocks[0]
+                _, backup_path = engine.edit_paragraph(
+                    self.doc, self.insert_at, text=block["text"],
+                    style=block["style"], numbering=block["numbering"],
+                    level=block["level"], font=block["font"], size=block["size"],
+                    bold=self.bold_var.get(), color=color,
+                    out=self.parent_app._output_target(),
+                    backup=self.parent_app.backup_var.get())
+                count = None
+                summary = "Edited paragraph #%d" % self.insert_at
+            else:
+                count, backup_path = engine.insert_structured(
+                    self.doc, self.insert_at, blocks,
+                    out=self.parent_app._output_target(),
+                    backup=self.parent_app.backup_var.get(),
+                    font=self.font_var.get().strip() or default_font(),
+                    size=int(self.size_var.get()) * 2,
+                    bold_headings=self.bold_var.get(), color=color)
+                summary = "Inserted %d structured paragraph(s)" % count
         except Exception as exc:
             messagebox.showerror("Structured text", str(exc))
             return
 
+        self.parent_app.last_output = self.parent_app._output_target() or self.doc
         self.destroy()
-        self.parent_app.status.set("Inserted %d structured paragraph(s)" % count)
+        self.parent_app.status.set(summary)
         self.parent_app.refresh()
-        self.parent_app.select_row(min(self.insert_at + count,
-                                       len(self.parent_app.rows) - 1))
+        if editing:
+            self.parent_app.select_row(self.insert_at)
+        else:
+            self.parent_app.select_row(min(self.insert_at + count,
+                                           len(self.parent_app.rows) - 1))
 
 
 def main():

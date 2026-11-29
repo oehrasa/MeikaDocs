@@ -210,6 +210,33 @@ def copy_document(source, dest):
     return True
 
 
+def save_current(path):
+    """Atomically re-save the current document to its own path."""
+    infos, data = load(path)
+    save(path, infos, data)
+
+
+def read_style_fonts(data):
+    """Map styleId -> (font name, size in half-points) from styles.xml."""
+    root = etree.fromstring(data[STYLES_PART])
+    result = {}
+    for style in root.iter(qn("w:style")):
+        sid = style.get(qn("w:styleId"))
+        if not sid:
+            continue
+        rpr = style.find(qn("w:rPr"))
+        font, size = None, None
+        if rpr is not None:
+            fonts = rpr.find(qn("w:rFonts"))
+            if fonts is not None:
+                font = fonts.get(qn("w:ascii")) or fonts.get(qn("w:hAnsi"))
+            sz = rpr.find(qn("w:sz"))
+            if sz is not None and sz.get(qn("w:val")):
+                size = int(sz.get(qn("w:val")))
+        result[sid] = (font, size)
+    return result
+
+
 def detect_code_blocks(data):
     """Return the indexes of paragraphs belonging to an inserted code block."""
     root = etree.fromstring(data["word/document.xml"])
@@ -494,9 +521,11 @@ def insert_structured(docx_path, after_index, blocks, out=None, backup=True,
             # Suppress numbering inherited from a heading style (numId 0 = none).
             num_id = "0"
         bold = bool(bold_headings and style and style.startswith("Heading"))
+        block_font = block.get("font") or font
+        block_size = int(block.get("size") or size)
         body.insert(after_index + offset,
                     structured_paragraph(block.get("text", ""), style, num_id,
-                                         level, font, size, bold, color))
+                                         level, block_font, block_size, bold, color))
 
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
