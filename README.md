@@ -163,8 +163,8 @@ may render list indentation slightly differently.
 
 ## Settings
 
-Style preferences, the backup checkbox, and the last folder used for browsing are
-remembered in a JSON file:
+Style preferences, the backup checkbox, **Fold code blocks**, **Hide blanks**, and
+the last folder used for browsing are remembered in a JSON file:
 
 - Windows: `%APPDATA%\insert-code\settings.json`
 - Linux: `~/.config/insert-code/settings.json` (or `$XDG_CONFIG_HOME`)

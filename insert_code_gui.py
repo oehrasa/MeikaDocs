@@ -102,12 +102,16 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.bg_var.set(saved["background"])
         self.mode_var.set(saved.get("mode", "backup"))
         self.backup_var.set(bool(saved.get("backup", True)))
+        self.skip_var.set(bool(saved.get("hide_blanks", False)))
+        self.fold_var.set(bool(saved.get("fold", False)))
+        self.rebuild_preview()
         self._last_doc_dir = saved.get("last_doc_dir") or None
         self._last_code_dir = saved.get("last_code_dir") or None
 
         # Persist changes made after startup.
         for var in (self.theme_var, self.font_var, self.size_var,
-                    self.bg_var, self.mode_var, self.backup_var, self.out_var):
+                    self.bg_var, self.mode_var, self.backup_var, self.out_var,
+                    self.fold_var, self.skip_var):
             var.trace_add("write", lambda *_: self.save_settings())
         self._settings_ready = True
 
@@ -313,6 +317,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             "background": self.bg_var.get(),
             "mode": self.mode_var.get(),
             "backup": self.backup_var.get(),
+            "fold": self.fold_var.get(),
+            "hide_blanks": self.skip_var.get(),
             "last_doc_dir": self._last_doc_dir,
             "last_code_dir": self._last_code_dir,
         })
