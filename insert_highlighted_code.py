@@ -12,7 +12,9 @@ CLI usage:
 Dependencies: pip install lxml pygments
 """
 import argparse
+import copy
 import datetime
+import re
 import os
 import shutil
 import sys
@@ -196,6 +198,98 @@ def create_backup(source, label="change"):
         number += 1
     shutil.copyfile(source, path)
     return path
+
+
+def list_backups(path):
+    """Return backup files for path, newest first, with metadata."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(path)), "backups")
+    base = os.path.basename(path)
+    result = []
+    latest = path + ".bak"
+    if os.path.isfile(latest):
+        result.append({"path": latest, "name": os.path.basename(latest),
+                       "label": "latest", "time": os.path.getmtime(latest)})
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            full = os.path.join(folder, name)
+            if not os.path.isfile(full) or not name.startswith(base + ".bak-"):
+                continue
+            stamp, _, label = name[len(base) + len(".bak-"):].rpartition("-")
+            try:
+                when = datetime.datetime.strptime(stamp, "%Y%m%d-%H%M%S-%f").timestamp()
+            except ValueError:
+                when = os.path.getmtime(full)
+            result.append({"path": full, "name": name,
+                           "label": label or "backup", "time": when})
+    return sorted(result, key=lambda item: item["time"], reverse=True)
+
+
+def _write_document(docx_path, root, infos, data, out, backup):
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
+def copy_paragraph_format(docx_path, source_index, target_indexes,
+                          out=None, backup=True):
+    """Copy paragraph style, numbering and run formatting; keep target text."""
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None or not 0 <= source_index < len(body):
+        raise ValueError("Source paragraph out of range")
+    source = body[source_index]
+    sppr = source.find(qn("w:pPr"))
+    style = sppr.find(qn("w:pStyle")) if sppr is not None else None
+    numpr = sppr.find(qn("w:numPr")) if sppr is not None else None
+    runs = source.findall(qn("w:r"))
+    rpr = runs[0].find(qn("w:rPr")) if runs else None
+    changed = 0
+    for index in target_indexes:
+        if not 0 <= index < len(body) or index == source_index or body[index].tag != qn("w:p"):
+            continue
+        p = body[index]
+        ppr = p.find(qn("w:pPr"))
+        if ppr is None:
+            ppr = etree.Element(qn("w:pPr"))
+            p.insert(0, ppr)
+        for child in list(ppr):
+            if child.tag in (qn("w:pStyle"), qn("w:numPr")):
+                ppr.remove(child)
+        if style is not None:
+            ppr.insert(0, copy.deepcopy(style))
+        if numpr is not None:
+            ppr.append(copy.deepcopy(numpr))
+        if rpr is not None:
+            for run in p.findall(qn("w:r")):
+                old = run.find(qn("w:rPr"))
+                if old is not None:
+                    run.remove(old)
+                run.insert(0, copy.deepcopy(rpr))
+        changed += 1
+    if not changed:
+        return 0, None
+    backup_path = _write_document(docx_path, root, infos, data, out, backup)
+    return changed, backup_path
+
+
+def replace_text(docx_path, old, new, out=None, backup=True, match_case=False):
+    """Replace text inside existing runs, preserving their formatting."""
+    if not old:
+        raise ValueError("Search text cannot be empty")
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    flags = 0 if match_case else re.IGNORECASE
+    pattern = re.compile(re.escape(old), flags)
+    changed = 0
+    for node in root.iter(qn("w:t")):
+        if node.text and pattern.search(node.text):
+            node.text = pattern.sub(lambda _: new, node.text)
+            changed += 1
+    if not changed:
+        return 0, None
+    backup_path = _write_document(docx_path, root, infos, data, out, backup)
+    return changed, backup_path
 
 
 def _finish_write(docx_path, target, infos, data, backup):

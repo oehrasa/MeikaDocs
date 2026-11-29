@@ -77,6 +77,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.rows = []           # (body_index, text, is_image) for every element
         self.display_rows = []   # body indexes actually shown in the preview
         self.selected = None
+        self.multi_selection = set()  # Ctrl+click paragraph indexes
         self.search_hits = []
         self.hit_pos = -1
         self.last_output = None   # path written by the most recent insert/edit
@@ -218,12 +219,16 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                         command=self.rebuild_preview).pack(side="right")
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))
-        ttk.Button(options, text="Edit code block", command=self.edit_code_block
+        ttk.Button(options, text="Edit block", command=self.edit_code_block
                    ).pack(side="left")
-        ttk.Button(options, text="Match prev heading",
-                   command=self.match_previous_heading).pack(side="left", padx=6)
-        ttk.Button(options, text="Fix headings",
-                   command=self.fix_heading_lists).pack(side="left", padx=6)
+        ttk.Button(options, text="Match prev",
+                   command=self.match_previous_heading).pack(side="left", padx=4)
+        ttk.Button(options, text="Fix heads",
+                   command=self.fix_heading_lists).pack(side="left", padx=4)
+        ttk.Button(options, text="Copy style",
+                   command=self.copy_style_to_selected).pack(side="left", padx=4)
+        ttk.Button(options, text="Backups…",
+                   command=self.open_backups).pack(side="left", padx=4)
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -239,6 +244,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.tag_configure("blank", foreground="#aaaaaa", font=("TkDefaultFont", 9, "italic"))
         self.preview.tag_configure("match", background="#FFF2A8")
         self.preview.tag_configure("current", background="#DDEBF7")
+        self.preview.tag_configure("multi", background="#D5F5D5")
         self.preview.tag_configure("code", foreground="#1a5fb4",
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_raise("current")
@@ -308,6 +314,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ttk.Button(f, text="Restore .bak", command=self.restore_backup).pack(side="left")
         ttk.Button(f, text="Save", command=self.save).pack(side="left", padx=6)
         ttk.Button(f, text="Save As…", command=self.save_as).pack(side="left")
+        ttk.Button(f, text="Replace…", command=self.open_replace).pack(side="left", padx=6)
         ttk.Button(f, text="Quit", command=self.destroy).pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready — choose a document and paste or load some code.")
         ttk.Label(f, textvariable=self.status, anchor="w", relief="sunken", padding=4
@@ -680,6 +687,37 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.refresh()
         self.status.set("Fixed %d headings (list N%s)" % (len(fixed), master))
 
+    def copy_style_to_selected(self):
+        """Apply the active paragraph's style/numbering to Ctrl-selected lines."""
+        targets = [i for i in self.multi_selection if i != self.selected]
+        if self.selected is None or not targets:
+            messagebox.showwarning(
+                "Copy style", "Ctrl+click other paragraphs first, then click Copy style.")
+            return
+        source = self.last_output or self.doc_var.get().strip()
+        self._record_history(source, "copy style to selection")
+        try:
+            changed, backup_path = engine.copy_paragraph_format(
+                source, self.selected, targets,
+                out=self._output_target(), backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror("Copy style", str(exc))
+            return
+        self.last_output = self._output_target() or source
+        self.refresh()
+        self.status.set("Copied style to %d paragraph(s)" % changed)
+
+    def open_backups(self):
+        source = self.last_output or self.doc_var.get().strip()
+        backups = engine.list_backups(source)
+        if not backups:
+            messagebox.showwarning("Backups", "No backups found for this document.")
+            return
+        BackupDialog(self, source, backups)
+
+    def open_replace(self):
+        ReplaceDialog(self)
+
     def _on_fold_changed(self):
         """Toggling folding starts fresh: no block stays expanded."""
         self.expanded_blocks.clear()
@@ -745,6 +783,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.configure(state="disabled")
         self.refresh_matches()
         self._apply_current()
+        self._apply_multi()
         self._update_context()
 
     def on_preview_click(self, event):
@@ -760,7 +799,18 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.rebuild_preview()
             return
         if 1 <= line <= len(self.display_rows):
-            self.select_row(self.display_rows[line - 1])
+            idx = self.display_rows[line - 1]
+            if getattr(event, "state", 0) & 0x0004:  # Ctrl+click
+                if idx in self.multi_selection:
+                    self.multi_selection.discard(idx)
+                else:
+                    self.multi_selection.add(idx)
+                self.selected = idx
+                self._apply_multi()
+                return
+            self.multi_selection.clear()
+            self._apply_multi()
+            self.select_row(idx)
 
     def select_row(self, idx, scroll=False):
         self.selected = idx
@@ -773,6 +823,13 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             if scroll:
                 self.preview.see("%d.0" % line)
         self._update_context()
+
+    def _apply_multi(self):
+        self.preview.tag_remove("multi", "1.0", "end")
+        for idx in self.multi_selection:
+            if idx in self.display_rows:
+                line = self.display_rows.index(idx) + 1
+                self.preview.tag_add("multi", "%d.0" % line, "%d.end" % line)
 
     def _apply_current(self):
         self.preview.tag_remove("current", "1.0", "end")
@@ -1210,6 +1267,111 @@ class StructuredDialog(tk.Toplevel):
         else:
             self.parent_app.select_row(min(self.insert_at + count,
                                            len(self.parent_app.rows) - 1))
+
+
+class BackupDialog(tk.Toplevel):
+    """List retained backups and restore a chosen one."""
+
+    def __init__(self, parent, target, backups):
+        super().__init__(parent)
+        self.parent_app = parent
+        self.target = target
+        self.backups = backups
+        self.title("Backups — " + os.path.basename(target))
+        self.geometry("660x360")
+        self.transient(parent)
+
+        ttk.Label(self, text="Newest first. Restoring keeps a snapshot of the current file.",
+                  padding=(12, 10, 12, 4)).pack(anchor="w")
+        frame = ttk.Frame(self, padding=(12, 0))
+        frame.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(frame, columns=("name", "when", "label"),
+                                 show="headings", height=10)
+        for col, text, width in (("name", "Backup file", 300),
+                                 ("when", "Saved", 160), ("label", "Label", 130)):
+            self.tree.heading(col, text=text)
+            self.tree.column(col, width=width, anchor="w")
+        sb = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        import datetime
+        for i, item in enumerate(backups):
+            when = datetime.datetime.fromtimestamp(item["time"]).strftime("%Y-%m-%d %H:%M:%S")
+            self.tree.insert("", "end", iid=str(i),
+                             values=(item["name"], when, item["label"]))
+
+        bar = ttk.Frame(self, padding=12)
+        bar.pack(fill="x")
+        ttk.Button(bar, text="Restore selected", command=self.restore).pack(side="left")
+        ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=8)
+
+    def restore(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning("Backups", "Choose a backup first.")
+            return
+        item = self.backups[int(sel[0])]
+        if not messagebox.askyesno(
+                "Restore", "Replace the current document with\n" + item["name"] + "?"):
+            return
+        self.parent_app._record_history(self.target, "restore backup")
+        try:
+            engine.copy_document(item["path"], self.target)
+        except Exception as exc:
+            messagebox.showerror("Restore", str(exc))
+            return
+        self.parent_app.last_output = self.target
+        self.parent_app.refresh()
+        self.parent_app.status.set("Restored " + item["name"])
+        self.destroy()
+
+
+class ReplaceDialog(tk.Toplevel):
+    """Find/replace across the document text."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_app = parent
+        self.title("Replace text")
+        self.geometry("420x190")
+        self.transient(parent)
+        f = ttk.Frame(self, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Find:").grid(row=0, column=0, sticky="w")
+        self.find_var = tk.StringVar()
+        ttk.Entry(f, textvariable=self.find_var, width=36).grid(row=0, column=1, pady=3)
+        ttk.Label(f, text="Replace with:").grid(row=1, column=0, sticky="w")
+        self.replace_var = tk.StringVar()
+        ttk.Entry(f, textvariable=self.replace_var, width=36).grid(row=1, column=1, pady=3)
+        self.case_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Match case", variable=self.case_var
+                        ).grid(row=2, column=1, sticky="w", pady=4)
+        bar = ttk.Frame(f)
+        bar.grid(row=3, column=0, columnspan=2, pady=(10, 0))
+        ttk.Button(bar, text="Replace all", command=self.apply).pack(side="left")
+        ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=8)
+
+    def apply(self):
+        old = self.find_var.get()
+        if not old:
+            messagebox.showwarning("Replace", "Enter text to find.")
+            return
+        parent = self.parent_app
+        source = parent.last_output or parent.doc_var.get().strip()
+        parent._record_history(source, "replace text")
+        try:
+            changed, backup_path = engine.replace_text(
+                source, old, self.replace_var.get(),
+                out=parent._output_target(), backup=parent.backup_var.get(),
+                match_case=self.case_var.get())
+        except Exception as exc:
+            messagebox.showerror("Replace", str(exc))
+            return
+        parent.last_output = parent._output_target() or source
+        parent.refresh()
+        parent.status.set("Replaced %d text node(s)" % changed)
+        self.destroy()
 
 
 def main():

@@ -16,6 +16,10 @@ I made this out of frustation with libre
 - Click any line in a plain-text document preview to choose the insertion point
 - Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
 - Live **Preview colors** before writing anything
+- **Backups…** dialog lists every retained backup and restores any one of them
+- Ctrl+click multiple paragraphs, then **Copy style** applies one paragraph's
+  style/numbering/font to all of them
+- **Replace…** finds and replaces text across the document
 - **Fix headings** detects heading styles using several numbering lists and unifies
   them in one click
 - **Undo** and **Restore .bak** buttons for recovering from a bad change
@@ -101,8 +105,10 @@ launched from another location via a full path or a desktop shortcut.
 3. **Insertion point** — click any line in the document preview. The code is
    inserted **after** the selected paragraph; the selected line is highlighted and
    its before/after context appears underneath. `[IMAGE]` marks a picture, and
-   blank paragraphs are dimmed (tick **Hide blanks** to skip them). **Fold code
-   blocks** collapses inserted code into one line; click that line to expand it.
+   blank paragraphs are dimmed (tick **Hide blank** to skip them). Ctrl+click to
+   select several paragraphs (green highlight); **Copy style** applies the active
+   paragraph's formatting to them. **Fold code** collapses inserted code into one
+   line; click to expand it.
    **Edit code block** loads a block you clicked into the code box; edit it and
    click **Insert code** to replace the block (clicking another, non-code line
    cancels block editing). Use the **Find** box plus ◀ / ▶ to jump to matching
@@ -117,7 +123,8 @@ launched from another location via a full path or a desktop shortcut.
    writes a copy to a new file. Insert and edit actions commit immediately to the
    output target chosen in section 5, so Save is mainly for explicitly committing
    the current state. The structured-text dialog has only **Apply** — saving is
-   done from the main window.
+   done from the main window. **Backups…** restores any retained snapshot, and
+   **Replace…** changes text throughout the document.
 
 ## Headings and lists
 
