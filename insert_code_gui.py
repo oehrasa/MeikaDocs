@@ -80,6 +80,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.search_hits = []
         self.hit_pos = -1
         self.last_output = None   # path written by the most recent insert/edit
+        self.code_block_target = None  # (start, count) of a block being edited
         self.code_flags = set()       # indexes of inserted code-block paragraphs
         self.folded_rows = {}         # display line -> first index of folded block
         self.expanded_blocks = set()  # blocks forced open while folding is on
@@ -197,6 +198,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.fold_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Fold code blocks", variable=self.fold_var,
                         command=self._on_fold_changed).pack(side="right", padx=(0, 8))
+        ttk.Button(bar, text="Edit code block", command=self.edit_code_block
+                   ).pack(side="right", padx=(0, 8))
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -468,8 +471,47 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
         self.selected = None
         self.hit_pos = -1
+        self.code_block_target = None
         self.rebuild_preview()
         self.status.set("Loaded %d elements from %s" % (len(self.rows), os.path.basename(path)))
+
+    def _block_at(self, idx):
+        """Return (start, count) of the code block containing idx, or None."""
+        if idx not in self.code_flags:
+            return None
+        start = idx
+        while start > 0 and self.rows[start - 1][0] in self.code_flags:
+            start -= 1
+        count = 1
+        while start + count < len(self.rows) and self.rows[start + count][0] in self.code_flags:
+            count += 1
+        return start, count
+
+    def edit_code_block(self):
+        """Load an existing highlighted block into the code box for editing."""
+        if self.selected is None:
+            messagebox.showwarning("Edit code block",
+                                   "Click a line inside a code block first.")
+            return
+        block = self._block_at(self.selected)
+        if not block:
+            messagebox.showwarning("Edit code block",
+                                   "The selected paragraph is not part of an inserted code block.")
+            return
+        start, count = block
+        source = self.last_output or self.doc_var.get().strip()
+        try:
+            _, data = engine.load(source)
+            text = engine.code_block_text(data, start, count)
+        except Exception as exc:
+            messagebox.showerror("Edit code block", str(exc))
+            return
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", text)
+        self.code_source.set("Source: code block #%d" % start)
+        self.code_block_target = (start, count)
+        self._schedule_syntax_check()
+        self.status.set("Editing code block #%d — click Insert code to replace it" % start)
 
     def _on_fold_changed(self):
         """Toggling folding starts fresh: no block stays expanded."""
@@ -535,6 +577,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def select_row(self, idx, scroll=False):
         self.selected = idx
+        if self.code_block_target and idx not in self.code_flags:
+            self.code_block_target = None
+            self.status.set("Code block edit cancelled.")
         self._apply_current()
         if idx in self.display_rows:
             line = self.display_rows.index(idx) + 1
@@ -685,6 +730,10 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             messagebox.showerror("Insert", "Click a line in the document preview to choose where to insert.")
             return
         inserted_at = self.selected
+        replacing = self.code_block_target is not None
+        start = self.code_block_target[0] if replacing else None
+        old_count = self.code_block_target[1] if replacing else None
+        source = self.last_output or doc
         try:
             code = self._code()
             try:
@@ -697,17 +746,32 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                     return
             theme, font_name, size, fill = self._style()
             out = self._output_target()
-            count, backup_path = engine.insert_code(
-                doc, code, inserted_at, out=out, theme=theme,
-                font=font_name, size=size, fill=fill,
-                backup=self.backup_var.get())
+            if replacing:
+                count, backup_path = engine.replace_code_block(
+                    source, start, old_count, code, out=out, theme=theme,
+                    font=font_name, size=size, fill=fill,
+                    backup=self.backup_var.get())
+            else:
+                count, backup_path = engine.insert_code(
+                    doc, code, inserted_at, out=out, theme=theme,
+                    font=font_name, size=size, fill=fill,
+                    backup=self.backup_var.get())
         except Exception as exc:
             messagebox.showerror("Insert failed", str(exc))
             return
 
-        target = out or doc
+        target = out or source
         self.last_output = target
+        self.code_block_target = None
         extra = "\nBackup saved as " + backup_path if backup_path else ""
+        if replacing:
+            messagebox.showinfo(
+                "Done", "Replaced code block #%d with %d highlighted lines%s"
+                % (start, count, extra))
+            self.status.set("Replaced code block #%d (%d lines)" % (start, count))
+            self.refresh()
+            self.select_row(min(start + 1, len(self.rows) - 1), scroll=True)
+            return
         messagebox.showinfo("Done", "Inserted %d highlighted lines after paragraph #%d\ninto %s%s"
                             % (count, inserted_at, target, extra))
         self.status.set("Inserted %d lines into %s" % (count, os.path.basename(target)))

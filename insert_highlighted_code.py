@@ -453,6 +453,12 @@ def describe_body(path):
     return rows
 
 
+def _insert_code_lines(body, after_index, lines, colors, font, size, fill, indent):
+    for offset, line in enumerate(lines, start=1):
+        body.insert(after_index + offset,
+                    make_paragraph(line, colors, font, size, fill, indent))
+
+
 def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-like)",
                 font="Consolas", size=20, fill="F7F7F7", indent=360, backup=True):
     """Insert highlighted code after a body index. Returns (line_count, backup_path).
@@ -472,13 +478,48 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
         raise IndexError("index %d out of range" % after_index)
 
     lines = tokenize_lines(code)
-    for offset, line in enumerate(lines, start=1):
-        body.insert(after_index + offset,
-                    make_paragraph(line, colors, font, size, fill, indent))
+    _insert_code_lines(body, after_index, lines, colors, font, size, fill, indent)
 
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    return len(lines), backup_path
+
+
+def code_block_text(data, start, count):
+    """Return an inserted code block as plain text for editing."""
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None or count < 1 or not 0 <= start < len(body) or start + count > len(body):
+        raise ValueError("Code block range is out of bounds")
+    return "\n".join(paragraph_text(body[start + i]) for i in range(count))
+
+
+def replace_code_block(docx_path, start, count, code, out=None,
+                       theme="Editor (Geany-like)", font="Consolas", size=20,
+                       fill="F7F7F7", indent=360, backup=True):
+    """Replace an existing highlighted code block with new highlighted code."""
+    colors = THEMES.get(theme, {})
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    if count < 1 or not 0 <= start < len(body) or start + count > len(body):
+        raise ValueError("Code block range is out of bounds")
+    for i in range(start, start + count):
+        if body[i].tag != qn("w:p"):
+            raise ValueError("Code block contains a non-paragraph element")
+    for _ in range(count):
+        body.remove(body[start])
+
+    lines = tokenize_lines(code)
+    _insert_code_lines(body, start - 1 if start > 0 else -1, lines,
+                       colors, font, size, fill, indent)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
     backup_path = _finish_write(docx_path, target, infos, data, backup)
     return len(lines), backup_path

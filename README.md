@@ -9,6 +9,8 @@ I made this out of frustation with libre
 
 - Graphical interface built with **Tkinter** (included with Python)
 - Paste Python code directly into a text box, or load a `.py` file and edit it
+- **Edit code block** loads an existing highlighted block back into the editor so
+  you can change and replace it
 - Drag a `.docx` or `.py` file onto the window to load it instantly
 - Live syntax check with a warning before inserting invalid code
 - Click any line in a plain-text document preview to choose the insertion point
@@ -94,8 +96,10 @@ launched from another location via a full path or a desktop shortcut.
    its before/after context appears underneath. `[IMAGE]` marks a picture, and
    blank paragraphs are dimmed (tick **Hide blanks** to skip them). **Fold code
    blocks** collapses inserted code into one line; click that line to expand it.
-   Use the **Find** box plus ◀ / ▶ to jump to matching paragraphs — you can
-   search by text or by paragraph number.
+   **Edit code block** loads a block you clicked into the code box; edit it and
+   click **Insert code** to replace the block (clicking another, non-code line
+   cancels block editing). Use the **Find** box plus ◀ / ▶ to jump to matching
+   paragraphs — you can search by text or by paragraph number.
 4. **Code style** — choose the theme, font, size, and background. On Windows the
    default font is Consolas; on Linux it is DejaVu Sans Mono; on macOS it is Menlo.
 5. **Output** — overwrite the original or tick **Save as** and choose a new file.
