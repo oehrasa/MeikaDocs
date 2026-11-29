@@ -9,9 +9,12 @@ I made this out of frustation with libre
 
 - Graphical interface built with **Tkinter** (included with Python)
 - Paste Python code directly into a text box, or load a `.py` file and edit it
+- Drag a `.docx` or `.py` file onto the window to load it instantly
+- Live syntax check with a warning before inserting invalid code
 - Click any line in a plain-text document preview to choose the insertion point
 - Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
 - Live **Preview colors** before writing anything
+- Remembers your theme, font, size, background, and output choice between runs
 - Three themes: `Editor (Geany-like)`, `Dark`, and `Plain black`
 - Adjustable font, font size, and background color
 - Overwrite the document (keeping a `.bak`) or save to a new file
@@ -20,7 +23,10 @@ I made this out of frustation with libre
 ## Requirements
 
 - Python 3.8 or newer
-- `lxml` and `Pygments` (see `requirements.txt`)
+- `lxml`, `Pygments`, and `tkinterdnd2` (see `requirements.txt`)
+
+`tkinterdnd2` provides file drag & drop. If it isn't installed, the GUI still works
+normally — only drag & drop is disabled.
 
 ## Setup and launch for Linux
 
@@ -72,10 +78,12 @@ launched from another location via a full path or a desktop shortcut.
 
 ## GUI usage
 
-1. **Word document** — click **Browse…** and pick the `.docx` file. Its paragraphs
-   appear immediately in the preview pane on the right.
-2. **Python code** — paste your code straight into the large box, or click
-   **Load .py file…** to bring a file in and edit it there. **Clear** empties the box.
+1. **Word document** — click **Browse…** and pick the `.docx` file, or drag it onto
+   the window. Its paragraphs appear immediately in the preview pane on the right.
+2. **Python code** — paste your code straight into the large box, click
+   **Load .py file…**, or drag a `.py` file onto the window. **Clear** empties the
+   box. A live **Syntax: OK / error** indicator appears above the box; inserting
+   invalid code asks for confirmation.
 3. **Insertion point** — click any line in the document preview. The code is
    inserted **after** the selected paragraph; the selected line is highlighted and
    its before/after context appears underneath. `[IMAGE]` marks a picture, and
@@ -87,6 +95,18 @@ launched from another location via a full path or a desktop shortcut.
 5. **Output** — overwrite the original (a `.bak` copy is created automatically),
    or tick **Save as** and choose a new file.
 6. Click **Preview colors** to check the result, then **Insert code**.
+
+## Settings
+
+Style preferences and the last folder used for browsing are remembered in a JSON
+file:
+
+- Windows: `%APPDATA%\insert-code\settings.json`
+- Linux: `~/.config/insert-code/settings.json` (or `$XDG_CONFIG_HOME`)
+- macOS: `~/Library/Application Support/insert-code/settings.json`
+
+Delete that file to return to the defaults. Documents and code files are never
+stored there — the GUI still starts empty on every launch.
 
 ## Command-line usage
 

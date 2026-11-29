@@ -4,8 +4,11 @@
 Usage:
   python3 insert_code_gui.py
 
-Requires: pip install lxml pygments   (tkinter is built into Python)
+Requires: pip install lxml pygments tkinterdnd2
+(tkinter is built into Python; tkinterdnd2 enables file drag & drop)
 """
+import ast
+import json
 import os
 import platform
 import sys
@@ -15,6 +18,43 @@ from tkinter import (colorchooser, filedialog, messagebox, ttk,
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insert_highlighted_code as engine  # noqa: E402
+
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+    DND_AVAILABLE = True
+except ImportError:  # drag & drop simply stays disabled
+    DND_AVAILABLE = False
+
+
+def config_path():
+    """Per-user JSON settings file, platform appropriate."""
+    system = platform.system()
+    if system == "Windows":
+        base = os.environ.get("APPDATA", os.path.expanduser("~"))
+    elif system == "Darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config"))
+    return os.path.join(base, "insert-code", "settings.json")
+
+
+def load_settings():
+    try:
+        with open(config_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_settings(data):
+    try:
+        path = config_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except Exception:
+        pass  # failing to remember settings must never break the tool
 
 
 def default_font():
@@ -27,7 +67,7 @@ def default_font():
     return "DejaVu Sans Mono"
 
 
-class App(tk.Tk):
+class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Insert Highlighted Code into DOCX")
@@ -39,13 +79,47 @@ class App(tk.Tk):
         self.selected = None
         self.search_hits = []
         self.hit_pos = -1
+        self._settings_ready = False
+        self._syntax_after = None
 
         # Dock the button bar first so it can never be clipped.
         self._build_bottom()
         self._build_main()
 
-        self.theme_var.set("Editor (Geany-like)")
+        # Restore preferences (theme first, then any custom background).
+        saved = load_settings()
+        self.theme_var.set(saved.get("theme", "Editor (Geany-like)"))
         self._on_theme()
+        self.font_var.set(saved.get("font", default_font()))
+        self.size_var.set(str(saved.get("size", 10)))
+        if saved.get("background"):
+            self.bg_var.set(saved["background"])
+        self.mode_var.set(saved.get("mode", "backup"))
+        if saved.get("out"):
+            self.out_var.set(saved["out"])
+        self._last_doc_dir = saved.get("last_doc_dir") or None
+        self._last_code_dir = saved.get("last_code_dir") or None
+
+        # Persist changes made after startup.
+        for var in (self.theme_var, self.font_var, self.size_var,
+                    self.bg_var, self.mode_var, self.out_var):
+            var.trace_add("write", lambda *_: self.save_settings())
+        self._settings_ready = True
+
+        if DND_AVAILABLE:
+            self.drop_target_register(DND_FILES)
+            self.dnd_bind("<<Drop>>", self.on_drop)
+        self._schedule_syntax_check()
+
+    def destroy(self):
+        """Cancel pending timers before closing to avoid Tcl callback errors."""
+        if getattr(self, "_syntax_after", None) is not None:
+            try:
+                self.after_cancel(self._syntax_after)
+            except Exception:
+                pass
+            self._syntax_after = None
+        super().destroy()
 
     # ---------- layout ----------
 
@@ -85,6 +159,9 @@ class App(tk.Tk):
         ttk.Button(bar, text="Clear", command=self.clear_code).pack(side="left", padx=6)
         self.code_source = tk.StringVar(value="Source: nothing yet — paste below or load a file")
         ttk.Label(bar, textvariable=self.code_source, foreground="#666666").pack(side="left")
+        self.syntax_var = tk.StringVar(value="Syntax: empty")
+        self.syntax_label = ttk.Label(bar, textvariable=self.syntax_var)
+        self.syntax_label.pack(side="right")
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -94,6 +171,7 @@ class App(tk.Tk):
         self.code_text.configure(yscrollcommand=sb.set)
         self.code_text.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        self.code_text.bind("<KeyRelease>", self._on_code_edited)
 
     def _build_preview_frame(self, parent):
         f = ttk.LabelFrame(parent, text=" 3 · Insertion point — click a line; code goes AFTER it ",
@@ -189,19 +267,74 @@ class App(tk.Tk):
         ttk.Label(f, textvariable=self.status, anchor="w", relief="sunken", padding=4
                   ).pack(side="right", fill="x", expand=True)
 
-    # ---------- document / code input ----------
+    # ---------- settings, drag & drop, code input ----------
+
+    def save_settings(self):
+        if not getattr(self, "_settings_ready", False):
+            return
+        save_settings({
+            "theme": self.theme_var.get(),
+            "font": self.font_var.get(),
+            "size": self.size_var.get(),
+            "background": self.bg_var.get(),
+            "mode": self.mode_var.get(),
+            "out": self.out_var.get(),
+            "last_doc_dir": self._last_doc_dir,
+            "last_code_dir": self._last_code_dir,
+        })
+
+    def on_drop(self, event):
+        """Handle files dropped anywhere on the window."""
+        try:
+            paths = self.tk.splitlist(event.data)
+        except Exception:
+            paths = [event.data]
+        messages = []
+        for raw in paths:
+            path = raw.strip().strip("{}")
+            if not os.path.isfile(path):
+                continue
+            try:
+                ext = os.path.splitext(path)[1].lower()
+                if ext == ".docx":
+                    self.doc_var.set(path)
+                    self._last_doc_dir = os.path.dirname(path)
+                    self.refresh()
+                    messages.append("document: " + os.path.basename(path))
+                elif ext in (".py", ".txt") or ext == "":
+                    self._load_code(path)
+                    messages.append("code: " + os.path.basename(path))
+                else:
+                    messages.append("ignored: " + os.path.basename(path))
+            except Exception as exc:
+                messages.append("error: %s (%s)" % (os.path.basename(path), exc))
+        if messages:
+            self.status.set("Dropped " + ", ".join(messages))
+            self.save_settings()
+
+    def _load_code(self, path):
+        with open(path, encoding="utf-8") as f:
+            code = f.read()
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", code)
+        self.code_source.set("Source: " + os.path.basename(path))
+        self._last_code_dir = os.path.dirname(path)
+        self._schedule_syntax_check()
 
     def browse_doc(self):
         path = filedialog.askopenfilename(
-            title="Choose a Word document",
+            title="Choose a Word document", initialdir=self._last_doc_dir,
             filetypes=[("Word document", "*.docx")])
         if path:
             self.doc_var.set(path)
+            self._last_doc_dir = os.path.dirname(path)
             self.refresh()
+            self.save_settings()
 
     def browse_out(self):
         path = filedialog.asksaveasfilename(
             title="Save result as", defaultextension=".docx",
+            initialdir=self._last_doc_dir,
             filetypes=[("Word document", "*.docx")])
         if path:
             self.out_var.set(path)
@@ -209,24 +342,52 @@ class App(tk.Tk):
 
     def load_code_file(self):
         path = filedialog.askopenfilename(
-            title="Choose a Python file",
+            title="Choose a Python file", initialdir=self._last_code_dir,
             filetypes=[("Python source", "*.py"), ("All files", "*.*")])
         if not path:
             return
         try:
-            with open(path, encoding="utf-8") as f:
-                code = f.read()
+            self._load_code(path)
+            self.status.set("Loaded code from " + path)
+            self.save_settings()
         except Exception as exc:
             messagebox.showerror("Load code", str(exc))
-            return
-        self.code_text.delete("1.0", "end")
-        self.code_text.insert("1.0", code)
-        self.code_source.set("Source: " + os.path.basename(path))
-        self.status.set("Loaded code from " + path)
 
     def clear_code(self):
         self.code_text.delete("1.0", "end")
         self.code_source.set("Source: nothing yet — paste below or load a file")
+        self._schedule_syntax_check()
+
+    def _on_code_edited(self, event=None):
+        if self.code_source.get().startswith("Source: nothing"):
+            self.code_source.set("Source: pasted/edited here")
+        self._schedule_syntax_check()
+
+    def _schedule_syntax_check(self):
+        if self._syntax_after is not None:
+            self.after_cancel(self._syntax_after)
+        self._syntax_after = self.after(300, self._check_syntax)
+
+    def _check_syntax(self):
+        if self._syntax_after is not None:
+            try:
+                self.after_cancel(self._syntax_after)
+            except Exception:
+                pass
+        self._syntax_after = None
+        code = self.code_text.get("1.0", "end-1c")
+        if not code.strip():
+            self.syntax_var.set("Syntax: empty")
+            self.syntax_label.configure(foreground="#666666")
+            return
+        try:
+            ast.parse(code)
+        except SyntaxError as exc:
+            self.syntax_var.set("Syntax: error (line %s)" % exc.lineno)
+            self.syntax_label.configure(foreground="#c00000")
+        else:
+            self.syntax_var.set("Syntax: OK")
+            self.syntax_label.configure(foreground="#008000")
 
     def _code(self):
         code = self.code_text.get("1.0", "end-1c")
@@ -412,6 +573,14 @@ class App(tk.Tk):
         inserted_at = self.selected
         try:
             code = self._code()
+            try:
+                ast.parse(code)
+            except SyntaxError as exc:
+                if not messagebox.askyesno(
+                        "Syntax warning",
+                        "The code has a syntax error on line %s:\n%s\n\nInsert anyway?"
+                        % (exc.lineno, exc.msg)):
+                    return
             theme, font_name, size, fill = self._style()
             out = self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
             count = engine.insert_code(doc, code, inserted_at, out=out, theme=theme,
