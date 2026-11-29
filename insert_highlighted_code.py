@@ -278,18 +278,9 @@ def find_adjacent_num_id(body, after_index):
     return None
 
 
-def structured_paragraph(text, style=None, num_id=None, level=0,
-                         font=None, size=20, bold=False, color=None):
-    """Build one paragraph for a heading or list item."""
-    p = etree.Element(qn("w:p"))
-    ppr = etree.SubElement(p, qn("w:pPr"))
-    if style:
-        etree.SubElement(ppr, qn("w:pStyle")).set(qn("w:val"), style)
-    if num_id is not None:
-        numpr = etree.SubElement(ppr, qn("w:numPr"))
-        etree.SubElement(numpr, qn("w:ilvl")).set(qn("w:val"), str(level))
-        etree.SubElement(numpr, qn("w:numId")).set(qn("w:val"), str(num_id))
-    run = etree.SubElement(p, qn("w:r"))
+def make_text_run(text, font=None, size=20, bold=False, color=None):
+    """Build one formatted run for structured text."""
+    run = etree.Element(qn("w:r"))
     rpr = etree.SubElement(run, qn("w:rPr"))
     if font:
         fonts = etree.SubElement(rpr, etree.QName(W, "rFonts"))
@@ -304,7 +295,85 @@ def structured_paragraph(text, style=None, num_id=None, level=0,
     node = etree.SubElement(run, qn("w:t"))
     node.set(XML_SPACE, "preserve")
     node.text = text
+    return run
+
+
+def structured_paragraph(text, style=None, num_id=None, level=0,
+                         font=None, size=20, bold=False, color=None):
+    """Build one paragraph for a heading or list item."""
+    p = etree.Element(qn("w:p"))
+    ppr = etree.SubElement(p, qn("w:pPr"))
+    if style:
+        etree.SubElement(ppr, qn("w:pStyle")).set(qn("w:val"), style)
+    if num_id is not None:
+        numpr = etree.SubElement(ppr, qn("w:numPr"))
+        etree.SubElement(numpr, qn("w:ilvl")).set(qn("w:val"), str(level))
+        etree.SubElement(numpr, qn("w:numId")).set(qn("w:val"), str(num_id))
+    p.append(make_text_run(text, font, size, bold, color))
     return p
+
+
+def _num_id_at(body, i):
+    if 0 <= i < len(body) and body[i].tag == qn("w:p"):
+        node = body[i].find(".//" + qn("w:numId"))
+        if (node is not None and node.get(qn("w:val"))
+                and node.get(qn("w:val")) != "0"):
+            return node.get(qn("w:val"))
+    return None
+
+
+def find_numbering_near(body, index):
+    """Look for numbering on the paragraphs beside index (not index itself)."""
+    for i in (index - 1, index + 1):
+        found = _num_id_at(body, i)
+        if found:
+            return found
+    return None
+
+
+def read_paragraph_info(data, body, index):
+    """Describe a paragraph for the GUI's edit mode."""
+    p = body[index]
+    if p.tag != qn("w:p"):
+        raise ValueError("Selected element is not a text paragraph")
+    style, num_id, level = None, None, 0
+    ppr = p.find(qn("w:pPr"))
+    if ppr is not None:
+        node = ppr.find(qn("w:pStyle"))
+        if node is not None:
+            style = node.get(qn("w:val"))
+        numpr = ppr.find(qn("w:numPr"))
+        if numpr is not None:
+            node = numpr.find(qn("w:numId"))
+            if node is not None:
+                num_id = node.get(qn("w:val"))
+            node = numpr.find(qn("w:ilvl"))
+            if node is not None and node.get(qn("w:val")):
+                level = int(node.get(qn("w:val")))
+
+    fmt = None
+    if num_id and num_id != "0" and NUMBERING_PART in data:
+        root = etree.fromstring(data[NUMBERING_PART])
+        abstract_id = None
+        for num in root.findall(qn("w:num")):
+            if num.get(qn("w:numId")) == num_id:
+                ref = num.find(qn("w:abstractNumId"))
+                if ref is not None:
+                    abstract_id = ref.get(qn("w:val"))
+                break
+        if abstract_id is not None:
+            for abstract in root.findall(qn("w:abstractNum")):
+                if abstract.get(qn("w:abstractNumId")) != abstract_id:
+                    continue
+                for lvl in abstract.findall(qn("w:lvl")):
+                    if lvl.get(qn("w:ilvl")) == str(level):
+                        node = lvl.find(qn("w:numFmt"))
+                        if node is not None:
+                            fmt = node.get(qn("w:val"))
+                        break
+                break
+    return {"text": paragraph_text(p), "style": style, "num_id": num_id,
+            "level": level, "format": fmt}
 
 
 def describe_body(path):
@@ -402,6 +471,83 @@ def insert_structured(docx_path, after_index, blocks, out=None, backup=True,
     target = out or docx_path
     backup_path = _finish_write(docx_path, target, infos, data, backup)
     return len(blocks), backup_path
+
+
+def paragraph_info(data, index):
+    """Convenience wrapper used by the GUI for edit mode."""
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None or not 0 <= index < len(body):
+        raise ValueError("Paragraph index out of range")
+    return read_paragraph_info(data, body, index)
+
+
+def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
+                   level=0, font=None, size=20, bold=False, color=None,
+                   out=None, backup=True):
+    """Restyle and/or rewrite an existing paragraph. Returns (True, backup_path).
+
+    numbering: None removes numbering, "keep" preserves it, "continue" uses a
+    neighbouring list, or a NUMBERING_FORMATS key creates/reuses a format.
+    """
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    if not 0 <= index < len(body) or body[index].tag != qn("w:p"):
+        raise ValueError("Selected element is not a text paragraph")
+    p = body[index]
+    for tag in ("w:drawing", "w:pict", "w:hyperlink", "w:object", "w:fldSimple"):
+        if p.find(".//" + qn(tag)) is not None:
+            raise ValueError(
+                "This paragraph contains an image, link, or field and cannot be "
+                "edited safely here.")
+
+    original_text = paragraph_text(p)
+    ppr = p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = etree.Element(qn("w:pPr"))
+        p.insert(0, ppr)
+    info = read_paragraph_info(data, body, index)
+
+    for child in list(ppr):
+        if child.tag in (qn("w:pStyle"), qn("w:numPr")):
+            ppr.remove(child)
+    if style:
+        ppr.insert(0, etree.Element(qn("w:pStyle")))
+        ppr[0].set(qn("w:val"), style)
+
+    num_id = None
+    use_level = level
+    if numbering == "keep":
+        num_id = info["num_id"] if info["num_id"] and info["num_id"] != "0" else None
+        use_level = info["level"]
+    elif numbering == "continue":
+        num_id = find_numbering_near(body, index)
+        if num_id is None:
+            raise ValueError("No neighbouring numbered paragraph found to continue.")
+    elif numbering:
+        num_id = ensure_numbering(data, numbering, level)
+    else:
+        num_id = "0"
+        use_level = 0
+    if num_id is not None:
+        numpr = etree.SubElement(ppr, qn("w:numPr"))
+        etree.SubElement(numpr, qn("w:ilvl")).set(qn("w:val"), str(use_level))
+        etree.SubElement(numpr, qn("w:numId")).set(qn("w:val"), str(num_id))
+
+    for child in list(p):
+        if child is not ppr:
+            p.remove(child)
+    p.append(make_text_run(original_text if text is None else text,
+                           font, size, bold, color))
+
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    return True, backup_path
 
 
 def main():

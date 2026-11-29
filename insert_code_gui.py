@@ -544,10 +544,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         try:
             _, data = engine.load(doc)
             styles = ["Normal"] + engine.read_heading_styles(data)
+            info = engine.paragraph_info(data, self.selected)
         except Exception as exc:
             messagebox.showerror("Structured text", str(exc))
             return
-        StructuredDialog(self, doc, self.selected, styles)
+        StructuredDialog(self, doc, self.selected, styles, info)
 
     def preview_colors(self):
         try:
@@ -628,6 +629,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
 NUMBERING_LABELS = [
     ("None", None),
+    ("Keep existing", "keep"),
     ("Continue previous", "continue"),
     ("1. 2. 3.", "decimal"),
     ("a) b) c)", "lowerLetter"),
@@ -636,29 +638,43 @@ NUMBERING_LABELS = [
     ("• bullet", "bullet"),
 ]
 NUMBERING_MAP = dict(NUMBERING_LABELS)
+FORMAT_TO_LABEL = {value: label for label, value in NUMBERING_LABELS
+                   if value not in (None, "keep", "continue")}
 
 
 class StructuredDialog(tk.Toplevel):
     """Compose headings and numbered items in one insertion."""
 
-    def __init__(self, parent, doc, insert_at, styles):
+    def __init__(self, parent, doc, insert_at, styles, info=None):
         super().__init__(parent)
         self.parent_app = parent
         self.doc = doc
         self.insert_at = insert_at
         self.styles = styles
+        self.info = info or {}
         self.row_frames = []
         self.title("Structured text — headings and lists")
-        self.geometry("740x540")
-        self.minsize(640, 420)
+        self.geometry("740x560")
+        self.minsize(640, 430)
         self.transient(parent)
         self._build()
         self.add_row({"style": "Normal", "numbering": "A) B) C)", "level": "1"})
+        self._apply_mode()
 
     def _build(self):
-        ttk.Label(self, text="Each row becomes one paragraph, inserted in order after the "
-                  "selected paragraph. Mix lists and headings freely.",
-                  wraplength=700).pack(anchor="w", padx=12, pady=(10, 6))
+        ttk.Label(self, text="Edit the paragraph you selected, or insert new paragraphs "
+                  "after it. Rows are applied in order.",
+                  wraplength=700).pack(anchor="w", padx=12, pady=(10, 4))
+
+        mode_bar = ttk.Frame(self)
+        mode_bar.pack(fill="x", padx=12)
+        self.mode_var = tk.StringVar(value="edit")
+        ttk.Radiobutton(mode_bar, text="Edit selected paragraph",
+                        variable=self.mode_var, value="edit",
+                        command=self._apply_mode).pack(side="left")
+        ttk.Radiobutton(mode_bar, text="Insert new paragraphs",
+                        variable=self.mode_var, value="insert",
+                        command=self._apply_mode).pack(side="left", padx=12)
 
         style_bar = ttk.LabelFrame(self, text=" Text style ", padding=6)
         style_bar.pack(fill="x", padx=12)
@@ -704,9 +720,34 @@ class StructuredDialog(tk.Toplevel):
 
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", padx=12, pady=(4, 10))
-        ttk.Button(buttons, text="Add row", command=self.add_row).pack(side="left")
+        self.add_btn = ttk.Button(buttons, text="Add row", command=self.add_row)
+        self.add_btn.pack(side="left")
         ttk.Button(buttons, text="Insert", command=self.insert).pack(side="left", padx=8)
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="left")
+
+    def _apply_mode(self):
+        editing = self.mode_var.get() == "edit"
+        self.add_btn.configure(state="disabled" if editing else "normal")
+        if editing:
+            for row in self.row_frames[1:]:
+                row[0].destroy()
+            self.row_frames = self.row_frames[:1]
+            if not self.row_frames:
+                return
+            _, text, style, numbering, level = self.row_frames[0]
+            text.delete(0, "end")
+            text.insert(0, self.info.get("text", ""))
+            current_style = self.info.get("style") or "Normal"
+            if current_style not in self.styles:
+                current_style = "Normal"
+            style.set(current_style)
+            if self.info.get("num_id") and self.info["num_id"] != "0":
+                numbering.set(FORMAT_TO_LABEL.get(self.info.get("format"), "Keep existing"))
+            else:
+                numbering.set("None")
+            level.set(str(int(self.info.get("level", 0)) + 1))
+        elif self.row_frames:
+            self.row_frames[0][3].set("A) B) C)")
 
     def add_row(self, values=None):
         values = values or {}
@@ -753,6 +794,30 @@ class StructuredDialog(tk.Toplevel):
         blocks = self._gather()
         if not blocks:
             messagebox.showwarning("Structured text", "Add at least one non-empty row.")
+            return
+        if self.mode_var.get() == "edit":
+            block = blocks[0]
+            try:
+                size = int(self.size_var.get())
+                color = self.color_var.get().strip().lstrip("#") or None
+                if color and len(color) != 6:
+                    raise ValueError("Color must be a 6-digit hex value")
+                _, backup_path = engine.edit_paragraph(
+                    self.doc, self.insert_at, text=block["text"],
+                    style=block["style"], numbering=block["numbering"],
+                    level=block["level"], font=self.font_var.get().strip() or default_font(),
+                    size=size * 2, bold=self.bold_var.get(), color=color,
+                    out=self.parent_app._output_target(),
+                    backup=self.parent_app.backup_var.get())
+            except Exception as exc:
+                messagebox.showerror("Structured text", str(exc))
+                return
+            extra = "\nBackup saved as " + backup_path if backup_path else ""
+            messagebox.showinfo("Done", "Edited paragraph #%d%s" % (self.insert_at, extra))
+            self.destroy()
+            self.parent_app.status.set("Edited paragraph #%d" % self.insert_at)
+            self.parent_app.refresh()
+            self.parent_app.select_row(self.insert_at)
             return
         try:
             size = int(self.size_var.get())

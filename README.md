@@ -102,15 +102,21 @@ launched from another location via a full path or a desktop shortcut.
 
 ## Headings and lists
 
-Click **Structured text…** in the button bar to open a small dialog. Each row
-becomes one paragraph, inserted in order after the selected paragraph, so you can
-mix an `A., B., C.` list with a heading in a single operation.
+Click **Structured text…** in the button bar to open a small dialog. It has two
+modes:
+
+- **Edit selected paragraph** (default) — restyle or rewrite the paragraph you
+  clicked in the preview. The row is prefilled with its current text and formatting.
+  Change the text, Style, Numbering, or font settings and click **Insert** to apply.
+  Paragraphs containing images, links, or fields are refused to avoid data loss.
+- **Insert new paragraphs** — each row becomes a new paragraph after the selected
+  one, so you can mix an `A., B., C.` list with a heading in a single operation.
 
 | Field | Meaning |
 | --- | --- |
 | Text | The paragraph text |
 | Style | `Normal` or a Heading style detected in your document |
-| Numbering | `None`, `Continue previous`, `1. 2. 3.`, `a) b) c)`, `A) B) C)`, `i) ii) iii)`, bullet |
+| Numbering | `None`, `Keep existing`, `Continue previous`, `1. 2. 3.`, `a) b) c)`, `A) B) C)`, `i) ii) iii)`, bullet |
 | Level | List level 1–4 |
 
 The dialog also sets the font, size, optional text color, and whether headings are
