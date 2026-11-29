@@ -14,6 +14,8 @@ I made this out of frustation with libre
 - Click any line in a plain-text document preview to choose the insertion point
 - Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
 - Live **Preview colors** before writing anything
+- **Fold code blocks** in the document preview; click a folded block to expand it
+- **Save As…** button writes a copy of the current document to a new file
 - Remembers your theme, font, size, background, and output choice between runs
 - **Structured text** dialog for inserting headings and numbered lists (including
   mixed A/B/C lists and headings in one insertion)
@@ -90,15 +92,19 @@ launched from another location via a full path or a desktop shortcut.
 3. **Insertion point** — click any line in the document preview. The code is
    inserted **after** the selected paragraph; the selected line is highlighted and
    its before/after context appears underneath. `[IMAGE]` marks a picture, and
-   blank paragraphs are dimmed (tick **Hide blanks** to skip them). Use the
-   **Find** box plus ◀ / ▶ to jump to matching paragraphs — you can search by
-   text or by paragraph number.
+   blank paragraphs are dimmed (tick **Hide blanks** to skip them). **Fold code
+   blocks** collapses inserted code into one line; click that line to expand it.
+   Use the **Find** box plus ◀ / ▶ to jump to matching paragraphs — you can
+   search by text or by paragraph number.
 4. **Code style** — choose the theme, font, size, and background. On Windows the
    default font is Consolas; on Linux it is DejaVu Sans Mono; on macOS it is Menlo.
 5. **Output** — overwrite the original or tick **Save as** and choose a new file.
    **Create .bak backup** is checked by default; untick it to overwrite without a
    backup (no backup is ever made when saving to a different file).
 6. Click **Preview colors** to check the result, then **Insert code**.
+7. **Save As…** writes a copy of the current document to a new file. Insert and
+   edit actions commit immediately to the output target chosen in section 5, so
+   there is no separate unsaved state — Save As is for making an extra copy.
 
 ## Headings and lists
 

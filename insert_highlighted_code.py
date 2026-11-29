@@ -191,6 +191,38 @@ def _finish_write(docx_path, target, infos, data, backup):
     return backup_path
 
 
+def copy_document(source, dest):
+    """Atomically copy the current document to a new path ("Save As")."""
+    if not os.path.isfile(source):
+        raise FileNotFoundError("Document not found: " + source)
+    if os.path.abspath(source) == os.path.abspath(dest):
+        return False
+    directory = os.path.dirname(os.path.abspath(dest)) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".insert-code-", suffix=".tmp", dir=directory)
+    os.close(fd)
+    try:
+        shutil.copyfile(source, tmp)
+        os.replace(tmp, dest)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return True
+
+
+def detect_code_blocks(data):
+    """Return the indexes of paragraphs belonging to an inserted code block."""
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    found = set()
+    for i, p in enumerate(body):
+        ppr = p.find(qn("w:pPr"))
+        shd = ppr.find(qn("w:shd")) if ppr is not None else None
+        if shd is not None and shd.get(qn("w:fill")) == "F7F7F7":
+            found.add(i)
+    return found
+
+
 def read_heading_styles(data):
     """Return the Heading style IDs actually present in the document."""
     root = etree.fromstring(data[STYLES_PART])

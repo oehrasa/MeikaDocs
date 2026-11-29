@@ -79,6 +79,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.selected = None
         self.search_hits = []
         self.hit_pos = -1
+        self.code_flags = set()       # indexes of inserted code-block paragraphs
+        self.folded_rows = {}         # display line -> first index of folded block
+        self.expanded_blocks = set()  # blocks forced open while folding is on
         self._settings_ready = False
         self._syntax_after = None
 
@@ -192,6 +195,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.skip_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Hide blanks", variable=self.skip_var,
                         command=self.rebuild_preview).pack(side="right")
+        self.fold_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text="Fold code blocks", variable=self.fold_var,
+                        command=self.rebuild_preview).pack(side="right", padx=(0, 8))
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -207,6 +213,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.tag_configure("blank", foreground="#aaaaaa", font=("TkDefaultFont", 9, "italic"))
         self.preview.tag_configure("match", background="#FFF2A8")
         self.preview.tag_configure("current", background="#DDEBF7")
+        self.preview.tag_configure("code", foreground="#1a5fb4",
+                                   font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_raise("current")
         self.preview.bind("<Button-1>", self.on_preview_click)
 
@@ -267,6 +275,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ttk.Button(f, text="Preview colors", command=self.preview_colors).pack(side="left")
         ttk.Button(f, text="Insert code", command=self.insert).pack(side="left", padx=8)
         ttk.Button(f, text="Structured text…", command=self.open_structured).pack(side="left")
+        ttk.Button(f, text="Save As…", command=self.save_as).pack(side="left")
         ttk.Button(f, text="Quit", command=self.destroy).pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready — choose a document and paste or load some code.")
         ttk.Label(f, textvariable=self.status, anchor="w", relief="sunken", padding=4
@@ -349,6 +358,25 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.out_var.set(path)
             self.mode_var.set("saveas")
 
+    def save_as(self):
+        """Copy the current document to a new file without changing it."""
+        doc = self.doc_var.get().strip()
+        if not doc or not os.path.isfile(doc):
+            messagebox.showerror("Save As", "Choose a valid Word document first.")
+            return
+        path = filedialog.asksaveasfilename(
+            title="Save a copy of the current document", defaultextension=".docx",
+            initialdir=self._last_doc_dir,
+            filetypes=[("Word document", "*.docx")])
+        if not path:
+            return
+        try:
+            engine.copy_document(doc, path)
+        except Exception as exc:
+            messagebox.showerror("Save As", str(exc))
+            return
+        self.status.set("Saved copy to " + path)
+
     def load_code_file(self):
         path = filedialog.askopenfilename(
             title="Choose a Python file", initialdir=self._last_code_dir,
@@ -413,6 +441,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
         try:
             self.rows = engine.describe_body(path)
+            _, data = engine.load(path)
+            self.code_flags = engine.detect_code_blocks(data)
         except Exception as exc:
             messagebox.showerror("Cannot read document", str(exc))
             return
@@ -425,11 +455,31 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
         self.display_rows = []
-        for idx, text, image in self.rows:
-            if self.skip_var.get() and not image and not text.strip():
-                continue
+        self.folded_rows = {}
+
+        def add_prefix(idx):
             self.display_rows.append(idx)
             self.preview.insert("end", "%4d  " % idx, "gutter")
+
+        i = 0
+        while i < len(self.rows):
+            idx, text, image = self.rows[i]
+            starts_block = (i == 0 or self.rows[i - 1][0] not in self.code_flags)
+            if (self.fold_var.get() and idx in self.code_flags and starts_block):
+                j = i
+                while j < len(self.rows) and self.rows[j][0] in self.code_flags:
+                    j += 1
+                if idx not in self.expanded_blocks:
+                    add_prefix(idx)
+                    self.folded_rows[len(self.display_rows)] = idx
+                    self.preview.insert(
+                        "end", "[CODE BLOCK · %d lines] (click to expand)\n" % (j - i), "code")
+                    i = j
+                    continue
+            if self.skip_var.get() and not image and not text.strip():
+                i += 1
+                continue
+            add_prefix(idx)
             if image:
                 label, tag = "[IMAGE]", "image"
             elif not text.strip():
@@ -437,6 +487,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             else:
                 label, tag = " ".join(text.split()), None
             self.preview.insert("end", label + "\n", tag)
+            i += 1
         self.preview.configure(state="disabled")
         self.refresh_matches()
         self._apply_current()
@@ -444,6 +495,16 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def on_preview_click(self, event):
         line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+        if line in self.folded_rows:
+            self.expanded_blocks.add(self.folded_rows[line])
+            self.rebuild_preview()
+            return
+        if (self.fold_var.get() and 1 <= line <= len(self.display_rows)
+                and self.display_rows[line - 1] in self.expanded_blocks
+                and self.display_rows[line - 1] in self.code_flags):
+            self.expanded_blocks.discard(self.display_rows[line - 1])
+            self.rebuild_preview()
+            return
         if 1 <= line <= len(self.display_rows):
             self.select_row(self.display_rows[line - 1])
 
