@@ -1,0 +1,145 @@
+# Insert Highlighted Code into DOCX
+
+A small cross-platform tool that inserts a Python file or code blocks into a `.docx` document as
+**editable, syntax-highlighted text** (colored keywords, strings, comments, etc.),
+with a monospace font and a light code-block background.
+I made this out of frustation with libre
+
+## Features
+
+- Graphical interface built with **Tkinter** (included with Python)
+- Paste Python code directly into a text box, or load a `.py` file and edit it
+- Click any line in a plain-text document preview to choose the insertion point
+- Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
+- Live **Preview colors** before writing anything
+- Three themes: `Editor (Geany-like)`, `Dark`, and `Plain black`
+- Adjustable font, font size, and background color
+- Overwrite the document (keeping a `.bak`) or save to a new file
+- Also has a command-line interface for scripting
+
+## Requirements
+
+- Python 3.8 or newer
+- `lxml` and `Pygments` (see `requirements.txt`)
+
+## Setup and launch for Linux
+
+Tkinter is sometimes packaged separately:
+
+```bash
+# Debian / Ubuntu
+sudo apt install python3-tk
+# Fedora
+sudo dnf install python3-tkinter
+```
+
+Then, from this folder:
+
+```bash
+cd /home/oehrasa/insert-code
+python3 -m pip install -r requirements.txt
+chmod +x run_gui.sh
+./run_gui.sh
+```
+
+Or simply:
+
+```bash
+python3 insert_code_gui.py
+```
+
+`run_gui.sh` changes to the script's own directory first, so it also works when
+launched from another location via a full path or a desktop shortcut.
+
+## Setup and launch for Windows
+
+1. Install Python from [python.org](https://www.python.org/downloads/) and tick
+   **"Add Python to PATH"** during setup. The standard installer includes Tkinter.
+2. Open Command Prompt in the copied folder and run:
+
+   ```bat
+   python -m pip install -r requirements.txt
+   ```
+
+3. Start the GUI by double-clicking `run_gui.bat`, or:
+
+   ```bat
+   python insert_code_gui.py
+   ```
+
+   If `python` is not recognized, use `py -3` instead. The `run_gui.bat` launcher
+   handles both cases and keeps the window open if something goes wrong.
+
+## GUI usage
+
+1. **Word document** — click **Browse…** and pick the `.docx` file. Its paragraphs
+   appear immediately in the preview pane on the right.
+2. **Python code** — paste your code straight into the large box, or click
+   **Load .py file…** to bring a file in and edit it there. **Clear** empties the box.
+3. **Insertion point** — click any line in the document preview. The code is
+   inserted **after** the selected paragraph; the selected line is highlighted and
+   its before/after context appears underneath. `[IMAGE]` marks a picture, and
+   blank paragraphs are dimmed (tick **Hide blanks** to skip them). Use the
+   **Find** box plus ◀ / ▶ to jump to matching paragraphs — you can search by
+   text or by paragraph number.
+4. **Code style** — choose the theme, font, size, and background. On Windows the
+   default font is Consolas; on Linux it is DejaVu Sans Mono; on macOS it is Menlo.
+5. **Output** — overwrite the original (a `.bak` copy is created automatically),
+   or tick **Save as** and choose a new file.
+6. Click **Preview colors** to check the result, then **Insert code**.
+
+## Command-line usage
+
+Run these from `/home/oehrasa/insert-code` (Linux) or from the copied folder
+(Windows):
+
+```bash
+# List document paragraphs with their indexes
+python3 insert_highlighted_code.py --list report.docx
+
+# Insert after paragraph index 12
+python3 insert_highlighted_code.py report.docx snippet.py --after-index 12
+
+# Insert after the last paragraph containing some text
+python3 insert_highlighted_code.py report.docx snippet.py --after-text "Introduction"
+
+# Write to a separate file (no backup made)
+python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --out preview.docx
+```
+
+On Windows, replace `python3` with `python` or `py -3`.
+
+## Repository layout
+
+| File | Purpose |
+| --- | --- |
+| `insert_code_gui.py` | Graphical interface — main entry point |
+| `insert_highlighted_code.py` | Shared engine (tokenizing, styling, DOCX editing) |
+| `requirements.txt` | Python dependencies |
+| `run_gui.bat` / `run_gui.sh` | Optional one-click launchers |
+| `.gitignore` | Keeps generated documents and caches out of Git |
+
+## How it works
+
+A `.docx` file is a ZIP archive containing `word/document.xml`. The tool splits
+the Python code into tokens with Pygments, converts each token into a Word run
+with its own `<w:color>` and `<w:rFonts>`, groups the runs into one paragraph per
+line, inserts those paragraphs at the chosen position, and repacks the ZIP.
+All other parts of the document (images, styles, numbering) are copied through
+unchanged.
+
+## Customizing colors
+
+Edit the `THEMES` dictionary in `insert_highlighted_code.py`. Keys are Pygments
+token types and values are six-digit hex colors without `#`.
+
+```python
+"My theme": {
+    Token.Keyword: "0000CC",
+    Token.Literal.String: "008000",
+    Token.Comment: "808080",
+},
+```
+
+Then add the theme name to the `values=` list of the theme combobox in
+`insert_code_gui.py`.

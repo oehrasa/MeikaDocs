@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""Graphical front-end for insert_highlighted_code.py.
+
+Usage:
+  python3 insert_code_gui.py
+
+Requires: pip install lxml pygments   (tkinter is built into Python)
+"""
+import os
+import platform
+import sys
+import tkinter as tk
+from tkinter import (colorchooser, filedialog, messagebox, ttk,
+                     font as tkfont)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import insert_highlighted_code as engine  # noqa: E402
+
+
+def default_font():
+    """Pick a monospace font that ships with the current OS."""
+    system = platform.system()
+    if system == "Windows":
+        return "Consolas"
+    if system == "Darwin":
+        return "Menlo"
+    return "DejaVu Sans Mono"
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("Insert Highlighted Code into DOCX")
+        self.geometry("1120x680")
+        self.minsize(900, 560)
+
+        self.rows = []           # (body_index, text, is_image) for every element
+        self.display_rows = []   # body indexes actually shown in the preview
+        self.selected = None
+        self.search_hits = []
+        self.hit_pos = -1
+
+        # Dock the button bar first so it can never be clipped.
+        self._build_bottom()
+        self._build_main()
+
+        self.theme_var.set("Editor (Geany-like)")
+        self._on_theme()
+
+    # ---------- layout ----------
+
+    def _build_main(self):
+        main = ttk.Frame(self, padding=(10, 6, 10, 4))
+        main.pack(fill="both", expand=True)
+
+        panes = ttk.PanedWindow(main, orient="horizontal")
+        panes.pack(fill="both", expand=True)
+
+        left = ttk.Frame(panes, padding=(4, 0, 8, 0))
+        right = ttk.Frame(panes, padding=(8, 0, 4, 0))
+        panes.add(left, weight=1)
+        panes.add(right, weight=1)
+
+        self._build_doc_frame(left)
+        self._build_code_frame(left)
+        self._build_preview_frame(right)
+        self._build_style_frame(main)
+        self._build_output_frame(main)
+
+    def _build_doc_frame(self, parent):
+        f = ttk.LabelFrame(parent, text=" 1 · Word document ", padding=6)
+        f.pack(fill="x")
+        self.doc_var = tk.StringVar()
+        ttk.Entry(f, textvariable=self.doc_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(f, text="Browse…", command=self.browse_doc).pack(side="left")
+
+    def _build_code_frame(self, parent):
+        f = ttk.LabelFrame(parent, text=" 2 · Python code — paste here or load a .py file ",
+                           padding=6)
+        f.pack(fill="both", expand=True, pady=(8, 0))
+
+        bar = ttk.Frame(f)
+        bar.pack(fill="x", pady=(0, 6))
+        ttk.Button(bar, text="Load .py file…", command=self.load_code_file).pack(side="left")
+        ttk.Button(bar, text="Clear", command=self.clear_code).pack(side="left", padx=6)
+        self.code_source = tk.StringVar(value="Source: nothing yet — paste below or load a file")
+        ttk.Label(bar, textvariable=self.code_source, foreground="#666666").pack(side="left")
+
+        wrap = ttk.Frame(f)
+        wrap.pack(fill="both", expand=True)
+        self.code_text = tk.Text(wrap, wrap="none", font=(default_font(), 10),
+                                 undo=True, height=12, padx=8, pady=6)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.code_text.yview)
+        self.code_text.configure(yscrollcommand=sb.set)
+        self.code_text.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+    def _build_preview_frame(self, parent):
+        f = ttk.LabelFrame(parent, text=" 3 · Insertion point — click a line; code goes AFTER it ",
+                           padding=6)
+        f.pack(fill="both", expand=True)
+
+        bar = ttk.Frame(f)
+        bar.pack(fill="x", pady=(0, 6))
+        ttk.Label(bar, text="Find:").pack(side="left")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self.refresh_matches())
+        entry = ttk.Entry(bar, textvariable=self.search_var, width=28)
+        entry.pack(side="left", padx=(4, 4))
+        entry.bind("<Return>", lambda *_: self.find_next(1))
+        ttk.Button(bar, text="◀", width=3, command=lambda: self.find_next(-1)).pack(side="left")
+        ttk.Button(bar, text="▶", width=3, command=lambda: self.find_next(1)).pack(side="left")
+        self.skip_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text="Hide blanks", variable=self.skip_var,
+                        command=self.rebuild_preview).pack(side="right")
+
+        wrap = ttk.Frame(f)
+        wrap.pack(fill="both", expand=True)
+        self.preview = tk.Text(wrap, wrap="word", font=("TkDefaultFont", 9),
+                               height=12, padx=6, pady=4, cursor="hand2")
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.preview.yview)
+        self.preview.configure(yscrollcommand=sb.set)
+        self.preview.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        self.preview.tag_configure("gutter", foreground="#888888")
+        self.preview.tag_configure("image", foreground="#8a5000", font=("TkDefaultFont", 9, "bold"))
+        self.preview.tag_configure("blank", foreground="#aaaaaa", font=("TkDefaultFont", 9, "italic"))
+        self.preview.tag_configure("match", background="#FFF2A8")
+        self.preview.tag_configure("current", background="#DDEBF7")
+        self.preview.tag_raise("current")
+        self.preview.bind("<Button-1>", self.on_preview_click)
+
+        self.context_var = tk.StringVar(value="Selected: —")
+        ttk.Label(f, textvariable=self.context_var, foreground="#444444",
+                  wraplength=520).pack(anchor="w", pady=(6, 0))
+
+    def _build_style_frame(self, parent):
+        f = ttk.LabelFrame(parent, text=" 4 · Code style ", padding=6)
+        f.pack(fill="x", pady=(8, 0))
+
+        ttk.Label(f, text="Theme:").grid(row=0, column=0, sticky="w", padx=(0, 5))
+        self.theme_var = tk.StringVar()
+        ttk.Combobox(f, textvariable=self.theme_var, values=list(engine.THEMES),
+                     state="readonly", width=19).grid(row=0, column=1)
+        self.theme_var.trace_add("write", lambda *_: self._on_theme())
+
+        ttk.Label(f, text="Font:").grid(row=0, column=2, sticky="w", padx=(14, 5))
+        self.font_var = tk.StringVar(value=default_font())
+        ttk.Combobox(f, textvariable=self.font_var, width=18,
+                     values=["Consolas", "Courier New", "DejaVu Sans Mono",
+                             "Liberation Mono", "Menlo", "Monospace"]
+                     ).grid(row=0, column=3)
+
+        ttk.Label(f, text="Size (pt):").grid(row=0, column=4, sticky="w", padx=(14, 5))
+        self.size_var = tk.StringVar(value="10")
+        ttk.Spinbox(f, from_=8, to=18, textvariable=self.size_var, width=5
+                    ).grid(row=0, column=5)
+
+        ttk.Label(f, text="Background:").grid(row=1, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
+        self.bg_var = tk.StringVar(value="F7F7F7")
+        ttk.Entry(f, textvariable=self.bg_var, width=12).grid(row=1, column=1, sticky="w", pady=(6, 0))
+        ttk.Button(f, text="Pick…", command=self.pick_color).grid(row=1, column=2, sticky="w", pady=(6, 0))
+        ttk.Label(f, text="hex, no #   •   Word stores font size in half-points",
+                  foreground="#666666").grid(row=1, column=3, columnspan=3,
+                                             sticky="w", padx=(12, 0), pady=(6, 0))
+
+    def _build_output_frame(self, parent):
+        f = ttk.LabelFrame(parent, text=" 5 · Output ", padding=6)
+        f.pack(fill="x", pady=(8, 0))
+
+        self.mode_var = tk.StringVar(value="backup")
+        ttk.Radiobutton(f, text="Overwrite document (keep .bak)",
+                        variable=self.mode_var, value="backup").grid(row=0, column=0, sticky="w")
+        ttk.Radiobutton(f, text="Save as:",
+                        variable=self.mode_var, value="saveas").grid(row=1, column=0, sticky="w")
+        self.out_var = tk.StringVar()
+        ttk.Entry(f, textvariable=self.out_var).grid(row=1, column=1, sticky="ew", padx=6)
+        ttk.Button(f, text="Browse…", command=self.browse_out).grid(row=1, column=2)
+        f.columnconfigure(1, weight=1)
+
+    def _build_bottom(self):
+        f = ttk.Frame(self, padding=(12, 4, 12, 6))
+        f.pack(side="bottom", fill="x")
+        ttk.Button(f, text="Preview colors", command=self.preview_colors).pack(side="left")
+        ttk.Button(f, text="Insert code", command=self.insert).pack(side="left", padx=8)
+        ttk.Button(f, text="Quit", command=self.destroy).pack(side="left")
+        self.status = tk.StringVar(value="Ready — choose a document and paste or load some code.")
+        ttk.Label(f, textvariable=self.status, anchor="w", relief="sunken", padding=4
+                  ).pack(side="right", fill="x", expand=True)
+
+    # ---------- document / code input ----------
+
+    def browse_doc(self):
+        path = filedialog.askopenfilename(
+            title="Choose a Word document",
+            filetypes=[("Word document", "*.docx")])
+        if path:
+            self.doc_var.set(path)
+            self.refresh()
+
+    def browse_out(self):
+        path = filedialog.asksaveasfilename(
+            title="Save result as", defaultextension=".docx",
+            filetypes=[("Word document", "*.docx")])
+        if path:
+            self.out_var.set(path)
+            self.mode_var.set("saveas")
+
+    def load_code_file(self):
+        path = filedialog.askopenfilename(
+            title="Choose a Python file",
+            filetypes=[("Python source", "*.py"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                code = f.read()
+        except Exception as exc:
+            messagebox.showerror("Load code", str(exc))
+            return
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", code)
+        self.code_source.set("Source: " + os.path.basename(path))
+        self.status.set("Loaded code from " + path)
+
+    def clear_code(self):
+        self.code_text.delete("1.0", "end")
+        self.code_source.set("Source: nothing yet — paste below or load a file")
+
+    def _code(self):
+        code = self.code_text.get("1.0", "end-1c")
+        if not code.strip():
+            raise ValueError("Paste Python code in the box or load a .py file first.")
+        return code
+
+    # ---------- document preview navigation ----------
+
+    def refresh(self):
+        path = self.doc_var.get().strip()
+        if not path or not os.path.isfile(path):
+            self.status.set("Document not found: " + path)
+            return
+        try:
+            self.rows = engine.describe_body(path)
+        except Exception as exc:
+            messagebox.showerror("Cannot read document", str(exc))
+            return
+        self.selected = None
+        self.hit_pos = -1
+        self.rebuild_preview()
+        self.status.set("Loaded %d elements from %s" % (len(self.rows), os.path.basename(path)))
+
+    def rebuild_preview(self):
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", "end")
+        self.display_rows = []
+        for idx, text, image in self.rows:
+            if self.skip_var.get() and not image and not text.strip():
+                continue
+            self.display_rows.append(idx)
+            self.preview.insert("end", "%4d  " % idx, "gutter")
+            if image:
+                label, tag = "[IMAGE]", "image"
+            elif not text.strip():
+                label, tag = "(blank paragraph)", "blank"
+            else:
+                label, tag = " ".join(text.split()), None
+            self.preview.insert("end", label + "\n", tag)
+        self.preview.configure(state="disabled")
+        self.refresh_matches()
+        self._apply_current()
+        self._update_context()
+
+    def on_preview_click(self, event):
+        line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+        if 1 <= line <= len(self.display_rows):
+            self.select_row(self.display_rows[line - 1])
+
+    def select_row(self, idx, scroll=False):
+        self.selected = idx
+        self._apply_current()
+        if idx in self.display_rows:
+            line = self.display_rows.index(idx) + 1
+            if scroll:
+                self.preview.see("%d.0" % line)
+        self._update_context()
+
+    def _apply_current(self):
+        self.preview.tag_remove("current", "1.0", "end")
+        if self.selected is not None and self.selected in self.display_rows:
+            line = self.display_rows.index(self.selected) + 1
+            self.preview.tag_add("current", "%d.0" % line, "%d.end" % line)
+
+    def _update_context(self):
+        if self.selected is None:
+            self.context_var.set("Selected: —")
+            return
+        idx = self.selected
+        _, text, image = self.rows[idx]
+
+        def brief(i):
+            if i < 0 or i >= len(self.rows):
+                return "—"
+            _, t, im = self.rows[i]
+            if im:
+                return "[IMAGE]"
+            s = " ".join(t.split())
+            return (s[:48] + "…") if len(s) > 48 else (s or "(blank)")
+
+        self.context_var.set(
+            "Selected #%d: %s   |   before: %s   |   after: %s" %
+            (idx, "[IMAGE]" if image else (" ".join(text.split())[:48] or "(blank)"),
+             brief(idx - 1), brief(idx + 1)))
+
+    def refresh_matches(self):
+        self.preview.tag_remove("match", "1.0", "end")
+        self.search_hits = []
+        self.hit_pos = -1
+        needle = self.search_var.get().strip().lower()
+        if not needle:
+            return
+        for line, idx in enumerate(self.display_rows, start=1):
+            _, text, image = self.rows[idx]
+            label = "[IMAGE]" if image else " ".join(text.split()).lower()
+            if needle in label or needle == str(idx):
+                self.preview.tag_add("match", "%d.0" % line, "%d.end" % line)
+                self.search_hits.append(idx)
+
+    def find_next(self, step):
+        if not self.search_hits:
+            return
+        self.hit_pos = (self.hit_pos + step) % len(self.search_hits)
+        self.select_row(self.search_hits[self.hit_pos], scroll=True)
+
+    # ---------- style, preview, insertion ----------
+
+    def _on_theme(self, *_):
+        theme = self.theme_var.get()
+        if theme == "Dark":
+            self.bg_var.set("1E1E1E")
+        elif theme == "Plain black":
+            self.bg_var.set("FFFFFF")
+        elif theme == "Editor (Geany-like)":
+            self.bg_var.set("F7F7F7")
+
+    def pick_color(self):
+        chosen = colorchooser.askcolor(
+            title="Code background color",
+            initialcolor="#" + (self.bg_var.get() or "F7F7F7"))
+        if chosen and chosen[1]:
+            self.bg_var.set(chosen[1].lstrip("#").upper())
+
+    def _style(self):
+        theme = self.theme_var.get()
+        try:
+            size = int(self.size_var.get())
+        except ValueError:
+            raise ValueError("Font size must be a whole number")
+        fill = self.bg_var.get().strip().lstrip("#")
+        if len(fill) != 6:
+            raise ValueError("Background must be a 6-digit hex color, e.g. F7F7F7")
+        return theme, self.font_var.get().strip() or default_font(), size * 2, fill
+
+    def preview_colors(self):
+        try:
+            code = self._code()
+            theme, font_name, size, fill = self._style()
+        except Exception as exc:
+            messagebox.showerror("Preview error", str(exc))
+            return
+
+        top = tk.Toplevel(self)
+        top.title("Preview — " + theme)
+        top.geometry("820x620")
+        colors = engine.THEMES.get(theme, {})
+        base_pt = max(6, size // 2)
+        normal = tkfont.Font(family=font_name, size=base_pt)
+        italic = normal.copy()
+        italic.configure(slant="italic")
+
+        text = tk.Text(top, wrap="none", font=normal, background="#" + fill,
+                       foreground="#000000" if theme != "Dark" else "#D4D4D4",
+                       padx=10, pady=10)
+        sb = ttk.Scrollbar(top, orient="vertical", command=text.yview)
+        text.configure(yscrollcommand=sb.set)
+        text.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        configured = set()
+        for line in engine.tokenize_lines(code):
+            for value, ttype in line:
+                color = engine.color_for(ttype, colors)
+                tag = "tok_" + color
+                if tag not in configured:
+                    text.tag_configure(tag, foreground="#" + color,
+                                       font=italic if engine.is_comment(ttype) else normal)
+                    configured.add(tag)
+                text.insert("end", value, tag)
+            text.insert("end", "\n")
+        text.configure(state="disabled")
+        ttk.Button(top, text="Close", command=top.destroy).pack(pady=6)
+
+    def insert(self):
+        doc = self.doc_var.get().strip()
+        if not doc or not os.path.isfile(doc):
+            messagebox.showerror("Insert", "Choose a valid Word document first.")
+            return
+        if self.selected is None:
+            messagebox.showerror("Insert", "Click a line in the document preview to choose where to insert.")
+            return
+        inserted_at = self.selected
+        try:
+            code = self._code()
+            theme, font_name, size, fill = self._style()
+            out = self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
+            count = engine.insert_code(doc, code, inserted_at, out=out, theme=theme,
+                                       font=font_name, size=size, fill=fill)
+        except Exception as exc:
+            messagebox.showerror("Insert failed", str(exc))
+            return
+
+        target = out or doc
+        extra = "\nBackup saved as %s.bak" % doc if not out else ""
+        messagebox.showinfo("Done", "Inserted %d highlighted lines after paragraph #%d\ninto %s%s"
+                            % (count, inserted_at, target, extra))
+        self.status.set("Inserted %d lines into %s" % (count, os.path.basename(target)))
+        self.refresh()
+        self.select_row(inserted_at + 1, scroll=True)
+
+
+def main():
+    try:
+        App().mainloop()
+    except tk.TclError as exc:
+        print("Cannot start the GUI (no display available?):", exc)
+        print("Use the command-line tool instead:")
+        print("  python3 insert_highlighted_code.py --list report.docx")
+
+
+if __name__ == "__main__":
+    main()

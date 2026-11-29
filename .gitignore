@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Working documents and generated files
+*.docx
+*.bak
+*.rtf
+
+# LibreOffice lock files
+.~lock.*#
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
