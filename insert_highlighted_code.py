@@ -652,6 +652,67 @@ def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
     return True, backup_path
 
 
+def describe_paragraphs(data):
+    """Map body index -> {text, image, style, num_id, ilvl} for GUI preview."""
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    result = {}
+    for i, p in enumerate(body):
+        if p.tag != qn("w:p"):
+            continue
+        ppr = p.find(qn("w:pPr"))
+        style = num_id = None
+        ilvl = 0
+        image = False
+        if ppr is not None:
+            node = ppr.find(qn("w:pStyle"))
+            if node is not None:
+                style = node.get(qn("w:val"))
+            numpr = ppr.find(qn("w:numPr"))
+            if numpr is not None:
+                node = numpr.find(qn("w:numId"))
+                if node is not None:
+                    num_id = node.get(qn("w:val"))
+                node = numpr.find(qn("w:ilvl"))
+                if node is not None and node.get(qn("w:val")):
+                    ilvl = int(node.get(qn("w:val")))
+        image = any(a.endswith("}embed") for node in p.iter() for a in node.attrib)
+        result[i] = {"text": paragraph_text(p), "image": image, "style": style,
+                     "num_id": num_id, "ilvl": ilvl}
+    return result
+
+
+def set_paragraph_numbering(docx_path, index, num_id, ilvl=0, out=None, backup=True):
+    """Re-point one paragraph at an existing numbering instance."""
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None or not 0 <= index < len(body) or body[index].tag != qn("w:p"):
+        raise ValueError("Paragraph index out of range")
+    p = body[index]
+    ppr = p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = etree.Element(qn("w:pPr"))
+        p.insert(0, ppr)
+    numpr = ppr.find(qn("w:numPr"))
+    if numpr is None:
+        numpr = etree.SubElement(ppr, qn("w:numPr"))
+    ilvl_node = numpr.find(qn("w:ilvl"))
+    if ilvl_node is None:
+        ilvl_node = etree.Element(qn("w:ilvl"))
+        numpr.insert(0, ilvl_node)
+    ilvl_node.set(qn("w:val"), str(ilvl))
+    numid_node = numpr.find(qn("w:numId"))
+    if numid_node is None:
+        numid_node = etree.SubElement(numpr, qn("w:numId"))
+    numid_node.set(qn("w:val"), str(num_id))
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    return backup_path
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("docx", help="target .docx file")

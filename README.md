@@ -16,6 +16,9 @@ I made this out of frustation with libre
 - Click any line in a plain-text document preview to choose the insertion point
 - Find paragraph text (or a paragraph number) with ◀ / ▶ navigation
 - Live **Preview colors** before writing anything
+- **Refresh** button reloads the document from disk to pick up external edits
+- Headings are colour-coded in the preview with their numbering ID, plus
+  **Match prev heading** to connect broken A/B/C sequences
 - **Fold code blocks** in the document preview; click a folded block to expand it
 - **Save As…** button writes a copy of the current document to a new file
 - Remembers your theme, font, size, background, and output choice between runs
@@ -140,6 +143,20 @@ apply as well. Click **Apply** to commit; saving is done from the main window.
 **Continue previous** reuses the numbering instance beside the insertion point (or
 earlier in the same batch). If a format is not yet defined in the document, the
 tool adds a minimal numbering definition to `numbering.xml`.
+
+### Fixing heading numbering
+
+Headings only continue A, B, C… when they share the same `numId`. In the preview,
+each heading is highlighted and shows a badge like `[H4 · N17]`:
+
+- `H4` is the Heading style level.
+- `N17` is the numbering instance. Headings with the **same N** and the **same
+  colour** belong to the same list; identical-looking headings with a different
+  N are *not* connected.
+
+To connect one, select it and click **Match prev heading** — it re-points the
+selected heading at the previous heading's list. Click **Refresh** in the button
+bar to reload the document from disk after editing it in LibreOffice or Word.
 
 This feature is currently validated for **LibreOffice** rendering; Microsoft Word
 may render list indentation slightly differently.

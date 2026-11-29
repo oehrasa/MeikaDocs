@@ -81,6 +81,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.hit_pos = -1
         self.last_output = None   # path written by the most recent insert/edit
         self.code_block_target = None  # (start, count) of a block being edited
+        self.para_info = {}           # index -> style/numId info for preview badges
         self.code_flags = set()       # indexes of inserted code-block paragraphs
         self.folded_rows = {}         # display line -> first index of folded block
         self.expanded_blocks = set()  # blocks forced open while folding is on
@@ -192,14 +193,18 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         entry.bind("<Return>", lambda *_: self.find_next(1))
         ttk.Button(bar, text="◀", width=3, command=lambda: self.find_next(-1)).pack(side="left")
         ttk.Button(bar, text="▶", width=3, command=lambda: self.find_next(1)).pack(side="left")
-        self.skip_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bar, text="Hide blanks", variable=self.skip_var,
-                        command=self.rebuild_preview).pack(side="right")
+        options = ttk.Frame(f)
+        options.pack(fill="x", pady=(0, 6))
+        ttk.Button(options, text="Edit code block", command=self.edit_code_block
+                   ).pack(side="left")
+        ttk.Button(options, text="Match prev heading",
+                   command=self.match_previous_heading).pack(side="left", padx=6)
         self.fold_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bar, text="Fold code blocks", variable=self.fold_var,
-                        command=self._on_fold_changed).pack(side="right", padx=(0, 8))
-        ttk.Button(bar, text="Edit code block", command=self.edit_code_block
-                   ).pack(side="right", padx=(0, 8))
+        ttk.Checkbutton(options, text="Fold code blocks", variable=self.fold_var,
+                        command=self._on_fold_changed).pack(side="left", padx=(12, 0))
+        self.skip_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(options, text="Hide blanks", variable=self.skip_var,
+                        command=self.rebuild_preview).pack(side="left", padx=(8, 0))
 
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
@@ -223,6 +228,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.context_var = tk.StringVar(value="Selected: —")
         ttk.Label(f, textvariable=self.context_var, foreground="#444444",
                   wraplength=520).pack(anchor="w", pady=(6, 0))
+        ttk.Label(f, text="Headings: N = numbering ID · same colour = same list",
+                  foreground="#666666").pack(anchor="w")
 
     def _build_style_frame(self, parent):
         f = ttk.LabelFrame(parent, text=" 4 · Code style ", padding=6)
@@ -277,6 +284,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ttk.Button(f, text="Preview colors", command=self.preview_colors).pack(side="left")
         ttk.Button(f, text="Insert code", command=self.insert).pack(side="left", padx=8)
         ttk.Button(f, text="Structured text…", command=self.open_structured).pack(side="left")
+        ttk.Button(f, text="Refresh", command=self.reload_document).pack(side="left")
         ttk.Button(f, text="Save", command=self.save).pack(side="left")
         ttk.Button(f, text="Save As…", command=self.save_as).pack(side="left")
         ttk.Button(f, text="Quit", command=self.destroy).pack(side="left", padx=8)
@@ -365,6 +373,16 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if path:
             self.out_var.set(path)
             self.mode_var.set("saveas")
+
+    def reload_document(self):
+        """Re-read the current document from disk (picks up external edits)."""
+        path = self.last_output or self.doc_var.get().strip()
+        if not path or not os.path.isfile(path):
+            messagebox.showwarning("Refresh", "No document on disk to reload.")
+            return
+        self.doc_var.set(path)
+        self.refresh()
+        self.status.set("Reloaded " + os.path.basename(path))
 
     def save(self):
         """Atomically re-save the current document to its own path."""
@@ -465,6 +483,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         try:
             self.rows = engine.describe_body(path)
             _, data = engine.load(path)
+            self.para_info = engine.describe_paragraphs(data)
             self.code_flags = engine.detect_code_blocks(data)
         except Exception as exc:
             messagebox.showerror("Cannot read document", str(exc))
@@ -513,6 +532,43 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self._schedule_syntax_check()
         self.status.set("Editing code block #%d — click Insert code to replace it" % start)
 
+    def match_previous_heading(self):
+        """Re-point the selected heading at the previous heading's list."""
+        if self.selected is None:
+            messagebox.showwarning("Match heading", "Select a heading in the preview first.")
+            return
+        info = self.para_info.get(self.selected)
+        if not info or not (info.get("style") or "").startswith("Heading"):
+            messagebox.showwarning("Match heading", "The selected paragraph is not a heading.")
+            return
+        previous = None
+        for j in range(self.selected - 1, -1, -1):
+            candidate = self.para_info.get(j)
+            if (candidate and (candidate.get("style") or "").startswith("Heading")
+                    and candidate.get("text", "").strip()
+                    and candidate.get("num_id") and candidate["num_id"] != "0"):
+                previous = (j, candidate)
+                break
+        if previous is None:
+            messagebox.showwarning("Match heading", "No earlier numbered heading found.")
+            return
+        idx = self.selected
+        source = self.last_output or self.doc_var.get().strip()
+        try:
+            backup_path = engine.set_paragraph_numbering(
+                source, idx, previous[1]["num_id"], previous[1]["ilvl"],
+                out=self._output_target(), backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror("Match heading", str(exc))
+            return
+        self.last_output = self._output_target() or source
+        extra = "\nBackup: " + backup_path if backup_path else ""
+        self.status.set("Heading #%d now follows heading #%d%s" % (idx, previous[0], extra))
+        self.refresh()
+        self.select_row(idx)
+        self.preview.see("%d.0" % (self.display_rows.index(idx) + 1)
+                         if idx in self.display_rows else "1.0")
+
     def _on_fold_changed(self):
         """Toggling folding starts fresh: no block stays expanded."""
         self.expanded_blocks.clear()
@@ -523,6 +579,19 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.delete("1.0", "end")
         self.display_rows = []
         self.folded_rows = {}
+
+        heading_colors = ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#e5a50a", "#3584e4"]
+        seen_lists = {}
+        for info in self.para_info.values():
+            style = info.get("style") or ""
+            if not style.startswith("Heading"):
+                continue
+            key = info.get("num_id") or "none"
+            if key not in seen_lists:
+                seen_lists[key] = heading_colors[len(seen_lists) % len(heading_colors)]
+            self.preview.tag_configure(
+                "h_" + key, foreground=seen_lists[key],
+                font=("TkDefaultFont", 9, "bold"))
 
         def add_prefix(idx):
             self.display_rows.append(idx)
@@ -547,12 +616,19 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 i += 1
                 continue
             add_prefix(idx)
+            info = self.para_info.get(idx, {})
+            style = info.get("style") or ""
             if image:
                 label, tag = "[IMAGE]", "image"
             elif not text.strip():
                 label, tag = "(blank paragraph)", "blank"
             else:
                 label, tag = " ".join(text.split()), None
+            if style.startswith("Heading"):
+                level = style[len("Heading"):] or "?"
+                badge = "  [H%s · N%s]" % (level, info.get("num_id") or "—")
+                label += badge
+                tag = "h_" + (info.get("num_id") or "none")
             self.preview.insert("end", label + "\n", tag)
             i += 1
         self.preview.configure(state="disabled")
