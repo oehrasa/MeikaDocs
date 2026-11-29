@@ -17,7 +17,8 @@ I made this out of frustation with libre
 - Remembers your theme, font, size, background, and output choice between runs
 - Three themes: `Editor (Geany-like)`, `Dark`, and `Plain black`
 - Adjustable font, font size, and background color
-- Overwrite the document (keeping a `.bak`) or save to a new file
+- Overwrite the document (optional `.bak` backup) or save to a new file
+- Atomic writes: a failure never leaves a half-written document
 - Also has a command-line interface for scripting
 
 ## Requirements
@@ -92,14 +93,15 @@ launched from another location via a full path or a desktop shortcut.
    text or by paragraph number.
 4. **Code style** — choose the theme, font, size, and background. On Windows the
    default font is Consolas; on Linux it is DejaVu Sans Mono; on macOS it is Menlo.
-5. **Output** — overwrite the original (a `.bak` copy is created automatically),
-   or tick **Save as** and choose a new file.
+5. **Output** — overwrite the original or tick **Save as** and choose a new file.
+   **Create .bak backup** is checked by default; untick it to overwrite without a
+   backup (no backup is ever made when saving to a different file).
 6. Click **Preview colors** to check the result, then **Insert code**.
 
 ## Settings
 
-Style preferences and the last folder used for browsing are remembered in a JSON
-file:
+Style preferences, the backup checkbox, and the last folder used for browsing are
+remembered in a JSON file:
 
 - Windows: `%APPDATA%\insert-code\settings.json`
 - Linux: `~/.config/insert-code/settings.json` (or `$XDG_CONFIG_HOME`)
@@ -125,6 +127,9 @@ python3 insert_highlighted_code.py report.docx snippet.py --after-text "Introduc
 
 # Write to a separate file (no backup made)
 python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --out preview.docx
+
+# Overwrite the original without creating a .bak
+python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --no-backup
 ```
 
 On Windows, replace `python3` with `python` or `py -3`.
@@ -147,6 +152,16 @@ with its own `<w:color>` and `<w:rFonts>`, groups the runs into one paragraph pe
 line, inserts those paragraphs at the chosen position, and repacks the ZIP.
 All other parts of the document (images, styles, numbering) are copied through
 unchanged.
+
+## Safety
+
+- The input is validated as a ZIP package containing `word/document.xml` with a
+  `<w:body>` before any write happens.
+- The result is written to a temporary file in the same folder and then moved into
+  place atomically, so an interrupted run cannot corrupt the target document.
+- Per-entry ZIP metadata (compression, timestamps) is preserved.
+- A `.bak` copy is made only when overwriting the original, and only when the
+  backup option is enabled.
 
 ## Customizing colors
 

@@ -47,7 +47,7 @@ def load_settings():
         return {}
 
 
-def save_settings(data):
+def write_settings(data):
     try:
         path = config_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -95,6 +95,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if saved.get("background"):
             self.bg_var.set(saved["background"])
         self.mode_var.set(saved.get("mode", "backup"))
+        self.backup_var.set(bool(saved.get("backup", True)))
         if saved.get("out"):
             self.out_var.set(saved["out"])
         self._last_doc_dir = saved.get("last_doc_dir") or None
@@ -102,7 +103,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
         # Persist changes made after startup.
         for var in (self.theme_var, self.font_var, self.size_var,
-                    self.bg_var, self.mode_var, self.out_var):
+                    self.bg_var, self.mode_var, self.backup_var, self.out_var):
             var.trace_add("write", lambda *_: self.save_settings())
         self._settings_ready = True
 
@@ -248,8 +249,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         f.pack(fill="x", pady=(8, 0))
 
         self.mode_var = tk.StringVar(value="backup")
-        ttk.Radiobutton(f, text="Overwrite document (keep .bak)",
+        ttk.Radiobutton(f, text="Overwrite document",
                         variable=self.mode_var, value="backup").grid(row=0, column=0, sticky="w")
+        self.backup_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text="Create .bak backup", variable=self.backup_var
+                        ).grid(row=0, column=1, sticky="w", padx=(18, 0))
         ttk.Radiobutton(f, text="Save as:",
                         variable=self.mode_var, value="saveas").grid(row=1, column=0, sticky="w")
         self.out_var = tk.StringVar()
@@ -272,12 +276,13 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def save_settings(self):
         if not getattr(self, "_settings_ready", False):
             return
-        save_settings({
+        write_settings({
             "theme": self.theme_var.get(),
             "font": self.font_var.get(),
             "size": self.size_var.get(),
             "background": self.bg_var.get(),
             "mode": self.mode_var.get(),
+            "backup": self.backup_var.get(),
             "out": self.out_var.get(),
             "last_doc_dir": self._last_doc_dir,
             "last_code_dir": self._last_code_dir,
@@ -583,14 +588,16 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                     return
             theme, font_name, size, fill = self._style()
             out = self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
-            count = engine.insert_code(doc, code, inserted_at, out=out, theme=theme,
-                                       font=font_name, size=size, fill=fill)
+            count, backup_path = engine.insert_code(
+                doc, code, inserted_at, out=out, theme=theme,
+                font=font_name, size=size, fill=fill,
+                backup=self.backup_var.get())
         except Exception as exc:
             messagebox.showerror("Insert failed", str(exc))
             return
 
         target = out or doc
-        extra = "\nBackup saved as %s.bak" % doc if not out else ""
+        extra = "\nBackup saved as " + backup_path if backup_path else ""
         messagebox.showinfo("Done", "Inserted %d highlighted lines after paragraph #%d\ninto %s%s"
                             % (count, inserted_at, target, extra))
         self.status.set("Inserted %d lines into %s" % (count, os.path.basename(target)))

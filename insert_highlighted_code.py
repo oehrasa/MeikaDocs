@@ -7,12 +7,15 @@ CLI usage:
   python3 insert_highlighted_code.py --list report.docx
   python3 insert_highlighted_code.py report.docx snippet.py --after-index 12
   python3 insert_highlighted_code.py report.docx snippet.py --after-text "Introduction"
+  python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --no-backup
 
 Dependencies: pip install lxml pygments
 """
 import argparse
+import os
 import shutil
 import sys
+import tempfile
 import zipfile
 
 from lxml import etree
@@ -65,12 +68,10 @@ THEMES = {
     "Plain black": {},
 }
 
-COLORS = THEMES["Editor (Geany-like)"]  # backwards-compatible default
-
-
 def color_for(ttype, colors=None):
     """Return the hex color for a token, preferring the most specific match."""
-    colors = colors if colors is not None else COLORS
+    if colors is None:
+        colors = THEMES["Editor (Geany-like)"]
     best, depth = "000000", -1
     for key, color in colors.items():
         if ttype in key:
@@ -143,14 +144,30 @@ def paragraph_text(p):
 
 
 def load(path):
+    """Read a .docx into (ZipInfo list, {name: bytes}). Validate the package."""
     with zipfile.ZipFile(path) as z:
-        return z.namelist(), {n: z.read(n) for n in z.namelist()}
+        infos = z.infolist()
+        names = [info.filename for info in infos]
+        if "word/document.xml" not in names:
+            raise ValueError("Not a valid .docx: word/document.xml is missing")
+        return infos, {name: z.read(name) for name in names}
 
 
-def save(path, names, data):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in names:
-            z.writestr(name, data[name])
+def save(path, infos, data):
+    """Write the package atomically, preserving per-entry ZIP metadata."""
+    target = os.path.abspath(path)
+    directory = os.path.dirname(target) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".insert-code-", suffix=".tmp", dir=directory)
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w") as z:
+            for info in infos:
+                z.writestr(info, data[info.filename])
+        os.replace(tmp, target)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def describe_body(path):
@@ -158,6 +175,8 @@ def describe_body(path):
     _, data = load(path)
     root = etree.fromstring(data["word/document.xml"])
     body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
     rows = []
     for i, el in enumerate(body):
         if el.tag == qn("w:p"):
@@ -170,12 +189,19 @@ def describe_body(path):
 
 
 def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-like)",
-                font="Consolas", size=20, fill="F7F7F7", indent=360):
-    """Insert highlighted code after a body index. Returns the line count."""
+                font="Consolas", size=20, fill="F7F7F7", indent=360, backup=True):
+    """Insert highlighted code after a body index. Returns (line_count, backup_path).
+
+    The document is parsed and validated before anything is written, and the new
+    package is written to a temporary file then atomically moved into place, so
+    a failure can never leave a half-written .docx behind.
+    """
     colors = THEMES.get(theme, {})
-    names, data = load(docx_path)
+    infos, data = load(docx_path)
     root = etree.fromstring(data["word/document.xml"])
     body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
     children = list(body)
     if not 0 <= after_index < len(children):
         raise IndexError("index %d out of range" % after_index)
@@ -187,10 +213,16 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
 
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    if not out:
-        shutil.copyfile(docx_path, docx_path + ".bak")
-    save(out or docx_path, names, data)
-    return len(lines)
+
+    target = out or docx_path
+    backup_path = None
+    overwriting_original = (os.path.abspath(target) == os.path.abspath(docx_path))
+    if backup and overwriting_original:
+        backup_path = docx_path + ".bak"
+        shutil.copyfile(docx_path, backup_path)
+
+    save(target, infos, data)
+    return len(lines), backup_path
 
 
 def main():
@@ -201,6 +233,8 @@ def main():
     ap.add_argument("--after-index", type=int, help="insert after this body-child index")
     ap.add_argument("--after-text", help="insert after the paragraph containing this text")
     ap.add_argument("--out", help="output path (default: overwrite the input)")
+    ap.add_argument("--no-backup", action="store_true",
+                    help="do not create a .bak when overwriting the original")
     args = ap.parse_args()
 
     rows = describe_body(args.docx)
@@ -229,11 +263,12 @@ def main():
 
     with open(args.code, encoding="utf-8") as f:
         code = f.read()
-    count = insert_code(args.docx, code, idx, out=args.out)
+    count, backup_path = insert_code(args.docx, code, idx, out=args.out,
+                                     backup=not args.no_backup)
     print("Inserted %d highlighted lines after index %d into %s"
           % (count, idx, args.out or args.docx))
-    if not args.out:
-        print("Backup:", args.docx + ".bak")
+    if backup_path:
+        print("Backup:", backup_path)
 
 
 if __name__ == "__main__":
