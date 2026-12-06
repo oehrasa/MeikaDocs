@@ -152,5 +152,6 @@ def test_pdf_button_is_visible_next_to_load_file(tmp_path):
             found += texts(child)
         return found
     labels = texts(app)
-    assert "From PDF…" in labels and "Load file…" in labels
+    assert "PDF/MD…" in labels and "Load…" in labels
+    assert app.pdf_code_btn.winfo_ismapped() and app.load_btn.winfo_ismapped()
     app.destroy()

@@ -66,3 +66,54 @@ def test_normalize_on_likely_block_asks_and_can_cancel(tmp_path, monkeypatch):
     assert result is None
     assert app.code_text.get("1.0", "end-1c") == before
     app.destroy()
+
+
+def test_language_is_shown_for_code_blocks(tmp_path):
+    app = ready_app(tmp_path)
+    app.doc_var.set(str(_likely_doc(tmp_path / "lang.docx")))
+    app.refresh(); app.update_idletasks()
+    preview = app.preview.get("1.0", "end")
+    assert "[python" in preview, preview
+    app.destroy()
+
+
+def test_folded_label_shows_language(tmp_path):
+    app = ready_app(tmp_path)
+    app.fold_var.set(True)
+    app.doc_var.set(str(_certain_doc(tmp_path / "langf.docx")))
+    app.refresh(); app.update_idletasks()
+    preview = app.preview.get("1.0", "end")
+    assert "CODE BLOCK" in preview and "python" in preview, preview
+    app.destroy()
+
+
+def test_question_mark_only_once_per_likely_block(tmp_path):
+    app = ready_app(tmp_path)
+    app.doc_var.set(str(_likely_doc(tmp_path / "q.docx")))
+    app.refresh(); app.update_idletasks()
+    assert app.preview.get("1.0", "end").count("?") == 1
+    app.destroy()
+
+
+def _broken_indent_doc(path):
+    document = docx.Document()
+    document.add_paragraph("Intro prose.")
+    document.add_paragraph("def greet(name):")
+    document.add_paragraph("  return 'hi ' + name")     # 2 spaces
+    document.add_paragraph(" print(name)")               # 1 space: unindent does not match
+    document.save(str(path))
+    return path
+
+
+def test_unparsed_python_is_labelled(tmp_path):
+    app = ready_app(tmp_path)
+    app.doc_var.set(str(_broken_indent_doc(tmp_path / "broken.docx")))
+    app.refresh()
+    # the block as a whole does not parse (one-space indentation), so the label says so
+    app.code_flags = {1, 2, 3}
+    app._detection = {"ranges": [(1, 3, [1, 2, 3])], "noise": set(),
+                      "scores": {1: 0.8, 2: 0.8, 3: 0.8}}
+    app.rebuild_preview()
+    preview = app.preview.get("1.0", "end")
+    assert "[python (unparsed)]" in preview, preview
+    app.destroy()

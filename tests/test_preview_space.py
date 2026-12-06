@@ -69,3 +69,14 @@ def test_context_truncates_by_measured_pixels(tmp_path):
         assert line.endswith("...")
         assert app.context_font.measure(line) <= width
     app.destroy()
+
+
+def test_hide_checkbox_is_labelled_hide_blank(tmp_path):
+    from test_editor_advanced import ready_app       # not withdrawn, so "mapped" is meaningful
+    app = ready_app(tmp_path)
+    try:
+        assert app.skip_check.cget("text") == "Hide blank"
+        app.update()
+        assert app.skip_check.winfo_ismapped()
+    finally:
+        app.destroy()

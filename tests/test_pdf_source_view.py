@@ -94,7 +94,7 @@ def test_the_pdf_view_is_read_only_and_back_restores_the_document(tmp_path, monk
     assert open(doc, "rb").read() == before
     app.close_pdf_source()
     assert app.pdf_view is None and app.rows == document_rows
-    assert app.pdf_button.cget("text") == "PDF source…"
+    assert app.pdf_button.cget("text") == "PDF / MD source…"
     app.destroy()
 
 
@@ -104,7 +104,7 @@ def test_opening_the_document_again_leaves_the_pdf_view(tmp_path):
     app.open_pdf_source(_two_listing_pdf(tmp_path / "a.pdf"))
     app.doc_var.set(str(doc))
     app.refresh()
-    assert app.pdf_view is None and app.pdf_button.cget("text") == "PDF source…"
+    assert app.pdf_view is None and app.pdf_button.cget("text") == "PDF / MD source…"
     app.destroy()
 
 

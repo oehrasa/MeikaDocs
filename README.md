@@ -1,9 +1,9 @@
-[![Tests](https://github.com/oehrasa/docx-code-insert/actions/workflows/tests.yml/badge.svg)](https://github.com/oehrasa/docx-code-insert/actions/workflows/tests.yml)
+[![Tests](https://github.com/oehrasa/MeikaDocs/actions/workflows/tests.yml/badge.svg)](https://github.com/oehrasa/MeikaDocs/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](README.md)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue)](requirements.txt)
 
-# Insert Highlighted Code into DOCX
+# MeikaDocs
 
 A small cross-platform GUI and CLI that edits **existing** `.docx` files in place.
 Paste syntax-highlighted Python (or other languages), fix A/B/C heading lists,
@@ -45,7 +45,7 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 ```bash
 # Debian / Ubuntu: sudo apt install python3-tk
 # Fedora:          sudo dnf install python3-tkinter
-cd /path/to/insert-code
+cd /path/to/MeikaDocs
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip certifi
@@ -113,7 +113,11 @@ for headings and lists, **Save** / **Save As…** to write the result.
   with pasted running headers and page furniture filtered out as noise
 - **Normalize this block…** repairs lost indentation in a detected Python block
   (other languages are never re-indented) and asks before removing noise paragraphs
-- Import code from a PDF via **From PDF…** (read-only; PDFs are never written)
+- Import code from a PDF or a Markdown file (README.md) via **From PDF/MD…** (read-only; sources are never written).
+  **PDF / MD source…** shows the whole file in the preview with every code block clickable; fenced and
+  indented Markdown blocks keep their language tag.
+- **Esc**, a click on the empty area under the list, or the preview's right-click menu deselects the paragraph;
+  the strip under the list then shrinks to one line so the preview is taller
 
 <img width="600" src="docs/structured-dialog.png" alt="Structured text dialog" align="center">
 
@@ -171,7 +175,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Table cells:** **Table cell** lists every paragraph inside tables; insert
   code after it or replace its text.
 - **Foreign code:** right-click a paragraph in the preview to **Mark selection as code**
-  or **Not code**, or **Normalize this block…** to repair its indentation. **From PDF…**
+  or **Not code**, or **Normalize this block…** to repair its indentation. **From PDF/MD…**
   (in the code-box menu) imports a code block from a PDF into the code box.
 - **Page preview:** needs LibreOffice installed. The button renders the current
   document to PDF with a private profile and shows the pages; nothing is rendered
@@ -215,8 +219,8 @@ then moved into place. Overwriting also keeps `<file>.bak` plus a timestamped
 copy in `backups/`; nothing is deleted. **Undo** restores the last session
 snapshot and **Backups…** restores any saved snapshot.
 
-Preferences live in a per-user JSON file (`~/.config/insert-code/settings.json`
-on Linux, `%APPDATA%\insert-code\settings.json` on Windows). Document paths and
+Preferences live in a per-user JSON file (`~/.config/meikadocs/settings.json`
+on Linux, `%APPDATA%\meikadocs\settings.json` on Windows). Document paths and
 save paths are never stored.
 
 ## Troubleshooting
@@ -233,7 +237,7 @@ save paths are never stored.
 - `SSL: CERTIFICATE_VERIFY_FAILED … EE certificate key too weak` during
   `pip install` → `.venv/bin/pip install --upgrade pip certifi`, or repair your
   trust store / use an approved CA bundle with `--cert`.
-- **From PDF…** is disabled / finds nothing → PyMuPDF is not installed
+- **From PDF/MD…** is disabled / finds nothing → PyMuPDF is not installed
   (`pip install PyMuPDF`), or the PDF is scanned (no extractable text).
 - `_tkinter.TclError` / Tk missing → install Tk separately (`sudo apt install
   python3-tk` on Debian/Ubuntu; `python3-tkinter` on Fedora; the Python

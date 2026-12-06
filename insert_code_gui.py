@@ -46,7 +46,7 @@ def config_path():
         base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
     else:
         base = os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config"))
-    return os.path.join(base, "insert-code", "settings.json")
+    return os.path.join(base, "meikadocs", "settings.json")
 
 
 def load_settings():
@@ -94,7 +94,7 @@ def default_font():
     return "DejaVu Sans Mono"
 
 
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 LAYOUT_VERSION = 3
 LARGE_DOC_LIMIT = 1500
 HIGHLIGHT_MARGIN = 200
@@ -139,6 +139,23 @@ EXT_LANG = {
     ".json": "json", ".xml": "xml", ".rb": "ruby", ".php": "php",
     ".go": "go", ".rs": "rust",
 }
+
+
+MARKDOWN_EXTS = (".md", ".markdown", ".mdown", ".mkd")
+
+
+def is_markdown_path(path):
+    return os.path.splitext(str(path))[1].lower() in MARKDOWN_EXTS
+
+
+def _where(item, short=False):
+    """Where a code block came from: 'p3' / 'p3-4' for a PDF, 'line 12-20' for Markdown."""
+    if "line_start" in item:
+        a, b = item["line_start"], item["line_end"]
+        span = str(a) if a == b else "%d-%d" % (a, b)
+        return ("L" if short else "line ") + span
+    a, b = item["page_start"] + 1, item["page_end"] + 1
+    return "p%d" % a if short else ("p%d-%d" % (a, b))
 
 
 class Tooltip:
@@ -235,7 +252,7 @@ def _remove_noise_occurrences(lines, noise):
 class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Insert Highlighted Code into DOCX")
+        self.title("MeikaDocs")
         try:
             self._icon_image = tk.PhotoImage(
                 file=os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png"))
@@ -366,6 +383,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if cls in ("Entry", "TEntry", "TCombobox", "Spinbox", "TSpinbox", "TkSpinbox"):
             return True
         if cls == "Text":
+            if getattr(widget, "_readonly", False):
+                return False
             try:
                 return str(widget.cget("state")) == "normal"
             except Exception:
@@ -433,6 +452,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def show_log(self):
         top = tk.Toplevel(self)
+        self._bind_escape(top)
         top.title("Session log")
         top.geometry("700x360")
         top.transient(self)
@@ -490,14 +510,15 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def show_about(self):
         top = tk.Toplevel(self)
-        top.title("About — Insert Highlighted Code")
+        self._bind_escape(top)
+        top.title("About MeikaDocs")
         top.geometry("420x220")
         top.transient(self)
         top.about_text = tk.Text(top, wrap="word", padx=14, pady=14,
                                  font=("TkDefaultFont", 10))
         top.about_text.insert(
             "1.0",
-            "Insert Highlighted Code into DOCX\n"
+            "MeikaDocs\n"
             "Version %s\n\n"
             "Cross-platform editor for lab reports: highlighted code blocks,\n"
             "headings and lists, table cells, backups and undo/redo.\n\n"
@@ -591,9 +612,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.doc_entry.bind("<FocusOut>", self._open_document_from_entry)
         ttk.Button(f, text="Browse…", command=self.browse_doc).pack(side="left")
         self.pdf_view = None
-        self.pdf_button = ttk.Button(f, text="PDF source…", command=self.open_pdf_source)
+        self.pdf_button = ttk.Button(f, text="PDF / MD source…", command=self.open_pdf_source)
         self.pdf_button.pack(side="left", padx=(6, 0))
-        self._tip(self.pdf_button, "Show a PDF in the preview: its code blocks become clickable, "
+        self._tip(self.pdf_button, "Show a PDF or Markdown (README.md) file in the preview: its code blocks become clickable, "
                                    "double-click one to load it into the code box. The PDF is never changed.")
 
     def _build_code_frame(self, parent):
@@ -601,22 +622,25 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                            padding=6)
         f.pack(fill="both", expand=True, pady=(8, 0))
 
+        # one grid row: the combobox shrinks so every button stays visible at the minimum size
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
-        ttk.Label(bar, text="Language:").pack(side="left")
+        bar.columnconfigure(0, weight=1)
         self.lang_var = tk.StringVar(value="python")
-        ttk.Combobox(bar, textvariable=self.lang_var, values=LANGUAGES,
-                     width=11, state="readonly").pack(side="left", padx=(4, 8))
-        self._tip(ttk.Button(bar, text="Load file…", command=self.load_code_file),
-                  "Load a source file into the code box; language is detected from its extension"
-                  ).pack(side="left")
-        self._tip(ttk.Button(bar, text="From PDF…", command=self.import_code_from_pdf),
-                  "Find the code blocks in a PDF and load one into the code box (PDFs are only read)"
-                  ).pack(side="left", padx=(6, 0))
-        self._tip(ttk.Button(bar, text="Clear", command=self.clear_code),
-                  "Empty the code box").pack(side="left", padx=6)
-        self.run_btn = self._tip(ttk.Button(bar, text="Run", command=self.run_code),
+        self.lang_combo = self._tip(
+            ttk.Combobox(bar, textvariable=self.lang_var, values=LANGUAGES,
+                         width=11, state="readonly"),
+            "Language of the code in the box")
+        self.lang_combo.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.load_btn = self._tip(ttk.Button(bar, text="Load…", width=5, command=self.load_code_file),
+                                  "Load a source file into the code box; language is detected from its extension")
+        self.load_btn.grid(row=0, column=1, padx=(0, 4))
+        self.pdf_code_btn = self._tip(ttk.Button(bar, text="PDF/MD…", width=7, command=self.import_code_from_pdf),
+                                      "Find the code blocks in a PDF or Markdown file and load one into the code box (source files are only read)")
+        self.pdf_code_btn.grid(row=0, column=2, padx=(0, 4))
+        self.run_btn = self._tip(ttk.Button(bar, text="Run", width=3, command=self.run_code),
                                  "Run the current Python code in a temporary directory")
+        self.run_btn.grid(row=0, column=3)
         self.run_output_frame = ttk.LabelFrame(f, text="Run output", padding=4)
         self.run_output_text = tk.Text(self.run_output_frame, height=4, wrap="none",
                                       font=(default_font(), 9), padx=6, pady=4,
@@ -664,6 +688,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.code_text.bind("<Button-3>", self._show_code_menu)
         self.code_menu = tk.Menu(self.code_text, tearoff=0)
         self.code_menu.add_command(label="Import code from PDF…", command=self.import_code_from_pdf)
+        self.code_menu.add_command(label="Import code from Markdown…", command=self.import_code_from_markdown)
+        self.code_menu.add_separator()
+        self.code_menu.add_command(label="Clear code box", command=self.clear_code)
         self.lang_var.trace_add("write", lambda *_: self._on_language_changed())
 
         info = ttk.Frame(f)
@@ -732,7 +759,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.fold_check.pack(side="left", padx=(10, 0))
         self.skip_var = tk.BooleanVar(value=False)
         self.skip_check = self._tip(
-            ttk.Checkbutton(bar, text="Hide", variable=self.skip_var,
+            ttk.Checkbutton(bar, text="Hide blank", variable=self.skip_var,
                             command=self.rebuild_preview),
             "Hide empty paragraphs in this preview only")
         self.skip_check.pack(side="left", padx=(8, 0))
@@ -762,7 +789,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
         self.preview = tk.Text(wrap, wrap="word", font=("TkDefaultFont", 9),
-                               height=10, padx=6, pady=4, cursor="hand2")
+                               height=10, padx=6, pady=4, cursor="xterm")
         sb = ttk.Scrollbar(wrap, orient="vertical", command=self.preview.yview)
         self.preview_scrollbar = sb
         self.preview.configure(yscrollcommand=sb.set)
@@ -777,13 +804,33 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.tag_configure("multi", background="#D5F5D5")
         self.preview.tag_configure("code", foreground="#1a5fb4",
                                    font=("TkDefaultFont", 9, "bold"))
+        self.preview.tag_configure("lang", foreground="#888888")
+        self.preview._readonly = True          # selectable, but never treated as an editable input
+        # a selection must stay visible over the current/match/multi highlights
+        self.preview.configure(selectbackground="#8AB8E6", selectforeground="#000000",
+                               inactiveselectbackground="#C9DDF2")
+        self.preview.tag_configure("sel", background="#8AB8E6", foreground="#000000")
         self.preview.tag_raise("current")
+        self.preview.tag_raise("sel")
         self.preview.bind("<Button-1>", self.on_preview_click)
         self.preview.bind("<Double-Button-1>", self._on_preview_double)
         self.preview.bind("<Button-3>", self._show_preview_menu)
+        self.preview.bind("<Escape>", lambda e: self.deselect())
+        # read-only, but still selectable and copyable (state stays normal; edits are blocked)
+        self.preview.bind("<Key>", self._preview_readonly_key)
+        self.preview.bind("<KeyRelease>", self._on_preview_motion)
+        self.preview.bind("<ButtonRelease-1>", self._update_preview_selection_status)
+        for sequence in ("<<Paste>>", "<<Cut>>", "<<PasteSelection>>"):
+            self.preview.bind(sequence, self._preview_block_edit)
+        self.search_entry.bind("<Escape>", lambda e: self.deselect(), add="+")
         self.preview_menu = tk.Menu(self.preview, tearoff=0)
+        self.preview_menu.add_command(label="Copy", command=self._copy_preview_selection)
+        self.preview_menu.add_command(label="Copy paragraph", command=self._copy_selected_paragraph)
+        self.preview_menu.add_command(label="Copy block", command=self._copy_selected_block)
+        self.preview_menu.add_separator()
         self.preview_menu.add_command(label="Mark selection as code", command=self._mark_preview_as_code)
         self.preview_menu.add_command(label="Not code", command=self._mark_preview_not_code)
+        self.preview_menu.add_command(label="Deselect (Esc)", command=self.deselect)
         self.preview_menu.add_separator()
         self.preview_menu.add_command(label="Normalize this block…", command=self.normalize_current_block)
         self.preview_menu.add_command(label="Replace", command=self.replace_normalized_block)
@@ -800,7 +847,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.context_full = ["No paragraph selected", "", ""]
         self.context_font = tkfont.Font(font=("TkDefaultFont", 9))
         line_height = self.context_font.metrics("linespace")
-        self.context_frame = ttk.Frame(f, height=line_height * 3 + 8)
+        self._context_heights = (line_height + 6, line_height * 3 + 8)    # nothing selected / selected
+        self.context_frame = ttk.Frame(f, height=self._context_heights[0])
         self.context_frame.pack(side="bottom", fill="x", pady=(4, 0))
         self.context_frame.pack_propagate(False)
         self.context_label = ttk.Label(self.context_frame, textvariable=self.context_var,
@@ -1005,19 +1053,22 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     # ------------------------------------------------------------ PDF as a source view
 
     def open_pdf_source(self, path=None):
-        """Show a whole PDF in the preview: prose as paragraphs, every code block as a clickable block."""
+        """Show a whole PDF (or Markdown file) in the preview: prose as paragraphs, every code block clickable."""
+        if not path:
+            path = filedialog.askopenfilename(
+                title="Choose a PDF or Markdown file", initialdir=self._last_code_dir,
+                filetypes=[("PDF or Markdown", "*.pdf *.md *.markdown"), ("PDF", "*.pdf"),
+                           ("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+        if not path:
+            return False
+        if is_markdown_path(path):
+            return self._open_markdown_source(path)
         try:
             import pdf_code
             pdf_code._fitz()
         except Exception as exc:
             messagebox.showerror("PDF source", str(exc) if "PyMuPDF" in str(exc)
                                  else "PyMuPDF is not installed; run `pip install PyMuPDF`.\n%s" % exc)
-            return False
-        if not path:
-            path = filedialog.askopenfilename(
-                title="Choose a PDF", initialdir=self._last_code_dir,
-                filetypes=[("PDF", "*.pdf"), ("All files", "*.*")])
-        if not path:
             return False
         try:
             items = pdf_code.extract_pdf_items(path)
@@ -1027,6 +1078,27 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if not items:
             messagebox.showinfo("PDF source", "No text found. Scanned pages have no text to read.")
             return False
+        n = sum(1 for i in items if i["kind"] == "code")
+        return self._show_source_items(path, items, "PDF %s: %d code block(s). Click a block, then double-click "
+                                       "(or right-click) to load it into the code box. Read-only."
+                                       % (os.path.basename(path), n))
+
+    def _open_markdown_source(self, path):
+        try:
+            import md_code
+            items = md_code.extract_markdown_items(path)
+        except Exception as exc:
+            messagebox.showerror("Markdown source", "Could not read this Markdown file.\n%s" % exc)
+            return False
+        if not items:
+            messagebox.showinfo("Markdown source", "This file is empty.")
+            return False
+        n = sum(1 for i in items if i["kind"] == "code")
+        return self._show_source_items(path, items, "Markdown %s: %d code block(s). Click a block, then "
+                                       "double-click (or right-click) to load it into the code box. Read-only."
+                                       % (os.path.basename(path), n))
+
+    def _show_source_items(self, path, items, message):
         rows, flags, owner = [], set(), {}
         for item in items:
             if item["kind"] == "code":
@@ -1045,9 +1117,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self._last_code_dir = os.path.dirname(path) or self._last_code_dir
         self.rebuild_preview()
         self.pdf_button.configure(text="Back to document", command=self.close_pdf_source)
-        n = sum(1 for i in items if i["kind"] == "code")
-        self.status.set("PDF %s: %d code block(s). Click a block, then double-click (or right-click) to load it "
-                        "into the code box. Read-only." % (os.path.basename(path), n))
+        self.status.set(message)
         return True
 
     def close_pdf_source(self):
@@ -1059,7 +1129,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         prev_info = self.para_info
         prev_flags = self.code_flags
         self.pdf_view = None
-        self.pdf_button.configure(text="PDF source…", command=self.open_pdf_source)
+        self.pdf_button.configure(text="PDF / MD source…", command=self.open_pdf_source)
         self.selected = None
         path = self.doc_var.get().strip()
         try:
@@ -1090,8 +1160,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.code_text.insert("1.0", text)
         if item["language"] in LANGUAGES:
             self.lang_var.set(item["language"])
-        self.status.set("Loaded PDF block p%d-%d [%s]: %s" % (
-            item["page_start"] + 1, item["page_end"] + 1, item["language"], item["first_line"][:60]))
+        self.status.set("Loaded %s block %s [%s]: %s" % (
+            "Markdown" if "line_start" in item else "PDF", _where(item), item["language"], item["first_line"][:60]))
         self.code_block_target = None
         self._normalize_noise = []
         self._normalize_noise_occurrences = []
@@ -1116,7 +1186,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def save_pdf_blocks(self, folder=None):
         """Write every code block of the PDF in view to its own file (extension from the language)."""
         if not self.pdf_view:
-            messagebox.showinfo("Save blocks", "Open a PDF with \"PDF source…\" first.")
+            messagebox.showinfo("Save blocks", "Open a PDF or Markdown file with \"PDF / MD source…\" first.")
             return 0
         blocks = [i for i in self.pdf_view["items"] if i["kind"] == "code"]
         if not blocks:
@@ -1128,7 +1198,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         ext = {"python": "py", "javascript": "js", "java": "java", "c": "c", "cpp": "cpp", "sql": "sql",
                "html": "html", "json": "json", "bash": "sh"}
         for n, item in enumerate(blocks, 1):
-            name = "block_%02d_p%d.%s" % (n, item["page_start"] + 1, ext.get(item["language"], "txt"))
+            name = "block_%02d_%s.%s" % (n, _where(item, short=True), ext.get(item["language"], "txt"))
             dest = os.path.join(folder, name)
             k = 1
             while os.path.exists(dest):              # never truncate an existing file
@@ -1183,7 +1253,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             source = self._current_document_path()
             try:
                 _, data = engine.load(source)
-                text = engine.code_block_text(data, start, count)
+                text = engine.code_block_text(data, start, count, skip_indexes=noise)
                 noise_texts = []
                 root = etree.fromstring(data["word/document.xml"])
                 body = root.find(engine.qn("w:body"))
@@ -1199,13 +1269,15 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self._normalize_noise = [ln.strip() for ln in noise_texts if ln.strip()]
             # exact occurrences (text, nth) so Replace removes the noise lines, not equal code lines
             occurrences = []
+            noise_set = set(noise)
+            kept_indexes = [j for j in range(start, start + count) if j not in noise_set]
             for i in noise:
-                off = i - start
-                if not (0 <= off < len(block_lines)):
+                if i not in kept_indexes:
                     continue
-                key = block_lines[off].strip()
+                pos = kept_indexes.index(i)          # position in the filtered text
+                key = block_lines[pos].strip()
                 if key:
-                    nth = sum(1 for t in block_lines[:off + 1] if t.strip() == key)
+                    nth = sum(1 for t in block_lines[:pos + 1] if t.strip() == key)
                     occurrences.append((key, nth))
             self._normalize_noise_occurrences = occurrences
             self.code_block_target = (start, count)
@@ -1232,16 +1304,17 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if not self.code_block_target:
             messagebox.showinfo("Replace", "Use \"Normalize this block…\" on a block in the preview first.")
             return False
+        noise_text = list(getattr(self, "_normalize_noise", []) or [])
         noise = list(getattr(self, "_normalize_noise_occurrences", []) or [])
-        if noise:
+        if noise_text:
+            # the noise paragraphs are part of the range Replace overwrites: ask before losing them
+            if not messagebox.askyesno(
+                    "Remove noise", "Remove %d line(s) that look like pasted page noise?\n\n%s"
+                    % (len(noise_text), "\n".join(t.strip()[:70] for t in noise_text[:5]))):
+                return False                        # declining cancels the replace
             lines = self.code_text.get("1.0", "end-1c").split("\n")
             keys = {k for k, _ in noise}
-            hits = [ln for ln in lines if ln.strip() in keys]
-            if hits:
-                if not messagebox.askyesno(
-                        "Remove noise", "Remove %d line(s) that look like pasted page noise?\n\n%s"
-                        % (len(hits), "\n".join(h.strip()[:70] for h in hits[:5]))):
-                    return False                    # declining cancels the replace
+            if any(ln.strip() in keys for ln in lines):
                 out = _remove_noise_occurrences(lines, noise)
                 self.code_text.delete("1.0", "end")
                 self.code_text.insert("1.0", "\n".join(out))
@@ -1258,8 +1331,40 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         finally:
             self.code_menu.grab_release()
 
+    def import_code_from_markdown(self, path=None):
+        """Read the fenced/indented code blocks of a Markdown file and load one into the code box."""
+        if not path:
+            path = filedialog.askopenfilename(
+                title="Choose a Markdown file with code", initialdir=self._last_code_dir,
+                filetypes=[("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            import md_code
+            blocks = md_code.extract_markdown_code(path)
+        except Exception as exc:
+            messagebox.showerror("Import code from Markdown", "Could not read this file.\n%s" % exc)
+            return
+        if not blocks:
+            messagebox.showinfo("Import code from Markdown", "No code blocks found in this file.")
+            return
+        index = 0 if len(blocks) == 1 else self._choose_pdf_block(blocks, path)
+        if index is None:
+            return
+        block = blocks[index]
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", block["text"])
+        if block["language"] in LANGUAGES:
+            self.lang_var.set(block["language"])
+        self._last_code_dir = os.path.dirname(path) or self._last_code_dir
+        self.status.set("Imported Markdown block %s [%s]: %s" % (
+            _where(block), block["language"], block["first_line"][:60]))
+        self._schedule_editor_refresh()
+
     def import_code_from_pdf(self, path=None):
         """Read code blocks out of a PDF and load one into the code box (read-only: PDFs are never edited)."""
+        if path and is_markdown_path(path):
+            return self.import_code_from_markdown(path)
         try:
             import pdf_code
             pdf_code._fitz()
@@ -1269,10 +1374,13 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
         if not path:
             path = filedialog.askopenfilename(
-                title="Choose a PDF with code", initialdir=self._last_code_dir,
-                filetypes=[("PDF", "*.pdf"), ("All files", "*.*")])
+                title="Choose a PDF or Markdown file with code", initialdir=self._last_code_dir,
+                filetypes=[("PDF or Markdown", "*.pdf *.md *.markdown"), ("PDF", "*.pdf"),
+                           ("Markdown", "*.md *.markdown"), ("All files", "*.*")])
         if not path:
             return
+        if is_markdown_path(path):
+            return self.import_code_from_markdown(path)
         try:
             blocks = pdf_code.extract_pdf_code(path)
         except Exception as exc:
@@ -1292,8 +1400,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         if block["language"] in LANGUAGES:
             self.lang_var.set(block["language"])
         self._last_code_dir = os.path.dirname(path) or self._last_code_dir
-        self.status.set("Imported PDF block p%d-%d [%s]: %s" % (
-            block["page_start"] + 1, block["page_end"] + 1, block["language"], block["first_line"][:60]))
+        self.status.set("Imported PDF block %s [%s]: %s" % (
+            _where(block), block["language"], block["first_line"][:60]))
         self._schedule_editor_refresh()
 
     def _choose_pdf_block(self, blocks, path):
@@ -1301,6 +1409,55 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         dialog = PdfBlockDialog(self, blocks, os.path.basename(path))
         self.wait_window(dialog)
         return dialog.choice
+
+    def _bind_escape(self, top):
+        """Esc closes a popup (one rule for every Toplevel)."""
+        top._on_escape = top.destroy
+        top.bind("<Escape>", lambda _e: top._on_escape())
+
+    def open_image_preview(self, idx):
+        """Show the picture embedded in body child `idx` in a scaled popup (read-only)."""
+        path = self._current_document_path()
+        if not path or not os.path.isfile(path):
+            messagebox.showerror("Image preview", "Choose a valid Word document first.")
+            return None
+        try:
+            _, data = engine.load(path)
+            images = engine.image_info(data, idx)
+        except Exception as exc:
+            messagebox.showerror("Image preview", str(exc))
+            return None
+        if not images:
+            messagebox.showinfo("Image preview", "No embedded image found in this paragraph.")
+            return None
+        info = images[0]
+        if info.get("data") is None:
+            messagebox.showerror("Image preview",
+                                 "The image part is missing from the document: %s" % info.get("part"))
+            return None
+        try:
+            from io import BytesIO
+            image = Image.open(BytesIO(info["data"]))
+            image.load()
+            source_size = image.size
+            max_w = max(200, int(self.winfo_screenwidth() * 0.8))
+            max_h = max(200, int(self.winfo_screenheight() * 0.8))
+            image.thumbnail((max_w, max_h), Image.LANCZOS)
+            photo = ImageTk.PhotoImage(image, master=self)
+        except Exception as exc:
+            messagebox.showerror("Image preview", "Cannot display this image.\n%s" % exc)
+            return None
+        top = tk.Toplevel(self)
+        top.title("Image preview")
+        top.transient(self)
+        top._photo = photo                     # Tk drops the image without a live reference
+        tk.Label(top, image=photo, bd=1, relief="solid").pack(padx=10, pady=(10, 4))
+        tk.Label(top, text="%s · %dx%d px · %s" % (
+            info.get("name") or "image", source_size[0], source_size[1], info.get("target")),
+            foreground="#666666").pack(padx=10)
+        ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
+        self._bind_escape(top)
+        return top
 
     def _output_target(self):
         return self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
@@ -1402,6 +1559,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 elif ext == ".pdf":
                     self.open_pdf_source(path)
                     messages.append("pdf: " + os.path.basename(path))
+                elif is_markdown_path(path):
+                    self.open_pdf_source(path)
+                    messages.append("markdown: " + os.path.basename(path))
                 elif ext in EXT_LANG or ext == ".txt" or ext == "":
                     self._load_code(path)
                     messages.append("code: " + os.path.basename(path))
@@ -1600,6 +1760,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def show_help(self):
         """One-page help for buttons, badges and shortcuts."""
         top = tk.Toplevel(self)
+        self._bind_escape(top)
         top.title("Help — buttons and shortcuts")
         top.geometry("560x420")
         text = (
@@ -1611,7 +1772,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             "  means the headings share one list. Use Match heading or Fix headings.\n\n"
             "Keyboard\n"
             "  Ctrl+S  Save        Ctrl+Shift+S  Save As\n"
-            "  Ctrl+R  Refresh      Ctrl+F  Find\n\n"
+            "  Ctrl+R  Refresh      Ctrl+F  Find\n"
+            "  Esc     Deselect the paragraph (or click the empty area under the list)\n\n"
             "Buttons\n"
             "  Insert code       add highlighted code at the chosen location\n"
             "  Structured text   add headings/lists or edit the selected paragraph\n"
@@ -1745,6 +1907,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             widget.tag_configure("currentline", background="#e8f2ff")
             widget.tag_configure("bracketmatch", background="#d7e8ff")
             widget.tag_configure("search", background="#FFF2A8")
+            # selection must stay visible over syntax colours and line highlights
+            widget.configure(selectbackground="#8AB8E6", selectforeground="#000000",
+                             inactiveselectbackground="#C9DDF2")
+            widget.tag_configure("sel", background="#8AB8E6", foreground="#000000")
+            widget.tag_raise("sel")
         if getattr(self, "code_text", None) is not None:
             self.code_text.tag_configure("ghost", foreground="#888888",
                                          font=(default_font(), 10, "italic"))
@@ -1758,13 +1925,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         else:
             self.gutter_text.pack_forget()
         if self.editor_run_var.get():
-            if not self.run_btn.winfo_manager():
-                self.run_btn.pack(side="left", padx=6)
+            self.run_btn.grid()
             if not self.run_output_frame.winfo_manager():
                 self.run_output_frame.pack(fill="x", pady=(6, 0))
         else:
-            if self.run_btn.winfo_manager():
-                self.run_btn.pack_forget()
+            self.run_btn.grid_remove()
             if self.run_output_frame.winfo_manager():
                 self.run_output_frame.pack_forget()
         self._highlight_code()
@@ -2032,7 +2197,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         widget.tag_remove("currentline", "1.0", "end")
         line, column = widget.index("insert").split(".")
         widget.tag_add("currentline", "%s.0" % line, "%s.end" % line)
-        self.code_position_var.set("Ln %s, Col %d" % (line, int(column) + 1))
+        selected = self._selection_length(widget)
+        self.code_position_var.set("Ln %s, Col %d" % (line, int(column) + 1)
+                                   + ("  (%d selected)" % selected if selected else ""))
 
     def _indent_size(self):
         try:
@@ -2522,7 +2689,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
         def worker():
             try:
-                with tempfile.TemporaryDirectory(prefix="insert-code-run-") as wd:
+                with tempfile.TemporaryDirectory(prefix="meikadocs-run-") as wd:
                     result = subprocess.run(
                         [sys.executable, "-c", code], cwd=wd,
                         capture_output=True, text=True, timeout=10)
@@ -2661,6 +2828,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     def show_editor_settings(self):
         top = tk.Toplevel(self)
+        self._bind_escape(top)
         top.title("Editor settings")
         top.geometry("400x280")
         top.transient(self)
@@ -2731,7 +2899,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def refresh(self):
         if self.pdf_view:
             self.pdf_view = None
-            self.pdf_button.configure(text="PDF source…", command=self.open_pdf_source)
+            self.pdf_button.configure(text="PDF / MD source…", command=self.open_pdf_source)
         path = self.doc_var.get().strip()
         if not path or not os.path.isfile(path):
             self.status.set("Document not found: " + path)
@@ -2969,29 +3137,39 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 font=("TkDefaultFont", 9, "bold"))
 
         scores = (getattr(self, "_detection", None) or {}).get("scores") or {}
-        likely_flags = {i for i in self.code_flags if scores.get(i, 1.0) < 1.0}
-
-        def add_prefix(idx):
-            self.display_rows.append(idx)
-            mark = " ?" if idx in likely_flags else "  "
-            self.preview.insert("end", "%4d%s" % (idx, mark), "gutter")
-
+        # one pass per code block: its language label and whether it is "likely" (not certain)
         code_tokens = {}
-        if self.preview_highlight_var.get() and self.code_flags:
-            i = 0
-            while i < len(self.rows):
-                if self.rows[i][0] not in self.code_flags:
-                    i += 1
-                    continue
-                start = i
-                while i < len(self.rows) and self.rows[i][0] in self.code_flags:
-                    i += 1
-                source = "\n".join(self.rows[k][1] for k in range(start, i))
-                language = engine.guess_language(source)
+        block_lang = {}
+        likely_start = set()
+        i = 0
+        while i < len(self.rows):
+            if self.rows[i][0] not in self.code_flags:
+                i += 1
+                continue
+            start = i
+            while i < len(self.rows) and self.rows[i][0] in self.code_flags:
+                i += 1
+            source = "\n".join(self.rows[k][1] for k in range(start, i))
+            language = engine.guess_language(source)
+            label = language
+            if language in ("python", "py", "python3"):
+                try:
+                    ast.parse(source)
+                except SyntaxError:
+                    label += " (unparsed)"       # broken indent or an incomplete suite
+            block_lang[self.rows[start][0]] = label
+            if any(scores.get(self.rows[k][0], 1.0) < 1.0 for k in range(start, i)):
+                likely_start.add(self.rows[start][0])
+            if self.preview_highlight_var.get():
                 lines = self._tokens_for(source, language)
                 for offset, index in enumerate(range(start, i)):
                     if offset < len(lines):
                         code_tokens[index] = lines[offset]
+
+        def add_prefix(idx):
+            self.display_rows.append(idx)
+            mark = " ?" if idx in likely_start else "  "   # once per block, on its first line
+            self.preview.insert("end", "%4d%s" % (idx, mark), "gutter")
 
         i = 0
         while i < len(self.rows):
@@ -3004,9 +3182,11 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 if idx not in self.expanded_blocks:
                     add_prefix(idx)
                     self.folded_rows[len(self.display_rows)] = idx
+                    lang = block_lang.get(idx)
                     self.preview.insert(
-                        "end", "[%sCODE BLOCK · %d lines] (click to expand)\n"
-                        % ("? " if idx in likely_flags else "", j - i), "code")
+                        "end", "[%sCODE BLOCK · %d lines%s] (click to expand)\n"
+                        % ("? " if idx in likely_start else "", j - i,
+                           (" · " + lang) if lang else ""), "code")
                     i = j
                     continue
             if self.skip_var.get() and not image and not text.strip():
@@ -3024,6 +3204,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             if idx in code_tokens:
                 for value, ttype in code_tokens[idx]:
                     self.preview.insert("end", value, self._editor_token_tag(ttype))
+                if idx in block_lang:
+                    self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
                 self.preview.insert("end", "\n")
                 i += 1
                 continue
@@ -3032,12 +3214,14 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 badge = "  [H%s · N%s]" % (level, info.get("num_id") or "none")
                 label += badge
                 tag = "h_" + (info.get("num_id") or "none")
+            if idx in block_lang:
+                label += "  [%s]" % block_lang[idx]
             self.preview.insert("end", label + "\n", tag)
             i += 1
-        self.preview.configure(state="disabled")
         self.refresh_matches()
         self._apply_current()
         self._apply_multi()
+        self.preview.tag_raise("sel")           # heading tags are created in this pass
         self._update_context()
 
     def _rebuild_preview_keeping_view(self):
@@ -3057,6 +3241,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.expanded_blocks.discard(self.display_rows[line - 1])
             self._rebuild_preview_keeping_view()
             return
+        if self._click_in_blank_area(event, line):
+            self.deselect()
+            return
         if 1 <= line <= len(self.display_rows):
             idx = self.display_rows[line - 1]
             if getattr(event, "state", 0) & 0x0004:  # Ctrl+click
@@ -3070,6 +3257,34 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.multi_selection.clear()
             self._apply_multi()
             self.select_row(idx)
+            if idx < len(self.rows) and self.rows[idx][2]:
+                self.open_image_preview(idx)
+
+    def _click_in_blank_area(self, event, line):
+        """True when the click landed below the last line of text (empty part of the preview)."""
+        if line < len(self.display_rows) or not self.display_rows:
+            return not self.display_rows
+        box = self.preview.bbox("%d.0" % line)
+        if not box:
+            return False
+        last = self.preview.bbox("end-1c")
+        bottom = (last[1] + last[3]) if last else (box[1] + box[3])
+        return event.y >= bottom
+
+    def deselect(self):
+        """Clear the selected paragraph (and Ctrl+click selection) and shrink the context strip."""
+        if self.selected is None and not self.multi_selection:
+            return "break"
+        self.selected = None
+        self.multi_selection.clear()
+        if self.code_block_target:
+            self.code_block_target = None
+            self._update_code_block_state()
+            self.status.set("Code block edit cancelled.")
+        self._apply_multi()
+        self._apply_current()
+        self._update_context()
+        return "break"
 
     def select_row(self, idx, scroll=False):
         self.selected = idx
@@ -3122,7 +3337,91 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def _refresh_context_width(self):
         self._render_context()
 
+    # ------------------------------------------------------------ preview selection (read-only)
+
+    _PREVIEW_MOTION = ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next")
+
+    def _preview_readonly_key(self, event):
+        """Allow motion/selection in the preview, block anything that would change its text."""
+        key = getattr(event, "keysym", "")
+        ctrl = bool(getattr(event, "state", 0) & 0x4)
+        if ctrl and key.lower() == "c":
+            self._copy_preview_selection()
+            return "break"
+        if ctrl and key.lower() == "a":
+            self.preview.tag_add("sel", "1.0", "end-1c")
+            self.preview.mark_set("insert", "end-1c")
+            self._update_preview_selection_status()
+            return "break"
+        if ctrl:
+            return None                        # let app shortcuts (undo/redo/save/find) run;
+                                               # paste/cut are blocked via <<Paste>>/<<Cut>>
+        if key in self._PREVIEW_MOTION or key == "Escape":
+            return None                        # normal motion, Shift selection included
+        return "break"
+
+    def _preview_block_edit(self, event=None):
+        return "break"
+
+    def _copy_text(self, text, what):
+        if not text:
+            return False
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.set("Copied %s (%d characters)." % (what, len(text)))
+        return True
+
+    def _copy_preview_selection(self, event=None):
+        try:
+            text = self.preview.get("sel.first", "sel.last")
+        except Exception:
+            return "break"
+        self._copy_text(text, "the selection")
+        return "break"
+
+    def _copy_selected_paragraph(self):
+        if self.selected is None or self.selected >= len(self.rows):
+            return False
+        return self._copy_text(self.rows[self.selected][1], "paragraph #%d" % self.selected)
+
+    def _copy_selected_block(self):
+        if self.selected is None:
+            return False
+        block = self._block_at(self.selected)
+        if not block:
+            return self._copy_selected_paragraph()
+        start, count = block
+        text = "\n".join(self.rows[i][1] for i in range(start, min(start + count, len(self.rows))))
+        return self._copy_text(text, "code block #%d" % start)
+
+    def _on_preview_motion(self, event=None):
+        """The selected paragraph follows the caret (keyboard navigation without stealing keys)."""
+        if getattr(event, "keysym", "") not in self._PREVIEW_MOTION:
+            return
+        try:
+            line = int(self.preview.index("insert").split(".")[0])
+        except Exception:
+            return
+        if 1 <= line <= len(self.display_rows):
+            idx = self.display_rows[line - 1]
+            if idx != self.selected:
+                self.select_row(idx)
+        self._update_preview_selection_status()
+
+    def _selection_length(self, widget):
+        try:
+            return len(widget.get("sel.first", "sel.last"))
+        except Exception:
+            return 0
+
+    def _update_preview_selection_status(self, event=None):
+        self._update_context()
+
     def _update_context(self):
+        # nothing selected: a one-line strip, so the preview gets the height of the two detail lines
+        heights = getattr(self, "_context_heights", None)
+        if heights:
+            self.context_frame.configure(height=heights[0] if self.selected is None else heights[1])
         if self.selected is None:
             self.context_full = ["No paragraph selected", "", ""]
         else:
@@ -3140,6 +3439,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.context_full = ["Selected #%d: %s" % (idx, selected),
                                  "Before: %s" % context_line(idx - 1),
                                  "After: %s" % context_line(idx + 1)]
+        length = self._selection_length(self.preview)
+        if length:
+            self.context_full[0] += "  (%d selected)" % length
         self._render_context()
 
     def refresh_matches(self):
@@ -3222,6 +3524,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             return
 
         top = tk.Toplevel(self)
+        self._bind_escape(top)
         top.title("Preview — " + theme)
         top.geometry("820x620")
         colors = engine.THEMES.get(theme, {})
@@ -3367,6 +3670,7 @@ class StructuredDialog(tk.Toplevel):
 
     def __init__(self, parent, doc, insert_at, styles, info=None, style_info=None):
         super().__init__(parent)
+        self.bind("<Escape>", lambda _e: self.destroy())
         self.parent_app = parent
         self.doc = doc
         self.insert_at = insert_at
@@ -3656,14 +3960,14 @@ class PdfBlockDialog(tk.Toplevel):
         frame.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(frame, columns=("pages", "language", "lines", "first"),
                                  show="headings", height=10)
-        for col, text, width in (("pages", "Pages", 70), ("language", "Language", 90),
+        markdown = bool(blocks) and "line_start" in blocks[0]
+        for col, text, width in (("pages", "Lines" if markdown else "Pages", 70), ("language", "Language", 90),
                                  ("lines", "Lines", 60), ("first", "First line", 440)):
             self.tree.heading(col, text=text)
             self.tree.column(col, width=width, anchor="w")
         self.tree.pack(side="left", fill="both", expand=True)
         for i, b in enumerate(blocks):
-            pages = str(b["page_start"] + 1) if b["page_start"] == b["page_end"] else \
-                "%d-%d" % (b["page_start"] + 1, b["page_end"] + 1)
+            pages = _where(b).replace("line ", "").replace("p", "")
             self.tree.insert("", "end", iid=str(i), values=(
                 pages, b["language"], len(b["text"].splitlines()), b["first_line"][:70]))
         # the longest block is usually the one wanted
@@ -3691,6 +3995,7 @@ class BackupDialog(tk.Toplevel):
 
     def __init__(self, parent, target, backups):
         super().__init__(parent)
+        self.bind("<Escape>", lambda _e: self.destroy())
         self.parent_app = parent
         self.target = target
         self.backups = backups
@@ -3749,6 +4054,7 @@ class ReplaceDialog(tk.Toplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self.bind("<Escape>", lambda _e: self.destroy())
         self.parent_app = parent
         self.title("Replace text")
         self.geometry("420x190")
@@ -3796,6 +4102,7 @@ class TableCellDialog(tk.Toplevel):
 
     def __init__(self, parent, source, cells):
         super().__init__(parent)
+        self.bind("<Escape>", lambda _e: self.destroy())
         self.parent_app = parent
         self.source = source
         self.cells = cells
@@ -3891,6 +4198,7 @@ class PagePreviewWindow(tk.Toplevel):
 
     def __init__(self, parent, images):
         super().__init__(parent)
+        self.bind("<Escape>", lambda _e: self.destroy())
         self.title("Page preview — %d page(s)" % len(images))
         self.geometry("900x700")
         self.transient(parent)

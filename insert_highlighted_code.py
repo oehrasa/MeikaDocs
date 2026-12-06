@@ -12,10 +12,13 @@ CLI usage:
 Dependencies: pip install lxml pygments PyMuPDF
 """
 import argparse
+import contextvars
 import copy
 import datetime
+import ast
 import functools
 import os
+import posixpath
 import pathlib
 import platform
 import re
@@ -51,8 +54,9 @@ NUMBERING_FORMATS = {
 }
 
 
+@functools.lru_cache(maxsize=None)
 def qn(tag):
-    """Turn 'w:p' into '{http://...}p'."""
+    """Turn 'w:p' into '{http://...}p' (cached: one 3000-paragraph pass calls it ~130k times)."""
     prefix, local = tag.split(":")
     return "{%s}%s" % ({"w": W}[prefix], local)
 
@@ -170,14 +174,62 @@ def make_paragraph(tokens, colors=None, font="Consolas", size=20,
     return p
 
 
+SHELL_COMMANDS = frozenset("""ls cd rm mkdir cp mv cat grep find chmod echo git pip pip3 python
+python3 apt apt-get sudo tar zip unzip head tail nano vi vim touch pwd curl wget ssh scp make gcc npm
+node docker brew conda source export history man less more diff sort uniq wc du df ps kill mount
+umount ping ip ifconfig systemctl service""".split())
+_SHELL_FIRST = re.compile(r"^\s*(?:\$\s+|>\s+|#\s+)?([A-Za-z0-9_.-]+)")
+_SQL_HINT = re.compile(r"^\s*(select\b.+|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(table|index|view)\b|alter\s+table\b|drop\s+(table|index|view)\b)", re.I | re.M)
+# A one-line snippet can make Pygments guess an obscure lexer; keep it only with real markers.
+_OBSCURE_MARKERS = {
+    "objective-c": r"@interface|@implementation|@property|@end|#import|NSString|NSObject",
+    "scdoc": r"^\s*=",
+    "transact-sql": r"\b(select|from|where|insert|update|delete|create|join|order\s+by|group\s+by)\b",
+}
+
+
+def _looks_shell(code):
+    """Most lines start with a shell command (or the file has a shell shebang)."""
+    lines = [l for l in code.splitlines() if l.strip()]
+    if not lines:
+        return False
+    if lines[0].startswith("#!") and re.search(r"\b(?:ba|z|k)?sh\b", lines[0]):
+        return True
+    hits = 0
+    for line in lines:
+        m = _SHELL_FIRST.match(line)
+        if m and m.group(1).lower() in SHELL_COMMANDS:
+            hits += 1
+    return hits >= max(1, int(0.6 * len(lines) + 0.5))
+
+
+def _plausible_language(name, code):
+    marker = _OBSCURE_MARKERS.get(name)
+    return True if marker is None else bool(re.search(marker, code, re.I | re.M))
+
+
+@functools.lru_cache(maxsize=512)
 def guess_language(code, fallback="python"):
-    """Guess a Pygments language name for preview highlighting."""
+    """Guess a Pygments language name for preview highlighting.
+
+    Pure function of its arguments (Pygments' guess_lexer is the slow part, ~1.3 ms per block), so
+    results are cached: every refresh re-guesses the same blocks."""
+    if _looks_shell(code):
+        return "bash"                       # before ast: "ls -a" parses as a Python expression
     if re.search(r"\b(def|class|import|from|self|elif|lambda)\b", code):
-        return "python"
+        return "python"                     # also when the indentation is broken
     try:
-        return guess_lexer(code).name.lower().split()[0]
+        ast.parse(code)
+        return "python"
+    except SyntaxError:
+        pass
+    if _SQL_HINT.match(code):
+        return "sql"
+    try:
+        name = guess_lexer(code).name.lower().split()[0]
     except Exception:
         return fallback
+    return name if _plausible_language(name, code) else "text"
 
 
 @functools.lru_cache(maxsize=32)
@@ -231,15 +283,77 @@ def paragraph_lines_text(p, skip=None):
     return "".join(out)
 
 
-def load(path):
-    """Read a .docx into (ZipInfo list, {name: bytes}). Validate the package."""
+R_ID_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def image_info(data, index):
+    """Embedded pictures of body child `index` (read-only, DOCX only).
+
+    Returns [{name, target, part, data, width, height}]: relationship target, the
+    resolved package part, its bytes (None when missing) and the displayed size in
+    pixels (EMU / 9525). Externally linked images are not part of the package.
+    """
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None or not 0 <= index < len(body):
+        return []
+    el = body[index]
+    rels = {}
+    rels_data = data.get("word/_rels/document.xml.rels")
+    if rels_data:
+        for rel in etree.fromstring(rels_data):
+            if rel.get("TargetMode") == "External":
+                continue
+            rels[rel.get("Id")] = rel.get("Target")
+    name = None
+    for node in el.iter():
+        if etree.QName(node).localname == "docPr":
+            name = node.get("name") or node.get("descr")
+            break
+    width = height = None
+    for node in el.iter():
+        if etree.QName(node).localname in ("extent", "ext") and node.get("cx"):
+            try:
+                width, height = int(node.get("cx")) // 9525, int(node.get("cy")) // 9525
+            except (TypeError, ValueError):
+                pass
+            break
+    out, seen = [], set()
+    for node in el.iter():
+        if etree.QName(node).localname not in ("blip", "imagedata"):
+            continue
+        rid = node.get("{%s}embed" % R_ID_NS) or node.get("{%s}id" % R_ID_NS)
+        if not rid or rid in seen:
+            continue
+        seen.add(rid)
+        target = rels.get(rid)
+        if not target or target.startswith(("http:", "https:", "file:", "ftp:")):
+            continue
+        part = posixpath.normpath(posixpath.join("word", target))
+        out.append({"name": name, "target": target, "part": part,
+                    "data": data.get(part), "width": width, "height": height})
+    return out
+
+
+def load(path, parts=None):
+    """Read a .docx into (ZipInfo list, {name: bytes}). Validate the package.
+
+    `parts` limits which members are decompressed (read-only callers that never write the package
+    back); the default reads every part, which is what every saving path needs."""
     path = os.fspath(path)
     with zipfile.ZipFile(path) as z:
         infos = z.infolist()
         names = [info.filename for info in infos]
         if "word/document.xml" not in names:
             raise ValueError("Not a valid .docx: word/document.xml is missing")
+        if parts is not None:
+            wanted = set(parts)
+            names = [n for n in names if n in wanted]
         return infos, {name: z.read(name) for name in names}
+
+
+# Every package part the read-only analysis (read_document + detector) can touch.
+_READ_PARTS = ("word/document.xml", "word/styles.xml", "word/numbering.xml")
 
 
 _COMPRESSED_EXTS = {
@@ -258,7 +372,7 @@ def save(path, infos, data):
     """Write the package atomically, preserving per-entry ZIP metadata."""
     target = os.path.abspath(os.fspath(path))
     directory = os.path.dirname(target) or "."
-    fd, tmp = tempfile.mkstemp(prefix=".insert-code-", suffix=".tmp", dir=directory)
+    fd, tmp = tempfile.mkstemp(prefix=".meikadocs-", suffix=".tmp", dir=directory)
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as z:
@@ -439,7 +553,7 @@ def copy_document(source, dest):
     if os.path.abspath(source) == os.path.abspath(dest):
         return False
     directory = os.path.dirname(os.path.abspath(dest)) or "."
-    fd, tmp = tempfile.mkstemp(prefix=".insert-code-", suffix=".tmp", dir=directory)
+    fd, tmp = tempfile.mkstemp(prefix=".meikadocs-", suffix=".tmp", dir=directory)
     os.close(fd)
     try:
         shutil.copyfile(source, tmp)
@@ -543,35 +657,51 @@ def _para_text_compute(p):
     return paragraph_lines_text(p)
 
 
-def _para_size(p):
-    sizes = []
-    for rpr in p.iter(qn("w:rPr")):
-        sz = rpr.find(qn("w:sz"))
-        if sz is not None and sz.get(qn("w:val")):
+_FORMAT_MEMO = contextvars.ContextVar("para_format_memo", default=None)
+
+
+def _para_format(p):
+    """(largest w:sz, first non-auto colour, set of non-auto colours) from ONE walk over the run properties.
+    Inside a detect pass the result is remembered per paragraph (a context variable, so it is thread-safe
+    and never survives the pass)."""
+    memo = _FORMAT_MEMO.get()
+    if memo is not None:
+        hit = memo.get(id(p))
+        if hit is not None and hit[0] is p:
+            return hit[1]
+    size, first, colors = None, None, set()
+    sz_tag, color_tag, rpr_tag = qn("w:sz"), qn("w:color"), qn("w:rPr")
+    val = qn("w:val")
+    for rpr in p.iter(rpr_tag):
+        sz = rpr.find(sz_tag)
+        if sz is not None and sz.get(val):
             try:
-                sizes.append(int(sz.get(qn("w:val"))))
+                number = int(sz.get(val))
+                size = number if size is None or number > size else size
             except ValueError:
                 pass
-    return max(sizes) if sizes else None
+        col = rpr.find(color_tag)
+        if col is not None and col.get(val) and col.get(val).lower() != "auto":
+            upper = col.get(val).upper()
+            colors.add(upper)
+            if first is None:
+                first = upper
+    result = (size, first, colors)
+    if memo is not None:
+        memo[id(p)] = (p, result)
+    return result
+
+
+def _para_size(p):
+    return _para_format(p)[0]
 
 
 def _para_color(p):
-    for rpr in p.iter(qn("w:rPr")):
-        col = rpr.find(qn("w:color"))
-        if col is not None and col.get(qn("w:val")):
-            v = col.get(qn("w:val"))
-            if v.lower() not in ("auto",):
-                return v.upper()
-    return None
+    return _para_format(p)[1]
 
 
 def _para_colors(p):
-    colors = set()
-    for rpr in p.iter(qn("w:rPr")):
-        col = rpr.find(qn("w:color"))
-        if col is not None and col.get(qn("w:val")) and col.get(qn("w:val")).lower() != "auto":
-            colors.add(col.get(qn("w:val")).upper())
-    return colors
+    return set(_para_format(p)[2])
 
 
 def _monospace(p, context):
@@ -633,7 +763,7 @@ _CODE_START = re.compile(
         if\s*\(|if\s+.+:\s*$|for\s*\(|for\s+[\w,() ]+\s+in\s+.+:\s*$|while\s*\(|while\s+.+:\s*$|
         with\s+.+:\s*$|return\b\s*[\w(\[{'"\-]|return\s*;?\s*$|raise\s+\w|assert\s+\w|yield\b|lambda\b|
         pass\s*$|break\s*;?\s*$|continue\s*;?\s*$|
-        @\w+|\#include\b|\#define\b|function\s*\w*\s*\(|(const|let|var)\s+\w+\s*=|
+        @[\w.]+(?:\(.*\))?\s*$|\#include\b|\#define\b|function\s*\w*\s*\(|(const|let|var)\s+\w+\s*=|
         (public|private|protected|static)\s+[\w<]|
         (select|insert\s+into|update|delete\s+from|create\s+(table|index)|alter\s+table|drop\s+table)\b.*(\bfrom\b|\binto\b|\bset\b|\btable\b|\bindex\b)|
         (echo|cd|git|npm|pip3?|sudo|apt(-get)?|mkdir|chmod|export|python3?)\s+[-\w./~$]|
@@ -652,6 +782,7 @@ _CODE_PUNCT = re.compile(r"[={}\[\];]|->|=>|\w\(|::|\+\+|&&|\|\|")
 _PLAIN_WORD = re.compile(r"^[^\W\d_]{2,}[.,:;!?]?$")
 
 
+@functools.lru_cache(maxsize=8192)
 def _sentence_like(text):
     """True for a line shaped like a sentence: several plain words and no code punctuation."""
     s = text.strip()
@@ -708,6 +839,7 @@ def _content_score(text):
     return _content_score_line(text)
 
 
+@functools.lru_cache(maxsize=8192)
 def _content_score_line(text):
     """0..1 evidence that a line is code, language neutral: statement shapes (keyword + the
     punctuation that goes with it, assignments, calls, braces, comment markers) against the shape of
@@ -795,11 +927,21 @@ def _noise_elements(p):
 
 def _has_noise_ref(p):
     """True when the paragraph holds a footnote/endnote reference, a superscript run or a page field."""
-    if p.find(".//" + qn("w:footnoteReference")) is not None or p.find(".//" + qn("w:endnoteReference")) is not None:
-        return True
-    return any(_is_superscript_run(r) for r in p.iter(qn("w:r"))) or bool(
-        [i for i in p.iter(qn("w:instrText")) if i.text and _NOISE_FIELD.search(i.text)]
-        or [f for f in p.iter(qn("w:fldSimple")) if _NOISE_FIELD.search(f.get(qn("w:instr")) or "")])
+    footnote, endnote = qn("w:footnoteReference"), qn("w:endnoteReference")
+    run, instr, simple = qn("w:r"), qn("w:instrText"), qn("w:fldSimple")
+    for el in p.iter(footnote, endnote, run, instr, simple):
+        tag = el.tag
+        if tag == footnote or tag == endnote:
+            return True
+        if tag == run:
+            if _is_superscript_run(el):
+                return True
+        elif tag == instr:
+            if el.text and _NOISE_FIELD.search(el.text):
+                return True
+        elif _NOISE_FIELD.search(el.get(qn("w:instr")) or ""):
+            return True
+    return False
 
 
 class _DetectContext:
@@ -991,6 +1133,121 @@ def detect_code_block_ranges(data, context=None, manual_code=(), manual_not_code
     """8.4: group scored members into (start,count) blocks; bridge one empty/noise gap;
     drop noise; return (ranges, noise_indexes, member_indexes, scores).
     `root` is an already parsed document.xml (saves a second parse)."""
+    token = _FORMAT_MEMO.set({})
+    try:
+        return _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
+    finally:
+        _FORMAT_MEMO.reset(token)         # the memo holds elements: never let it outlive the pass
+
+
+def _para_style_id(p):
+    ppr = p.find(qn("w:pPr"))
+    node = ppr.find(qn("w:pStyle")) if ppr is not None else None
+    return node.get(qn("w:val")) if node is not None else None
+
+
+OUTPUT_LABEL_MAX = 60          # a caption between a listing and its output ("Output:", "Hasil:") is short
+OUTPUT_MIN_LINES = 3
+
+
+def _prose_line(text):
+    """Prose for the output-run rule: a sentence, or a short line of plain words with no
+    digit and no code punctuation ("is explained in", "the next section"). Output lines
+    usually carry a number or a symbol ("Total: 10", "KeyError: 'x'")."""
+    s = text.strip()
+    if not s:
+        return False
+    if _sentence_like(s):
+        return True
+    if re.search(r"\d", s) or re.search(r"[=_{}\[\]();<>/\\|&*#@$%^~+]", s):
+        return False
+    words = s.split()
+    return len(words) >= 2 and all(re.fullmatch(r"[A-Za-z][A-Za-z,.';:!?\-]*", w) for w in words)
+
+
+def _promote_output_runs(children, scores, strong, noise, ctx):
+    """Program output pasted in the listing's own small size: after a code block and a short label line,
+    a run of lines set exactly like that code (same size and style, below the body size) belongs to
+    the block even though each line alone says little ("Total: 100").
+
+    Evidence is the document's own: the code size is that of its strong code lines, a run needs at
+    least OUTPUT_MIN_LINES such lines, most of them not sentences, and it must follow a strong code line
+    with at most two short label paragraphs between. Nothing else is promoted."""
+    strong_paras = [children[i] for i in strong if children[i].tag == qn("w:p")]
+    sizes = [z for z in (_para_size(p) for p in strong_paras) if z]
+    if len(sizes) < 3:
+        return
+    code_size = max(set(sizes), key=sizes.count)
+    # The document's prose size is read from its own sentences: code can outnumber prose, which
+    # would make the most common size (ctx.body_font_size) the code size itself.
+    prose = []
+    for i in scores:
+        if i in strong:
+            continue
+        text = _para_text(children[i], ctx.para_text_cache).strip()
+        if len(text) >= 40 and _sentence_like(text):
+            size = _para_size(children[i])
+            if size:
+                prose.append(size)
+    prose_size = max(set(prose), key=prose.count) if prose else ctx.body_font_size
+    if not prose_size or code_size > prose_size - 2:
+        return
+    styles = [_para_style_id(p) for p in strong_paras if _para_size(p) == code_size]
+    code_style = max(set(styles), key=styles.count)
+
+    def is_candidate(p, i):
+        return (_para_size(p) == code_size and _para_style_id(p) == code_style
+                and p not in ctx.manual_not_code
+                and not (_para_style_id(p) or "").startswith(("Heading", "Title")))
+
+    n = len(children)
+    i = 0
+    last_strong = None                      # body index of the latest strong code line
+    gap = []                                # label paragraphs seen since it
+    while i < n:
+        el = children[i]
+        if el.tag != qn("w:p"):
+            last_strong, gap = None, []
+            i += 1
+            continue
+        if i in noise or not _para_text(el, ctx.para_text_cache).strip():
+            i += 1
+            continue
+        if i in strong:
+            last_strong, gap = i, []
+            i += 1
+            continue
+        # a run of candidates starting here (noise and blanks are transparent, anything else ends it)
+        run, j = [], i
+        while j < n and children[j].tag == qn("w:p"):
+            q = children[j]
+            if j in noise or not _para_text(q, ctx.para_text_cache).strip():
+                j += 1
+                continue
+            if j in scores and is_candidate(q, j) and j not in strong:
+                run.append(j)
+                j += 1
+                continue
+            break
+        if run:
+            texts = [_para_text(children[k], ctx.para_text_cache).strip() for k in run]
+            prose = sum(1 for t in texts if _prose_line(t))
+            if (last_strong is not None and len(gap) <= 2 and len(run) >= OUTPUT_MIN_LINES
+                    and prose * 2 <= len(run) and max(len(t) for t in texts) <= 120):
+                for k in run:
+                    scores[k] = max(scores[k], DETECTION_THRESHOLD)
+            last_strong, gap = None, []
+            i = j
+            continue
+        text = _para_text(el, ctx.para_text_cache).strip()
+        if last_strong is not None and len(text) <= OUTPUT_LABEL_MAX and len(gap) < 2:
+            gap.append(i)                  # a short caption between the listing and what follows
+        else:
+            last_strong, gap = None, []
+        i += 1
+
+
+def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root):
     if root is None:
         root = etree.fromstring(data["word/document.xml"])
     body = root.find(qn("w:body"))
@@ -1053,9 +1310,11 @@ def detect_code_block_ranges(data, context=None, manual_code=(), manual_not_code
             if not (0 <= q < len(order)) or order[q] not in strong:
                 continue
             a, b = para_at[i], para_at[order[q]]
-            if _look_alike(a, b, body_size) and not _sentence_like(_para_text(a, ctx.para_text_cache)):
+            a_text = _para_text(a, ctx.para_text_cache)
+            if _look_alike(a, b, body_size) and not _prose_line(a_text):
                 scores[i] = min(1.0, scores[i] + DETECTION_WEIGHTS["neighbour_code"])
                 break
+    _promote_output_runs(children, scores, strong, noise, ctx)
     for i, sc in scores.items():
         if sc >= DETECTION_THRESHOLD:
             members.add(i)
@@ -1498,7 +1757,7 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     code_flags comes from the document-relative detector (own blocks and foreign ones alike);
     manual_* are body-child indexes the user marked. If `detection` is a dict it receives
     ranges / noise / scores for the caller (Normalize needs the noise paragraphs)."""
-    _, data = load(path)
+    _, data = load(path, _READ_PARTS)
     root = etree.fromstring(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
@@ -1620,13 +1879,18 @@ def table_code_text(data, index):
     return "\n".join(lines) if any(ln.strip() for ln in lines) else None
 
 
-def code_block_text(data, start, count):
-    """Return an inserted code block as plain text for editing."""
+def code_block_text(data, start, count, skip_indexes=()):
+    """Return an inserted code block as plain text for editing.
+
+    `skip_indexes` (body indexes) leaves out bridged noise paragraphs, so a pasted
+    running header is never loaded into the editor as if it were code."""
     root = etree.fromstring(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None or count < 1 or not 0 <= start < len(body) or start + count > len(body):
         raise ValueError("Code block range is out of bounds")
-    return "\n".join(paragraph_lines_text(body[start + i]) for i in range(count))
+    skip = set(skip_indexes or ())
+    return "\n".join(paragraph_lines_text(body[start + i]) for i in range(count)
+                     if (start + i) not in skip)
 
 
 def replace_code_block(docx_path, start, count, code, out=None,
@@ -2181,9 +2445,9 @@ def render_pdf(docx_path, out_dir=None):
     exe = find_libreoffice()
     if not exe:
         raise RuntimeError("LibreOffice was not found on this system.")
-    out_dir = out_dir or tempfile.mkdtemp(prefix="insert-code-preview-")
+    out_dir = out_dir or tempfile.mkdtemp(prefix="meikadocs-preview-")
     os.makedirs(out_dir, exist_ok=True)
-    profile = pathlib.Path(tempfile.mkdtemp(prefix="insert-code-lo-")).as_uri()
+    profile = pathlib.Path(tempfile.mkdtemp(prefix="meikadocs-lo-")).as_uri()
     command = [exe, "-env:UserInstallation=" + profile, "--headless",
                "--convert-to", "pdf", "--outdir", out_dir, docx_path]
     result = subprocess.run(command, capture_output=True, text=True, timeout=180)
@@ -2204,7 +2468,7 @@ def render_preview_images(pdf_path, scale=1.5):
         except ImportError:
             raise RuntimeError("PyMuPDF is required for page preview (pip install PyMuPDF).")
     document = fitz.open(pdf_path)
-    folder = tempfile.mkdtemp(prefix="insert-code-pages-")
+    folder = tempfile.mkdtemp(prefix="meikadocs-pages-")
     paths = []
     for number, page in enumerate(document, start=1):
         pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale))

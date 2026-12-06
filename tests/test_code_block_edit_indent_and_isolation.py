@@ -59,3 +59,24 @@ def test_edit_code_block_extracts_correct_indent_and_spaces(tmp_path):
     ast.parse(text)  # must not raise
     assert text.split("\n")[1].startswith("    "), repr(text)   # def indented in class
     app.destroy()
+
+
+def test_code_block_text_skips_bridged_noise(tmp_path):
+    doc = make_docx(tmp_path / "noise.docx")
+    _, data = engine.load(doc)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    for idx, txt in [(0, "def a():"), (1, "HEADER PAGE"), (2, "    return 1")]:
+        p = etree.Element(engine.qn("w:p"))
+        r = etree.SubElement(p, engine.qn("w:r"))
+        t = etree.SubElement(r, engine.qn("w:t"))
+        t.text = txt
+        body.insert(idx, p)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    infos, _ = engine.load(doc)
+    engine.save(doc, infos, data)
+    _, data = engine.load(doc)
+    text = engine.code_block_text(data, 0, 3, skip_indexes={1})
+    assert "HEADER" not in text
+    assert "def a():" in text and "return 1" in text

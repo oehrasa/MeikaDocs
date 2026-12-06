@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.15.0
+
+- Renamed the product to **MeikaDocs** (window title, About dialog, settings folder, README).
+- Preview text is read-only but selectable/copyable; the selection stays visible over
+  paragraph and search highlights, and the code editor's selection now wins over syntax colours.
+- The code toolbar keeps every control visible (Run, Load, PDF/MD) at the minimum window size.
+- Embedded images in the preview open in a popup; Esc closes it and the other popups.
+
+## Unreleased
+
+- Markdown support: `md_code.py` reads a README.md (fenced and indented code, ATX/setext headings, front matter skipped) read-only. **PDF / MD source…** shows it in the preview with every block clickable, **From PDF/MD…** and the code box's right-click menu import one block, dropping a `.md` file opens it, and "Save all blocks" names files by line (`block_01_L10.sh`).
+- Nothing selected: the strip under the preview shrinks to one line (the preview gets the height); it grows back when a paragraph is selected. **Esc**, a click on the empty area below the list, or "Deselect (Esc)" in the right-click menu clears the selection (and cancels a pending block edit).
+- Detector: program output set in the listing's own size (a run of at least three lines after a code block and at most two short label paragraphs, most lines not sentences, size below the prose size read from the document's own sentences) is now part of the block. On the real sample recall 0.912 -> 1.000 and precision 0.976 -> 0.989; 108 of 109 comparison documents are unchanged (the one that differs is that sample).
+- Detector: a decorator must be `@name` or `@name(...)`; prose such as "@property / raise." no longer scores as code.
+
+- Reading a document for the preview now decompresses only `document.xml`, `styles.xml` and `numbering.xml` (every part the read-only analysis can touch) instead of the whole package; saving paths still load everything. Byte-identical parts; real sample 56 → 29 ms.
+- `_has_noise_ref` makes one walk over the paragraph instead of five. Identical on 8,780 paragraphs; the detector output was identical on 109 documents (synthetic corpus, 60 random documents with footnotes/fields/images, a real docx, a 3000-paragraph document).
+- Added `tests/test_cache_staleness.py`: edits between reads, same text with different formatting, memo reset after an exception, per-pass contexts.
+
+- Performance: `guess_language`, `_sentence_like` and `_content_score_line` are pure functions of their text and are now cached (preview rebuild of 300 blocks 256 ms -> 88 ms). Differential check against the previous version on 42 documents: identical flags, ranges, noise and scores.
+- Performance (pure Python, no new dependency): `qn()` is cached and the run-property scan (size, first colour, colours) is one walk per paragraph, remembered for the length of one detection pass only. 3000 paragraphs 192 ms -> 143 ms on top of the earlier text cache; results are identical on 27 test documents (scores included).
+
 ## 1.14.0
 
 - Review fixes: legal-numbering recognition follows OOXML booleans (bare `<w:isLgl/>`, levels 1-8); footnote marks, superscripts and PAGE/NUMPAGES fields no longer leak into detected text; `normalize_block(apply_noise_removal=True)` really removes the confirmed lines; a font *name* alone no longer makes PDF text fixed-pitch; `clear_manual_marks()` ends element-based marks when the document changes.
