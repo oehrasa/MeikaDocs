@@ -1,4 +1,5 @@
 """Topic tests (split from test_regressions_numbering_editor.py)."""
+import ast
 from helpers import (
     NL,
     engine,
@@ -46,7 +47,12 @@ def test_syntax_ok_does_not_jump_and_error_focuses_code_box(tmp_path):
     app.code_text.mark_set("insert", "1.0")
     app.syntax_label.event_generate("<Button-1>")
     app.update()
-    assert app.code_text.index("insert").startswith("2."), app.code_text.index("insert")
+    try:
+        ast.parse("x = 1" + NL + "def broken(" + NL + "z = 3")
+        expected = 2
+    except SyntaxError as exc:
+        expected = exc.lineno          # the interpreter decides where the error is (2 or 3)
+    assert app.code_text.index("insert").startswith("%d." % expected), app.code_text.index("insert")
     assert app.focus_get() is app.code_text
     app.destroy()
 
@@ -118,9 +124,9 @@ def test_highlight_slice_duration_under_100ms(tmp_path):
     durations = []
     real = app._highlight_code
     def timing(*a, **k):
-        t0 = time.perf_counter()
+        t0 = time.process_time()          # CPU time: independent of other desktop load
         r = real(*a, **k)
-        durations.append(time.perf_counter() - t0)
+        durations.append(time.process_time() - t0)
         return r
     app._highlight_code = timing
     app._schedule_editor_refresh()

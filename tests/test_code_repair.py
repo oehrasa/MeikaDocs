@@ -1,6 +1,7 @@
 """Round 8 item 8.5: code_repair.py."""
 import ast
 import os
+import sys
 
 import pytest
 
@@ -148,6 +149,7 @@ def test_async_methods_return_to_class_level():
     assert repaired[3].startswith("    async def n")
 
 
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="match statement needs Python 3.10+")
 def test_case_aligns_with_its_match():
     lines = ["match x:", "case 1:", "a()", "case 2:", "b()"]
     repaired, warnings = repair_python_indent(lines)
