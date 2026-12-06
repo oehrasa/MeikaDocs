@@ -85,42 +85,56 @@ executables, and activating the venv makes plain `python`/`pip` point at them.
 Only if activation fails should you call them by full path, e.g.
 `.venv\Scripts\python …` (Windows) or `.venv/bin/python …` (Linux/macOS).
 
+### Prebuilt app (no Python needed)
+
+1. Download the `MeikaDocs` bundle for your OS from the Releases page.
+2. Unzip it and keep the whole folder together.
+3. Run it:
+   - Windows: `MeikaDocs.exe`
+   - Linux: `./MeikaDocs` (`chmod +x` if needed)
+   - macOS: `MeikaDocs.app`
+
+Nothing else to install: Python and the dependencies are inside the bundle.
+Unsigned builds may show a SmartScreen (Windows) or Gatekeeper (macOS) warning.
+LibreOffice is still needed only for the optional page preview.
+
 The GUI opens empty. Pick a `.docx`, click the paragraph before your insertion
 point, paste or load code, then click **Insert code**. Use **Structured text…**
 for headings and lists, **Save** / **Save As…** to write the result.
 
 ## Features
 
-- Paste code into an editor with line numbers, live syntax colours and optional inline ghost suggestions
-- 16 programming languages; IDLE-like colours for Python
-- Auto-indent and bracket/quote pairing, all toggleable in **Editor settings…**
-- Syntax-highlighted, editable code blocks; click a block in the preview to edit it
-- Code blocks in the document preview are highlighted too; folding keeps your scroll position
-- Insert before or after the clicked paragraph
-- Fold code blocks in the preview; click a folded block to expand
-- Plain-text document preview with search, paragraph numbers and click-to-select
-- Headings shown with their numbering ID and colour: same colour = same list
-- Fix headings, match previous heading, or copy one paragraph's style to many
-- Structured-text dialog: mix headings, A/B/C lists and bullets in one insertion
-- Find/replace text across the document, including phrases split across coloured runs
-- Table-cell paragraphs can be edited or receive code via **Table cell…**
-- Ctrl+S save, Ctrl+Shift+S save as, Ctrl+R refresh, Ctrl+F find
-- Undo/Redo, Open result, Help/About and tooltips across the main and dialog controls
-- Session log with Clear/Copy, plus preview font zoom
+**Write into the document**
+- Insert syntax-highlighted, editable code blocks before or after the clicked paragraph; click a block in the preview to edit it
+- Structured-text dialog: mix headings, A/B/C lists, bullets and legal numbering in one insertion
+- Fix headings, match the previous heading, or copy one paragraph's style to many (same numbering ID and colour = same list)
+- Find/replace across the document, including phrases split across coloured runs
+- Edit or insert code in table cells via **Table cell…**
+- **Normalize this block…** repairs lost indentation in a detected Python block (other languages are never re-indented) and asks before removing noise paragraphs
+
+**Read and navigate the preview**
+- Plain-text preview with paragraph numbers, search, click-to-select and font zoom
+- Code blocks are highlighted in the preview; fold them (click a folded block to expand) while keeping your scroll position
+- **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - Opt-in page preview rendered through headless LibreOffice
+- Session log with Clear/Copy
+
+**Work with code you did not write**
+- Document-relative code detection (certain vs likely), with pasted running headers and page furniture filtered out as noise
+- **Mark selection as code** / **Not code** overrides the detector for the session
+- Import code from a **PDF or Markdown** file via **From PDF/MD…** (read-only; sources are never written)
+- **PDF / MD source…** shows the whole file in the preview with every code block clickable; fenced and indented Markdown blocks keep their language tag
+
+**The code editor**
+- Line numbers, live syntax colours (IDLE-like for Python) and 16 programming languages
+- Auto-indent and bracket/quote pairing, plus optional inline ghost suggestions — all toggleable in **Editor settings…**
+
+**Keep it safe**
 - Timestamped backups are kept; Undo, Redo and Restore are always available
-- Style presets can be exported/imported as JSON
-- CLI shares the same engine, including safe writes and backups
-- Detects code blocks written by someone else in the preview (document-relative scoring,
-  certain vs likely; **Mark selection as code** / **Not code** override for this session),
-  with pasted running headers and page furniture filtered out as noise
-- **Normalize this block…** repairs lost indentation in a detected Python block
-  (other languages are never re-indented) and asks before removing noise paragraphs
-- Import code from a PDF or a Markdown file (README.md) via **From PDF/MD…** (read-only; sources are never written).
-  **PDF / MD source…** shows the whole file in the preview with every code block clickable; fenced and
-  indented Markdown blocks keep their language tag.
-- **Esc**, a click on the empty area under the list, or the preview's right-click menu deselects the paragraph;
-  the strip under the list then shrinks to one line so the preview is taller
+- Style presets export/import as JSON
+- Standard shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+R refresh, Ctrl+F find
+- Undo/Redo, Open result, Help/About and tooltips across the main window and dialogs
+- The CLI shares the same engine, including safe writes and backups
 
 <img width="600" src="docs/structured-dialog.png" alt="Structured text dialog" align="center">
 
@@ -298,10 +312,9 @@ CI covers the engine on Windows, but verify these interactively there:
 - run `python scripts/validate_docx.py output.docx` and expect no output and exit code 0
 - if Word complains, note which part (numbering, styles, a table, media)
 
-### Bundling a standalone app (PyInstaller)
+### Building a standalone bundle
 
-Builds a folder that runs **without Python or the dependencies installed** on the target machine.
-Build on each OS you ship (PyInstaller cannot cross-compile).
+Contributor step: build on each OS you ship (PyInstaller cannot cross-compile).
 
 ```bash
 python -m pip install -r requirements-build.txt
@@ -310,19 +323,9 @@ build_bundle.bat           # Windows
 ```
 
 Output: `dist/MeikaDocs/` (onedir; ~200 MB, mostly Tk, PyMuPDF, Pillow and Pygments).
-
-**How a user "installs" it:** there is nothing to install.
-1. Download and unzip the `MeikaDocs` folder for their OS.
-2. Run it:
-   - Windows: `MeikaDocs\MeikaDocs.exe`
-   - Linux: `./MeikaDocs/MeikaDocs` (`chmod +x` if needed)
-   - macOS: `MeikaDocs.app`
-3. Optionally create a desktop shortcut. Settings and backups stay in the user's home folder, as usual.
-
 Unsigned builds trigger SmartScreen (Windows) or Gatekeeper (macOS) warnings. To sign, set
 `WINDOWS_CERT_FILE` (+ `WINDOWS_CERT_PASSWORD`) for `signtool`, or `APPLE_SIGN_IDENTITY`
 (+ `APPLE_NOTARY_PROFILE`) on macOS; Linux bundles get a SHA256 (and optional GPG) signature.
-LibreOffice is still required only for the optional page preview.
 
 ## License
 
