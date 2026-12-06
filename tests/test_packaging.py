@@ -2,7 +2,10 @@
 import importlib
 import os
 import re
-import tomllib
+try:
+    import tomllib
+except ImportError:                     # Python < 3.11
+    import tomli as tomllib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

@@ -1,3 +1,4 @@
 # Development / test-only dependencies (not required to run the app)
 pytest>=7
 python-docx>=1.1
+tomli>=2; python_version < "3.11"
