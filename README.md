@@ -33,6 +33,7 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 - [Usage notes](#usage-notes)
 - [Headings and lists](#headings-and-lists)
 - [Command line](#command-line)
+- [Dependencies](#dependencies)
 - [Safety and settings](#safety-and-settings)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
@@ -213,6 +214,22 @@ python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 --no-
 python3 insert_highlighted_code.py report.docx snippet.py --after-index 12 \
   --theme Dark --font "Courier New" --size 12 --background ABCDEF --language python
 ```
+
+## Dependencies
+
+Runtime (`requirements.txt`):
+
+| Package | Used for | Built on |
+|---|---|---|
+| [lxml](https://lxml.de) | reading and writing the OOXML parts of `.docx` files | libxml2 (C) |
+| [Pygments](https://pygments.org) | syntax highlighting and tokenizing | pure Python |
+| [tkinterdnd2](https://pypi.org/project/tkinterdnd2/) | drag & drop into the Tk window | Tcl/Tk `tkdnd` (C) |
+| [PyMuPDF](https://pymupdf.readthedocs.io) | reading code out of PDFs | MuPDF (C) |
+| [Pillow](https://python-pillow.org) | decoding embedded images for the preview popup | libjpeg / zlib (C) |
+
+`tkinter` ships with Python (Tk, C) and is not in the requirements.
+**LibreOffice** is optional (page preview); `pdftotext` is only used by the render tests.
+Development-only: `pytest`, `python-docx` (`requirements-dev.txt`).
 
 ## Safety and settings
 
