@@ -108,3 +108,24 @@ def test_replace_without_normalize_explains_itself(tmp_path, monkeypatch):
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda title, text, **k: shown.append(text))
     assert app.replace_normalized_block() is False and shown
     app.destroy()
+
+
+def test_repair_language_follows_the_text_not_the_dropdown(tmp_path):
+    app = ready_app(tmp_path)
+    app.lang_var.set("python")
+    assert app._repair_language("[SISTEM KASIR] Tagihan: Rp250,000") == "text"
+    assert app._repair_language("def f():\n    return 1") == "python"
+    app.destroy()
+
+
+def test_normalize_uses_the_detected_repair_language(tmp_path, monkeypatch):
+    app = ready_app(tmp_path)
+    path, truth = _foreign_doc(tmp_path)
+    _open(app, path)
+    app.select_row(sorted(truth)[0])
+    calls = []
+    monkeypatch.setattr(app, "_repair_language",
+                        lambda text: calls.append(text) or "text")
+    app.normalize_current_block()
+    assert calls, "normalize ignored the detected language"
+    app.destroy()

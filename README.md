@@ -298,6 +298,32 @@ CI covers the engine on Windows, but verify these interactively there:
 - run `python scripts/validate_docx.py output.docx` and expect no output and exit code 0
 - if Word complains, note which part (numbering, styles, a table, media)
 
+### Bundling a standalone app (PyInstaller)
+
+Builds a folder that runs **without Python or the dependencies installed** on the target machine.
+Build on each OS you ship (PyInstaller cannot cross-compile).
+
+```bash
+python -m pip install -r requirements-build.txt
+./build_bundle.sh          # Linux / macOS
+build_bundle.bat           # Windows
+```
+
+Output: `dist/MeikaDocs/` (onedir; ~200 MB, mostly Tk, PyMuPDF, Pillow and Pygments).
+
+**How a user "installs" it:** there is nothing to install.
+1. Download and unzip the `MeikaDocs` folder for their OS.
+2. Run it:
+   - Windows: `MeikaDocs\MeikaDocs.exe`
+   - Linux: `./MeikaDocs/MeikaDocs` (`chmod +x` if needed)
+   - macOS: `MeikaDocs.app`
+3. Optionally create a desktop shortcut. Settings and backups stay in the user's home folder, as usual.
+
+Unsigned builds trigger SmartScreen (Windows) or Gatekeeper (macOS) warnings. To sign, set
+`WINDOWS_CERT_FILE` (+ `WINDOWS_CERT_PASSWORD`) for `signtool`, or `APPLE_SIGN_IDENTITY`
+(+ `APPLE_NOTARY_PROFILE`) on macOS; Linux bundles get a SHA256 (and optional GPG) signature.
+LibreOffice is still required only for the optional page preview.
+
 ## License
 
 [MIT](LICENSE) — free to use, modify and distribute, with attribution.

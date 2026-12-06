@@ -9,3 +9,11 @@ __pycache__
 # Python virtual environments
 .venv/
 venv/
+
+# generated / local-only
+corpus-report.txt
+tests/data/
+
+# PyInstaller output
+build/
+dist/

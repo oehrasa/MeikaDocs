@@ -47,3 +47,13 @@ def test_readme_uses_the_new_name():
     assert "\n# MeikaDocs\n" in readme
     assert "oehrasa/MeikaDocs" in readme
     assert "docx-code-insert" not in readme
+
+
+def test_resource_path_uses_the_bundle_dir_when_frozen(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert gui._resource_path("icon.png") == str(tmp_path / "icon.png")
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    assert gui._resource_path("icon.png").endswith("icon.png")

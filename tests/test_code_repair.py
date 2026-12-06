@@ -1,5 +1,8 @@
 """Round 8 item 8.5: code_repair.py."""
 import ast
+import os
+
+import pytest
 
 import insert_highlighted_code as engine
 from code_repair import (
@@ -94,3 +97,91 @@ def test_noise_removal_also_applies_to_other_languages():
     code = "int main() {\nFooter 3\n  return 0;\n}"
     out, _, removed = normalize_block(code, language="c", noise_indexes=[1], apply_noise_removal=True)
     assert removed == [1] and out == "int main() {\n  return 0;\n}"
+
+
+# --- repair quality (group 2) ---
+
+def test_comment_only_suite_gets_a_pass_so_the_block_parses():
+    lines = ["class A:", "def m(self):", "# only a comment", "def n(self):", "return 1"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert any("pass" in w for w in warnings), warnings
+
+
+def test_colon_inside_a_multiline_string_does_not_open_a_suite():
+    lines = ['text = """', "if this: looks like code", '"""', "x = 1"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert repaired[1] == "if this: looks like code"      # string content untouched
+
+
+def test_registry_dispatches_python_and_never_touches_other_languages():
+    from code_repair import REPAIRERS, normalize_block
+    assert "python" in REPAIRERS
+    js = "function f(){\nreturn 1;\n}"
+    assert normalize_block(js, language="javascript")[0] == js
+    out = normalize_block("def f():\nreturn 1", language="python")[0]
+    assert "    return 1" in out
+
+
+def test_joined_statements_are_split_when_the_candidate_still_fails():
+    lines = ["def set(self, nilai):", "if nilai <= 0:", "raise ValueError('bad')  self._nilai = nilai"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert any("raise ValueError" in l for l in repaired)
+    assert any(l.strip() == "self._nilai = nilai" for l in repaired)
+
+
+def test_zero_indent_lines_return_to_module_scope():
+    # the sample's shape: class at column 0, members at one space, a call at column 0
+    lines = ["class A:", " def m(self):", "  return 1", "A()"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert repaired[-1] == "A()", repaired
+
+
+def test_async_methods_return_to_class_level():
+    lines = ["class A:", "async def m(self):", "return 1", "async def n(self):", "return 2"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert repaired[1].startswith("    async def m")
+    assert repaired[3].startswith("    async def n")
+
+
+def test_case_aligns_with_its_match():
+    lines = ["match x:", "case 1:", "a()", "case 2:", "b()"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    cases = [l for l in repaired if l.strip().startswith("case")]
+    assert {len(l) - len(l.lstrip()) for l in cases} == {4}, repaired
+
+
+@pytest.mark.skipif(not os.environ.get("INSERT_CODE_SAMPLES"), reason="no local sample folder")
+def test_local_samples_repair_python_blocks():
+    """Optional golden run over a local folder of real DOCX samples (never committed).
+
+    Set INSERT_CODE_SAMPLES=/path/to/docx_Sample. Only Python-labelled blocks are
+    counted; the threshold is deliberately modest because a few samples are limited.
+    """
+    import glob
+    import insert_highlighted_code as engine
+    folder = os.environ["INSERT_CODE_SAMPLES"]
+    total = ok = 0
+    for path in sorted(glob.glob(os.path.join(folder, "*.docx"))):
+        _, data = engine.load(path)
+        ranges, noise, _, _ = engine.detect_code_block_ranges(data)
+        for start, count, _ in ranges:
+            text = engine.code_block_text(data, start, count, skip_indexes=noise)
+            if engine.guess_language(text) != "python":
+                continue
+            total += 1
+            repaired, _ = repair_python_indent(text.split("\n"))
+            try:
+                ast.parse("\n".join(repaired))
+                ok += 1
+            except SyntaxError:
+                pass
+    assert total
+    rate = ok / total
+    print("local samples: %d/%d python blocks repaired (%.2f)" % (ok, total, rate))
+    assert rate >= 0.8

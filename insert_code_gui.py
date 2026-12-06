@@ -144,6 +144,12 @@ EXT_LANG = {
 MARKDOWN_EXTS = (".md", ".markdown", ".mdown", ".mkd")
 
 
+def _resource_path(name):
+    """A data file next to the source, also when running from a PyInstaller bundle."""
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, name)
+
+
 def is_markdown_path(path):
     return os.path.splitext(str(path))[1].lower() in MARKDOWN_EXTS
 
@@ -254,8 +260,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         super().__init__()
         self.title("MeikaDocs")
         try:
-            self._icon_image = tk.PhotoImage(
-                file=os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png"))
+            self._icon_image = tk.PhotoImage(file=_resource_path("icon.png"))
             self.iconphoto(True, self._icon_image)
         except Exception:
             self._icon_image = None  # logo is decorative; never block startup
@@ -638,9 +643,12 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.pdf_code_btn = self._tip(ttk.Button(bar, text="PDF/MD…", width=7, command=self.import_code_from_pdf),
                                       "Find the code blocks in a PDF or Markdown file and load one into the code box (source files are only read)")
         self.pdf_code_btn.grid(row=0, column=2, padx=(0, 4))
+        self.clear_btn = self._tip(ttk.Button(bar, text="Clear", width=5, command=self.clear_code),
+                                   "Empty the code box (also in the right-click menu)")
+        self.clear_btn.grid(row=0, column=3, padx=(0, 4))
         self.run_btn = self._tip(ttk.Button(bar, text="Run", width=3, command=self.run_code),
                                  "Run the current Python code in a temporary directory")
-        self.run_btn.grid(row=0, column=3)
+        self.run_btn.grid(row=0, column=4)
         self.run_output_frame = ttk.LabelFrame(f, text="Run output", padding=4)
         self.run_output_text = tk.Text(self.run_output_frame, height=4, wrap="none",
                                       font=(default_font(), 9), padx=6, pady=4,
@@ -1232,6 +1240,10 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 return start, count, noise
         return None
 
+    def _repair_language(self, text):
+        """Language for Normalize: what the text actually looks like, not the dropdown."""
+        return engine.guess_language(text)
+
     def normalize_current_block(self):
         """Load the selected block (found by the detector, any origin) into the code box, repaired.
         Replace then writes it back; noise paragraphs are only dropped after a confirmation."""
@@ -1285,7 +1297,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self._update_code_block_state()
         else:
             text = self.code_text.get("1.0", "end-1c")
-        language = self.lang_var.get() or "python"
+        language = self._repair_language(text)
         repaired, warnings, _ = code_repair.normalize_block(text, language=language)
         self.code_text.delete("1.0", "end")
         self.code_text.insert("1.0", repaired)

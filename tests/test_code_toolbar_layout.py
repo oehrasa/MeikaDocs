@@ -3,7 +3,8 @@ from test_editor_advanced import ready_app
 
 
 def _controls(app):
-    return {"lang": app.lang_combo, "load": app.load_btn, "pdf": app.pdf_code_btn, "run": app.run_btn}
+    return {"lang": app.lang_combo, "load": app.load_btn, "pdf": app.pdf_code_btn,
+            "clear": app.clear_btn, "run": app.run_btn}
 
 
 def test_code_toolbar_controls_are_visible_at_default_and_minimum_size(tmp_path):
