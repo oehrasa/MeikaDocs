@@ -1,0 +1,66 @@
+name: packaging
+
+# Builds the standalone bundles on each OS and attaches them to a release
+# when a tag is pushed. Needs the `workflow` token scope to be pushed.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: MeikaDocs-linux-x64
+          - os: windows-latest
+            artifact: MeikaDocs-windows-x64
+          - os: macos-latest
+            artifact: MeikaDocs-macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Build (PyInstaller onedir)
+        run: python -m PyInstaller --noconfirm --clean MeikaDocs.spec
+      # Optional signing (add the certificates as repository secrets first):
+      # - Windows: WINDOWS_CERT_FILE (base64 .pfx) + WINDOWS_CERT_PASSWORD -> signtool
+      # - macOS:   APPLE_CERT_FILE + APPLE_CERT_PASSWORD + APPLE_SIGN_IDENTITY -> codesign + notarytool
+      - name: Package (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ditto -c -k --keepParent dist/MeikaDocs.app "${{ matrix.artifact }}.zip"
+          else
+            cd dist && tar czf "../${{ matrix.artifact }}.tar.gz" MeikaDocs
+          fi
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/MeikaDocs -DestinationPath "${{ matrix.artifact }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.zip
+            ${{ matrix.artifact }}.tar.gz
+          if-no-files-found: ignore
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.artifact }}.zip
+            ${{ matrix.artifact }}.tar.gz
+          fail_on_unmatched_files: false

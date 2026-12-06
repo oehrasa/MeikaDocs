@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.1
+
+- Added per-OS standalone bundles (PyInstaller onedir) built in CI and attached to releases.
+- CI installs the development requirements.
+
 ## 1.15.0
 
 - Renamed the product to **MeikaDocs** (window title, About dialog, settings folder, README).
