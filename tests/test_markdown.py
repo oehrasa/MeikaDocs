@@ -189,3 +189,26 @@ def test_blockquote_with_leading_spaces():
 def test_html_comment_is_not_prose():
     items = md_code.parse_markdown("<!-- note -->\ntext\n")
     assert all("<!--" not in i["text"] for i in items), items
+
+
+# --- group 4: remaining mediums ---
+
+def test_heading_inside_a_blockquote():
+    items = md_code.parse_markdown("> # Quoted heading\n> prose line\n")
+    assert any(i["kind"] == "heading" and i["text"] == "Quoted heading" for i in items), items
+
+
+def test_multiline_blockquote_joins_its_lines():
+    items = md_code.parse_markdown("> first line\n> second line\n")
+    assert items[0]["text"] == "first line second line", items
+
+
+def test_empty_fenced_block_is_kept():
+    items = md_code.parse_markdown("```python\n```\n")
+    assert [i["kind"] for i in items] == ["code"], items
+    assert items[0]["text"] == ""
+
+
+def test_html_comment_spanning_paragraphs_is_dropped():
+    items = md_code.parse_markdown("before\n\n<!-- hidden\n\nstill hidden -->\n\nafter\n")
+    assert [i["text"] for i in items] == ["before", "after"], items

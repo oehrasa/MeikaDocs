@@ -81,3 +81,68 @@ def test_para_text_computed_once_per_paragraph_and_output_identical(tmp_path, mo
     rows, info, flags = engine.read_document(str(doc))
     assert (rows, info, flags) == (baseline_rows, baseline_info, baseline_flags)
     assert calls["compute"] <= len(rows), calls
+
+
+def _paragraphs_docx(path, count):
+    """A document with `count` body paragraphs (prose + code-like lines)."""
+    from lxml import etree
+    import insert_highlighted_code as engine
+    from test_engine import make_docx
+    make_docx(path)
+    _, data = engine.load(path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(engine.qn("w:body"))
+    for el in list(body):
+        if el.tag == engine.qn("w:p"):
+            body.remove(el)
+    for i in range(count):
+        p = etree.Element(engine.qn("w:p"))
+        r = etree.SubElement(p, engine.qn("w:r"))
+        t = etree.SubElement(r, engine.qn("w:t"))
+        if i % 7 == 0:
+            t.text = "def f%d():" % i
+        elif i % 7 == 1:
+            t.text = "    return %d" % i
+        else:
+            t.text = "Ordinary prose paragraph %d with several plain words." % i
+        body.insert(len(body) - 1 if body.find(engine.qn("w:sectPr")) is not None else len(body), p)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    infos, _ = engine.load(path)
+    engine.save(path, infos, data)
+    return path
+
+
+def test_document_read_scales_linearly_and_stays_bounded(tmp_path):
+    """2000 paragraphs: about twice 1000 and with bounded memory (catches O(n^2) and leaks)."""
+    import gc
+    import time
+    import tracemalloc
+    import insert_highlighted_code as engine
+
+    small = _paragraphs_docx(tmp_path / "small.docx", 1000)
+    big = _paragraphs_docx(tmp_path / "big.docx", 2000)
+    engine.read_document(str(small))       # warm caches
+    engine.read_document(str(big))
+
+    def best(path, runs=3):
+        times = []
+        for _ in range(runs):
+            started = time.perf_counter()
+            engine.read_document(str(path))
+            times.append(time.perf_counter() - started)
+        return min(times)
+
+    t_small, t_big = best(small), best(big)
+    assert t_big < 30.0, t_big                        # a hang/catastrophe
+    assert t_big <= 3.5 * t_small, (t_small, t_big)   # ~linear, generous for noise
+
+    tracemalloc.start()
+    engine.read_document(str(big))
+    base = tracemalloc.take_snapshot()
+    for _ in range(5):
+        engine.read_document(str(big))
+    gc.collect()
+    growth = sum(s.size_diff for s in tracemalloc.take_snapshot().compare_to(base, "filename"))
+    tracemalloc.stop()
+    assert growth < 20 * 1024 * 1024, growth          # caches stay bounded

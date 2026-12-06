@@ -56,6 +56,12 @@ def _inline(text):
     return text.strip()
 
 
+def _unquote(line):
+    """Strip one leading blockquote marker (up to 3 spaces, '>', one space)."""
+    m = re.match(r"^ {0,3}> ?", line)
+    return line[m.end():] if m else line
+
+
 def _strip_front_matter(lines):
     """Skip YAML front matter only: `---` ... `---` whose body looks like YAML keys.
     A leading thematic break followed by prose is left alone (it is a rule/setext)."""
@@ -107,9 +113,28 @@ def parse_markdown(source):
         paragraph = []
 
     n = len(lines)
+    in_comment = False
     while i < n:
         line = lines[i].expandtabs(4)
+        quoted = False
+        while _unquote(line) != line:          # nested blockquotes -> parse their content
+            line = _unquote(line)
+            quoted = True
         offset = 0
+        if in_comment:
+            if "-->" in line:
+                line = line.split("-->", 1)[1]
+                in_comment = False
+            else:
+                i += 1
+                continue
+        if "<!--" in line:
+            head, _, rest = line.partition("<!--")
+            if "-->" in rest:
+                line = head + rest.split("-->", 1)[1]
+            else:
+                line = head
+                in_comment = True
         fence = _FENCE.match(line)
         if fence is None and in_list:
             # a fenced block inside a list item is indented to the item's content
@@ -126,6 +151,8 @@ def parse_markdown(source):
             body, start, j = [], i + 2, i + 1
             while j < n:
                 raw = lines[j].expandtabs(4)
+                if quoted:
+                    raw = _unquote(raw)
                 stripped = raw.lstrip(" ")
                 close = re.match(r"^(%s+)\s*$" % re.escape(mark[0]), stripped)
                 if (close and len(close.group(1)) >= len(mark)
@@ -137,6 +164,11 @@ def parse_markdown(source):
                 body.pop()
             if body:
                 items.append(_block(body, start, info))
+            else:                                  # an empty fenced block is still a block
+                items.append({"kind": "code", "text": "", "language": _language(info, ""),
+                              "first_line": "", "parses": None, "line_start": start,
+                              "line_end": start - 1, "page": 0,
+                              "page_start": start - 1, "page_end": start - 2})
             i = j + 1                       # past the closing fence (an unclosed fence runs to the end)
             in_list = False
             continue
@@ -196,11 +228,7 @@ def parse_markdown(source):
             i += 1
             continue
         in_list = False
-        if line.lstrip().startswith(">"):
-            content = line.lstrip()[1:]
-            paragraph.append(content[1:] if content.startswith(" ") else content)
-        else:
-            paragraph.append(line)
+        paragraph.append(line)
         i += 1
     flush()
     return items

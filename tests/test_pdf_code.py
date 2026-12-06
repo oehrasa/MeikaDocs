@@ -317,3 +317,57 @@ def test_wrapped_line_in_a_proportional_listing_is_rejoined(tmp_path):
     text = pdf_code.extract_pdf_code(str(path))[0]["text"]
     assert len(text.splitlines()) == 3 and text.splitlines()[1].endswith("{self.x}\")")
     ast.parse(text)
+
+
+# --- group 3: more synthetic layouts ---
+
+def _prose_column(page, x, y0, n=6):
+    for k in range(n):
+        page.insert_text((x, y0 + k * 14), "Body prose text at full size.", fontsize=BODY, fontname="Helvetica")
+
+
+def test_two_column_page_extracts_only_the_code_column(tmp_path):
+    doc = fitz.open(); page = doc.new_page(width=595, height=842)
+    for k, line in enumerate(CODE):
+        page.insert_text((72, 80 + k * 13), line, fontsize=8.5, fontname="Courier")
+    _prose_column(page, 330, 80)
+    path = tmp_path / "cols.pdf"; doc.save(str(path)); doc.close()
+    blocks = pdf_code.extract_pdf_code(str(path))
+    assert blocks and "def greet(name):" in blocks[0]["text"]
+    assert "Right column" not in blocks[0]["text"] and "Body prose" not in blocks[0]["text"]
+
+
+def test_line_number_gutter_is_removed(tmp_path):
+    doc = fitz.open(); page = doc.new_page(width=595, height=842)
+    for n, line in enumerate(["def f(x):", "    return x + 1", "    # note", "    print(x)"], 1):
+        page.insert_text((72, 80 + n * 13), "%d  %s" % (n, line), fontsize=8.5, fontname="Courier")
+    _prose_column(page, 72, 220)
+    path = tmp_path / "gutter.pdf"; doc.save(str(path)); doc.close()
+    blocks = pdf_code.extract_pdf_code(str(path))
+    assert blocks and blocks[0]["parses"] is True
+    assert blocks[0]["text"].split("\n")[0] == "def f(x):"
+
+
+def test_numeric_code_lines_are_not_mistaken_for_page_numbers(tmp_path):
+    doc = fitz.open(); page = doc.new_page(width=595, height=842)
+    for k, line in enumerate(["values = [", "    42,", "    7,", "]"]):
+        page.insert_text((72, 80 + k * 13), line, fontsize=8.5, fontname="Courier")
+    _prose_column(page, 72, 200)
+    page.insert_text((300, 820), "3", fontsize=9, fontname="Helvetica")   # page number
+    path = tmp_path / "nums.pdf"; doc.save(str(path)); doc.close()
+    blocks = pdf_code.extract_pdf_code(str(path))
+    text = "\n".join(b["text"] for b in blocks)
+    assert "42" in text and "7" in text
+
+
+def test_code_in_both_columns_stays_separate(tmp_path):
+    doc = fitz.open(); page = doc.new_page(width=595, height=842)
+    for k, line in enumerate(["def left(x):", "    return x"]):
+        page.insert_text((72, 80 + k * 13), line, fontsize=8.5, fontname="Courier")
+    for k, line in enumerate(["def right(y):", "    return y"]):
+        page.insert_text((330, 80 + k * 13), line, fontsize=8.5, fontname="Courier")
+    _prose_column(page, 72, 300)
+    path = tmp_path / "both.pdf"; doc.save(str(path)); doc.close()
+    texts = [b["text"] for b in pdf_code.extract_pdf_code(str(path))]
+    assert not any("def left" in t and "def right" in t for t in texts), texts
+    assert any("def left" in t for t in texts) and any("def right" in t for t in texts), texts

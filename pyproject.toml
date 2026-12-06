@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meikadocs"
+version = "1.15.0"
+description = "Insert highlighted code into DOCX lab reports, with headings, lists, PDF import and backups"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+dependencies = [
+    "lxml>=4.9",
+    "Pygments>=2.15",
+    "tkinterdnd2>=0.3",
+    "PyMuPDF>=1.23",
+    "Pillow>=9.0",
+]
+
+[project.scripts]
+meikadocs = "insert_code_gui:main"
+meikadocs-cli = "insert_highlighted_code:main"
+
+[tool.setuptools]
+py-modules = [
+    "insert_code_gui",
+    "insert_highlighted_code",
+    "pdf_code",
+    "code_repair",
+    "md_code",
+]

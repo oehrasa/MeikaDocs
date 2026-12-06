@@ -115,3 +115,13 @@ def test_short_prose_next_to_code_is_not_absorbed_as_a_neighbour():
     members = _detect(*_listing([_para(t, 18) for t in short_prose]))
     first = 2 + len(CODE)
     assert not (set(range(first, first + len(short_prose))) & members), sorted(members)
+
+
+def test_output_one_half_point_smaller_joins_the_block():
+    """The spec says 'below the body size', not 'at least 1 pt below'."""
+    parts = [_para(PROSE, 22), _para(PROSE2, 22)]
+    parts += [_para(t, 21) for t in CODE]
+    parts += [_para(t, 21) for t in OUT]
+    members = _detect(*parts)
+    first_out = 2 + len(CODE)
+    assert set(range(first_out, first_out + len(OUT))) <= members, sorted(members)

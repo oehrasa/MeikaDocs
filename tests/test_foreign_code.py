@@ -231,3 +231,14 @@ def test_manual_mark_learns_signature_for_remaining_paragraphs():
     marked = detect_code_block_ranges(d, manual_code=(0,))[3]
     assert marked.get(1, 0) > base.get(1, 0), (base, marked)
     assert marked.get(3, 0) > base.get(3, 0), (base, marked)
+
+
+def test_two_noise_paragraphs_do_not_bridge_two_code_sections():
+    """Bridge at most ONE paragraph (plus blanks), per the 8.4 spec."""
+    header = "LAB MODULE HEADER"
+    body = [corpus.p(l) for l in ("def a():", "    return 1")]
+    body += [corpus.p(header), corpus.p(header)]
+    body += [corpus.p(l) for l in ("def b():", "    return 2")]
+    body += [corpus.p(header)]                     # third repeat => noise
+    ranges, noise, members, scores = detect_code_block_ranges(corpus.doc("".join(body)))
+    assert len(ranges) == 2, ranges

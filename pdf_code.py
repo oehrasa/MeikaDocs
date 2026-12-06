@@ -206,7 +206,7 @@ def _split_columns(lines, page_w):
         return lines
     left = [ln for ln in narrow if ln["x1"] <= gutter]
     right = [ln for ln in narrow if ln["x0"] >= gutter]
-    if len(left) < 3 or len(right) < 3:
+    if len(left) < 1 or len(right) < 2:
         return lines
     for ln in lines:
         ln["col"] = 1 if ln["x0"] >= gutter else 0

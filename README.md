@@ -3,6 +3,8 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](README.md)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue)](requirements.txt)
 
+<img src="docs/logo.png" width="96" alt="MeikaDocs logo" align="center">
+
 # MeikaDocs
 
 A small cross-platform GUI and CLI that edits **existing** `.docx` files in place.

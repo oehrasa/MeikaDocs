@@ -1120,15 +1120,6 @@ def _look_alike(a, b, body_size):
     return bool(body_size and sa <= body_size - 2)
 
 
-def _is_code_paragraph(p, context=None):
-    """A code block is marked with the CodeBlock style, shaded+monospace, or scores
-    at/above DETECTION_THRESHOLD. (8.4 replaces the single rule with _code_score.)"""
-    if context is None:
-        # minimal standalone context
-        context = _DetectContext()
-    return _code_score(p, context) >= DETECTION_THRESHOLD
-
-
 def detect_code_block_ranges(data, context=None, manual_code=(), manual_not_code=(), root=None):
     """8.4: group scored members into (start,count) blocks; bridge one empty/noise gap;
     drop noise; return (ranges, noise_indexes, member_indexes, scores).
@@ -1190,8 +1181,8 @@ def _promote_output_runs(children, scores, strong, noise, ctx):
             if size:
                 prose.append(size)
     prose_size = max(set(prose), key=prose.count) if prose else ctx.body_font_size
-    if not prose_size or code_size > prose_size - 2:
-        return
+    if not prose_size or code_size >= prose_size:
+        return                                  # any amount below the body size counts
     styles = [_para_style_id(p) for p in strong_paras if _para_size(p) == code_size]
     code_style = max(set(styles), key=styles.count)
 
@@ -1357,8 +1348,9 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
                 def _blank(k):
                     return (k not in members and k < len(children) and children[k].tag == qn("w:p")
                             and not _para_text(children[k], ctx.para_text_cache).strip())
-                # a listing interrupted by pasted page noise (empty spacer + running header) stays one block
-                if all(k in noise or _blank(k) for k in between) and (gap == 1 or any(k in noise for k in between)):
+                # a listing interrupted by ONE pasted page noise paragraph (plus blanks) stays one block
+                nonblank = [k for k in between if not _blank(k)]
+                if all(k in noise or _blank(k) for k in between) and len(nonblank) <= 1:
                     extra.update(between)
                     end = nxt + 1; j += 1; continue
             break
