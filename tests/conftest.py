@@ -48,3 +48,11 @@ def _no_blocking_dialogs(monkeypatch):
     monkeypatch.setattr(filedialog, "askopenfile", lambda *a, **k: None)
     monkeypatch.setattr(filedialog, "askopenfiles", lambda *a, **k: [])
     monkeypatch.setattr(filedialog, "asksaveasfile", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _clean_manual_marks():
+    """Element-based manual marks are session state: never let one test's marks reach another."""
+    yield
+    import insert_highlighted_code
+    insert_highlighted_code.clear_manual_marks()

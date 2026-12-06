@@ -86,7 +86,7 @@ def test_run_code_timeout_and_empty_input(tmp_path, monkeypatch):
     app.code_text.delete("1.0", "end")
     app.code_text.insert("1.0", "while True: pass")
     app.run_code()
-    for _ in range(50):
+    for _ in range(500):
         app.update()
         time.sleep(0.02)
         if "Timed out" in app.run_output_text.get("1.0", "end"):

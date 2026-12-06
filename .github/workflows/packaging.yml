@@ -21,7 +21,9 @@ jobs:
           - os: windows-latest
             artifact: MeikaDocs-windows-x64
           - os: macos-latest
-            artifact: MeikaDocs-macos
+            artifact: MeikaDocs-macos-arm64
+          - os: macos-13
+            artifact: MeikaDocs-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

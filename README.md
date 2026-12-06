@@ -30,7 +30,7 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 - [Install and run](#install-and-run)
 - [Features](#features)
 - [Typical lab-report workflow](#typical-lab-report-workflow)
-- [Usage notes](#usage-notes)
+- [Everyday how-to](#everyday-how-to)
 - [Headings and lists](#headings-and-lists)
 - [Command line](#command-line)
 - [Dependencies](#dependencies)
@@ -163,43 +163,30 @@ for headings and lists, **Save** / **Save As…** to write the result.
    **More… → Refresh** after editing the file in LibreOffice, and **Undo** / **Redo**
    / **Restore .bak** if a change goes wrong. **Open result** launches the file.
 
-## Usage notes
+## Everyday how-to
 
-- **Drag & drop:** drop a `.docx` anywhere on the window, or a code file into the
-  code box. Language is detected from the file extension.
-- **Live syntax check:** the code box shows `Syntax: OK` or an error line;
-  invalid Python asks for confirmation before inserting.
-- **Insert before/after:** choose `after` or `before` in the **Insert** dropdown
-  next to the preview; it applies to code and structured text.
-- **Edit a code block:** click a line inside it → **Edit block** → edit the
-  text → **Insert code** replaces that block instead of inserting a new one.
-- **Structured text:** each row is one paragraph. Set Text, Style, Numbering and
-  Level, then **Apply**. Save from the main window, not the dialog.
-- **More… menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore,
-  Replace, Open result and Help. The bottom bar keeps only primary actions.
-- **Editor settings:** toggles for live highlighting, line numbers, pairing,
-  preview highlighting and inline ghost suggestions, plus `Context lines`.
-  All are on by default **except ghost suggestions (off)**. While enabled, type a
-  keyword prefix, press **Tab** to accept the grey inline completion or **Esc**
-  to dismiss it; the suggestion is never written into the document unless accepted.
-- **Tooltips / Help:** hover a control for a short explanation, or open
-  **More… → Help / shortcuts** / **About…** for the full list and version.
-- **Log:** the latest message appears in **Output**; **Log…** opens the full
-  session history with **Clear** and **Copy**.
-- **Preview zoom:** use the `−` / `+` buttons next to Find; the size is remembered.
-- **Presets:** **Export preset** / **Import preset** save and load theme, font,
-  language, size, background and backup mode as JSON.
-- **Table cells:** **Table cell** lists every paragraph inside tables; insert
-  code after it or replace its text.
-- **Foreign code:** right-click a paragraph in the preview to **Mark selection as code**
-  or **Not code**, or **Normalize this block…** to repair its indentation. **From PDF/MD…**
-  (in the code-box menu) imports a code block from a PDF into the code box.
-- **Page preview:** needs LibreOffice installed. The button renders the current
-  document to PDF with a private profile and shows the pages; nothing is rendered
-  until you click it.
-- **Remembered view:** the fold/hide-blank checkboxes, window size and pane split
-  are restored on the next launch. **Reset settings** clears them all.
+- **Drag & drop:** drop a `.docx` anywhere on the window, or a code file into the code box (language from the extension).
+- **Insert before/after:** pick `after` or `before` in the **Insert** dropdown next to the preview; it applies to code and structured text.
+- **Edit a code block:** click a line inside it → **Edit block** → edit the text → **Insert code** replaces that block instead of adding another.
+- **Structured text:** each row is one paragraph. Set Text, Style, Numbering and Level, then **Apply**. Save from the main window, not the dialog.
+- **Table cells:** **Table cell** lists every paragraph inside tables; insert code after it or replace its text.
+- **Foreign code:** right-click a preview paragraph for **Mark selection as code**, **Not code** or **Normalize this block…**; **From PDF/MD…** in the code-box menu imports a block from a PDF or Markdown file.
+- **Page preview:** needs LibreOffice; nothing is rendered until you click the button.
+
+<details>
+<summary><strong>Settings and reference</strong></summary>
+
+- **Live syntax check:** the code box shows `Syntax: OK` or the error line; invalid Python asks for confirmation before inserting.
+- **More… menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore, Replace, Open result and Help. The bottom bar keeps only primary actions.
+- **Editor settings:** toggles for live highlighting, line numbers, pairing, preview highlighting and inline ghost suggestions, plus `Context lines`. All are on by default **except ghost suggestions (off)**. While enabled, type a keyword prefix, press **Tab** to accept the grey inline completion or **Esc** to dismiss it; the suggestion is never written into the document unless accepted.
+- **Tooltips / Help:** hover a control for a short explanation, or open **More… → Help / shortcuts** / **About…** for the full list and version.
+- **Log:** the latest message appears in **Output**; **Log…** opens the full session history with **Clear** and **Copy**.
+- **Preview zoom:** the `−` / `+` buttons next to Find; the size is remembered.
+- **Presets:** **Export preset** / **Import preset** save and load theme, font, language, size, background and backup mode as JSON.
+- **Remembered view:** the fold/hide-blank checkboxes, window size and pane split are restored on the next launch. **Reset settings** clears them all.
 - **Undo after restart:** the Undo list is rebuilt from `backups/` on launch.
+
+</details>
 
 ## Headings and lists
 
