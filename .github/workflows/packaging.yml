@@ -52,6 +52,21 @@ jobs:
       - name: Build AppImage (Linux)
         if: runner.os == 'Linux'
         run: ./packaging/appimage/build_appimage.sh
+      - name: Checksums and GPG signature (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          sha256sum -b "${{ matrix.artifact }}.tar.gz" dist/MeikaDocs-x86_64.AppImage > SHA256SUMS
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+              --detach-sign --armor SHA256SUMS
+          else
+            echo "No GPG_PRIVATE_KEY secret: publishing checksums without a signature."
+          fi
+          cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -59,6 +74,8 @@ jobs:
             ${{ matrix.artifact }}.zip
             ${{ matrix.artifact }}.tar.gz
             dist/MeikaDocs-x86_64.AppImage
+            SHA256SUMS
+            SHA256SUMS.asc
           if-no-files-found: ignore
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
@@ -68,4 +85,6 @@ jobs:
             ${{ matrix.artifact }}.zip
             ${{ matrix.artifact }}.tar.gz
             dist/MeikaDocs-x86_64.AppImage
+            SHA256SUMS
+            SHA256SUMS.asc
           fail_on_unmatched_files: false

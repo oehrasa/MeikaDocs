@@ -98,6 +98,14 @@ Nothing else to install: Python and the dependencies are inside the bundle.
 Unsigned builds may show a SmartScreen (Windows) or Gatekeeper (macOS) warning.
 LibreOffice is still needed only for the optional page preview.
 
+Verify a Linux download with the release key in `KEYS.asc`:
+
+```bash
+gpg --import KEYS.asc
+sha256sum -c SHA256SUMS
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
 The GUI opens empty. Pick a `.docx`, click the paragraph before your insertion
 point, paste or load code, then click **Insert code**. Use **Structured text…**
 for headings and lists, **Save** / **Save As…** to write the result.
