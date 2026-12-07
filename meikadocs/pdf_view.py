@@ -1,0 +1,516 @@
+"""PDF (and Markdown) source view for the MeikaDocs preview."""
+import difflib
+import os
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from lxml import etree
+from PIL import Image, ImageTk
+
+import insert_highlighted_code as engine
+from meikadocs.dialogs import PdfBlockDialog
+from meikadocs.languages import LANGUAGES
+from meikadocs.settings import is_markdown_path
+from meikadocs.text_utils import _where
+
+
+def _remove_noise_occurrences(lines, noise):
+    """Remove exactly the marked occurrences: `noise` is [(stripped text, nth occurrence)].
+    Equal lines elsewhere in the block are kept."""
+    wanted = set(noise)
+    seen = {}
+    out = []
+    for line in lines:
+        key = line.strip()
+        seen[key] = seen.get(key, 0) + 1
+        if (key, seen[key]) in wanted:
+            continue
+        out.append(line)
+    return out
+
+
+class PdfViewMixin:
+    # ------------------------------------------------------------ PDF as a source view
+
+    def open_pdf_source(self, path=None):
+        """Show a whole PDF (or Markdown file) in the preview: prose as paragraphs, every code block clickable."""
+        if not path:
+            path = filedialog.askopenfilename(
+                title="Choose a PDF or Markdown file", initialdir=self._last_code_dir,
+                filetypes=[("PDF or Markdown", "*.pdf *.md *.markdown"), ("PDF", "*.pdf"),
+                           ("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+        if not path:
+            return False
+        if is_markdown_path(path):
+            return self._open_markdown_source(path)
+        try:
+            import pdf_code
+            pdf_code._fitz()
+        except Exception as exc:
+            messagebox.showerror("PDF source", str(exc) if "PyMuPDF" in str(exc)
+                                 else "PyMuPDF is not installed; run `pip install PyMuPDF`.\n%s" % exc)
+            return False
+        try:
+            items = pdf_code.extract_pdf_items(path)
+        except Exception as exc:
+            messagebox.showerror("PDF source", "Could not read this PDF.\n%s" % exc)
+            return False
+        if not items:
+            messagebox.showinfo("PDF source", "No text found. Scanned pages have no text to read.")
+            return False
+        n = sum(1 for i in items if i["kind"] == "code")
+        return self._show_source_items(path, items, "PDF %s: %d code block(s). Click a block, then double-click "
+                                       "(or right-click) to load it into the code box. Read-only."
+                                       % (os.path.basename(path), n))
+
+    def _open_markdown_source(self, path):
+        try:
+            import md_code
+            items = md_code.extract_markdown_items(path)
+        except Exception as exc:
+            messagebox.showerror("Markdown source", "Could not read this Markdown file.\n%s" % exc)
+            return False
+        if not items:
+            messagebox.showinfo("Markdown source", "This file is empty.")
+            return False
+        n = sum(1 for i in items if i["kind"] == "code")
+        return self._show_source_items(path, items, "Markdown %s: %d code block(s). Click a block, then "
+                                       "double-click (or right-click) to load it into the code box. Read-only."
+                                       % (os.path.basename(path), n))
+
+    def _show_source_items(self, path, items, message):
+        rows, flags, owner = [], set(), {}
+        for item in items:
+            if item["kind"] == "code":
+                for line in item["text"].split("\n"):
+                    owner[len(rows)] = item
+                    flags.add(len(rows))
+                    rows.append((len(rows), line, False))
+            else:
+                rows.append((len(rows), item["text"], False))
+        self.pdf_view = {"path": path, "items": items, "owner": owner}
+        self.rows, self.para_info, self.code_flags = rows, {}, flags
+        self.selected = None
+        self.code_block_target = None
+        self.multi_selection.clear()
+        self.expanded_blocks.clear()
+        self._last_code_dir = os.path.dirname(path) or self._last_code_dir
+        self.rebuild_preview()
+        self.pdf_button.configure(text="Back to document", command=self.close_pdf_source)
+        self.status.set(message)
+        return True
+
+    def close_pdf_source(self):
+        if not self.pdf_view:
+            return
+        # 13.x: commit mode + rows together; on refresh failure clear all preview state
+        prev_view = self.pdf_view
+        prev_rows = self.rows
+        prev_info = self.para_info
+        prev_flags = self.code_flags
+        self.pdf_view = None
+        self.pdf_button.configure(text="PDF / MD source…", command=self.open_pdf_source)
+        self.selected = None
+        path = self.doc_var.get().strip()
+        try:
+            if path and os.path.isfile(path):
+                self.refresh()
+            else:
+                self.rows, self.para_info, self.code_flags = [], {}, set()
+                self.rebuild_preview()
+                self.status.set("Back to the document view.")
+        except Exception:
+            self.pdf_view = prev_view
+            self.rows, self.para_info, self.code_flags = prev_rows, prev_info, prev_flags
+            self.rebuild_preview()
+            raise
+
+    def _pdf_item_at(self, idx):
+        if not self.pdf_view or idx is None:
+            return None
+        return self.pdf_view["owner"].get(idx)
+
+    def _load_pdf_block(self, idx):
+        item = self._pdf_item_at(idx)
+        if item is None:
+            messagebox.showinfo("PDF source", "Click a line inside a code block first.")
+            return False
+        text = item["text"].replace("\r\n", "\n").replace("\r", "\n")
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", text)
+        if item["language"] in LANGUAGES:
+            self.lang_var.set(item["language"])
+        self.status.set("Loaded %s block %s [%s]: %s" % (
+            "Markdown" if "line_start" in item else "PDF", _where(item), item["language"], item["first_line"][:60]))
+        self.code_block_target = None
+        self._normalize_noise = []
+        self._normalize_noise_occurrences = []
+        try:
+            self._update_code_block_state()
+        except Exception:
+            pass
+        self._schedule_editor_refresh()
+        return True
+
+    def _on_preview_double(self, event):
+        if not self.pdf_view:
+            return None
+        line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+        if 1 <= line <= len(self.display_rows):
+            idx = self.display_rows[line - 1]
+            if self._pdf_item_at(idx) is not None:
+                self._load_pdf_block(idx)
+                return "break"
+        return None
+
+    def save_pdf_blocks(self, folder=None):
+        """Write every code block of the PDF in view to its own file (extension from the language)."""
+        if not self.pdf_view:
+            messagebox.showinfo("Save blocks", "Open a PDF or Markdown file with \"PDF / MD source…\" first.")
+            return 0
+        blocks = [i for i in self.pdf_view["items"] if i["kind"] == "code"]
+        if not blocks:
+            messagebox.showinfo("Save blocks", "This PDF has no code blocks.")
+            return 0
+        folder = folder or filedialog.askdirectory(title="Save PDF code blocks to…", initialdir=self._last_code_dir)
+        if not folder:
+            return 0
+        ext = {"python": "py", "javascript": "js", "java": "java", "c": "c", "cpp": "cpp", "sql": "sql",
+               "html": "html", "json": "json", "bash": "sh"}
+        for n, item in enumerate(blocks, 1):
+            name = "block_%02d_%s.%s" % (n, _where(item, short=True), ext.get(item["language"], "txt"))
+            dest = os.path.join(folder, name)
+            k = 1
+            while os.path.exists(dest):              # never truncate an existing file
+                k += 1
+                root, dot, e = name.rpartition(".")
+                dest = os.path.join(folder, "%s_%d.%s" % (root, k, e))
+            with open(dest, "w", encoding="utf-8", newline="\n", errors="strict") as fh:
+                fh.write(item["text"].rstrip("\n") + "\n")
+        self.status.set("Saved %d block(s) to %s" % (len(blocks), folder))
+        return len(blocks)
+
+    def _block_is_certain(self, idx):
+        """True when every paragraph of the detected block scored 1.0 (explicit code style),
+        False for a likely block matched by content score only."""
+        det = getattr(self, "_detection", None) or {}
+        scores = det.get("scores") or {}
+        found = self._detected_range(idx) or self._block_at(idx)
+        if not found:
+            return True
+        start, count = found[0], found[1]
+        return all(scores.get(i, 1.0) >= 1.0 for i in range(start, start + count))
+
+    def _detected_range(self, idx):
+        """(start, count, noise_positions) of the detected block containing body index idx."""
+        if idx is None:
+            return None
+        det = getattr(self, "_detection", None) or {}
+        for start, count, incl in det.get("ranges", []):
+            if start <= idx < start + count:
+                noise = [i for i in incl if i in det.get("noise", ())]
+                return start, count, noise
+        return None
+
+    def _replace_diff(self, old, new, context=1, limit=16):
+        lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(),
+                                         fromfile="current", tofile="new",
+                                         lineterm="", n=context))
+        if len(lines) > limit:
+            lines = lines[:limit] + ["… (%d more lines)" % (len(lines) - limit)]
+        return "\n".join(lines)
+
+    def _confirm_replace_with_diff(self, source, start, count, code):
+        """Ask before overwriting a block, showing what changes (no dialog when identical)."""
+        try:
+            _, data = engine.load(source)
+            detection = getattr(self, "_detection", None) or {}
+            noise = {i for i in (detection.get("noise") or ()) if start <= i < start + count}
+            old_text = engine.code_block_text(data, start, count, skip_indexes=noise)
+        except Exception:
+            return True                        # cannot read the old text: keep the old behaviour
+        if old_text.rstrip("\n").splitlines() == code.rstrip("\n").splitlines():
+            return True                        # only line endings differ
+        return messagebox.askyesno(
+            "Replace code block #%d?" % start,
+            "This replaces code block #%d.\n\n%s" % (start, self._replace_diff(old_text, code)))
+
+    def _repair_language(self, text):
+        """Language for Normalize: what the text actually looks like, not the dropdown."""
+        return engine.guess_language(text)
+
+    def normalize_current_block(self):
+        """Load the selected block (found by the detector, any origin) into the code box, repaired.
+        Replace then writes it back; noise paragraphs are only dropped after a confirmation."""
+        import code_repair
+        if self.pdf_view:
+            if not self._load_pdf_block(self.selected):
+                return None
+        found = None if self.pdf_view else self._detected_range(self.selected)
+        self._normalize_noise = []
+        self._normalize_noise_occurrences = []
+        if found and not self._block_is_certain(self.selected):
+            if not messagebox.askyesno(
+                    "Likely code block",
+                    "This block was matched by content score, not by an explicit code "
+                    "style. Normalize it anyway?"):
+                return None
+        if found:
+            start, count, noise = found
+            source = self._current_document_path()
+            try:
+                _, data = engine.load(source)
+                text = engine.code_block_text(data, start, count, skip_indexes=noise)
+                noise_texts = []
+                root = etree.fromstring(data["word/document.xml"])
+                body = root.find(engine.qn("w:body"))
+                if body is not None:
+                    for i in noise:
+                        if start <= i < start + count and i < len(body):
+                            seg = engine.paragraph_lines_text(body[i]).split("\n")
+                            noise_texts.extend(seg)
+            except Exception as exc:
+                messagebox.showerror("Normalize", str(exc))
+                return None
+            block_lines = text.split("\n")
+            self._normalize_noise = [ln.strip() for ln in noise_texts if ln.strip()]
+            # exact occurrences (text, nth) so Replace removes the noise lines, not equal code lines
+            occurrences = []
+            noise_set = set(noise)
+            kept_indexes = [j for j in range(start, start + count) if j not in noise_set]
+            for i in noise:
+                if i not in kept_indexes:
+                    continue
+                pos = kept_indexes.index(i)          # position in the filtered text
+                key = block_lines[pos].strip()
+                if key:
+                    nth = sum(1 for t in block_lines[:pos + 1] if t.strip() == key)
+                    occurrences.append((key, nth))
+            self._normalize_noise_occurrences = occurrences
+            self.code_block_target = (start, count)
+            self.code_source.set("Source: code block #%d" % start)
+            self._update_code_block_state()
+        else:
+            text = self.code_text.get("1.0", "end-1c")
+        language = self._repair_language(text)
+        repaired, warnings, _ = code_repair.normalize_block(text, language=language)
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", repaired)
+        self._schedule_editor_refresh()
+        msg = "Normalized block." + ((" Warnings: " + "; ".join(warnings)) if warnings else "")
+        if self._normalize_noise:
+            msg += " %d possible noise line(s) found; Replace will ask before removing them." % len(self._normalize_noise)
+        self.status.set(msg)
+        return repaired, warnings, list(self._normalize_noise)
+
+    def replace_normalized_block(self):
+        """Write the normalized block back over the original (one undo step, usual backup)."""
+        if self.pdf_view:
+            messagebox.showinfo("Replace", "A PDF cannot be changed. Go back to the Word document to replace a block.")
+            return False
+        if not self.code_block_target:
+            messagebox.showinfo("Replace", "Use \"Normalize this block…\" on a block in the preview first.")
+            return False
+        noise_text = list(getattr(self, "_normalize_noise", []) or [])
+        noise = list(getattr(self, "_normalize_noise_occurrences", []) or [])
+        if noise_text:
+            # the noise paragraphs are part of the range Replace overwrites: ask before losing them
+            if not messagebox.askyesno(
+                    "Remove noise", "Remove %d line(s) that look like pasted page noise?\n\n%s"
+                    % (len(noise_text), "\n".join(t.strip()[:70] for t in noise_text[:5]))):
+                return False                        # declining cancels the replace
+            lines = self.code_text.get("1.0", "end-1c").split("\n")
+            keys = {k for k, _ in noise}
+            if any(ln.strip() in keys for ln in lines):
+                out = _remove_noise_occurrences(lines, noise)
+                self.code_text.delete("1.0", "end")
+                self.code_text.insert("1.0", "\n".join(out))
+        self._normalize_noise = []
+        self._normalize_noise_occurrences = []
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
+        self.insert()
+        return True
+
+    def _show_code_menu(self, event):
+        try:
+            self.code_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.code_menu.grab_release()
+
+    def import_code_from_markdown(self, path=None):
+        """Read the fenced/indented code blocks of a Markdown file and load one into the code box."""
+        if not path:
+            path = filedialog.askopenfilename(
+                title="Choose a Markdown file with code", initialdir=self._last_code_dir,
+                filetypes=[("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            import md_code
+            blocks = md_code.extract_markdown_code(path)
+        except Exception as exc:
+            messagebox.showerror("Import code from Markdown", "Could not read this file.\n%s" % exc)
+            return
+        if not blocks:
+            messagebox.showinfo("Import code from Markdown", "No code blocks found in this file.")
+            return
+        index = 0 if len(blocks) == 1 else self._choose_pdf_block(blocks, path)
+        if index is None:
+            return
+        block = blocks[index]
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", block["text"])
+        if block["language"] in LANGUAGES:
+            self.lang_var.set(block["language"])
+        self._last_code_dir = os.path.dirname(path) or self._last_code_dir
+        self.status.set("Imported Markdown block %s [%s]: %s" % (
+            _where(block), block["language"], block["first_line"][:60]))
+        self._schedule_editor_refresh()
+
+    def import_code_from_pdf(self, path=None):
+        """Read code blocks out of a PDF and load one into the code box (read-only: PDFs are never edited)."""
+        if path and is_markdown_path(path):
+            return self.import_code_from_markdown(path)
+        try:
+            import pdf_code
+            pdf_code._fitz()
+        except Exception as exc:
+            messagebox.showerror("Import code from PDF", str(exc) if "PyMuPDF" in str(exc)
+                                 else "PyMuPDF is not installed; run `pip install PyMuPDF`.\n%s" % exc)
+            return
+        if not path:
+            path = filedialog.askopenfilename(
+                title="Choose a PDF or Markdown file with code", initialdir=self._last_code_dir,
+                filetypes=[("PDF or Markdown", "*.pdf *.md *.markdown"), ("PDF", "*.pdf"),
+                           ("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+        if not path:
+            return
+        if is_markdown_path(path):
+            return self.import_code_from_markdown(path)
+        try:
+            blocks = pdf_code.extract_pdf_code(path)
+        except Exception as exc:
+            messagebox.showerror("Import code from PDF", "Could not read this PDF.\n%s" % exc)
+            return
+        if not blocks:
+            messagebox.showinfo("Import code from PDF",
+                                "No code blocks detected. Scanned pages have no text to read.")
+            return
+        index = 0 if len(blocks) == 1 else self._choose_pdf_block(blocks, path)
+        if index is None:
+            return
+        block = blocks[index]
+        text = block["text"].replace("\r\n", "\n").replace("\r", "\n")      # tabs are kept
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", text)
+        if block["language"] in LANGUAGES:
+            self.lang_var.set(block["language"])
+        self._last_code_dir = os.path.dirname(path) or self._last_code_dir
+        self.status.set("Imported PDF block %s [%s]: %s" % (
+            _where(block), block["language"], block["first_line"][:60]))
+        self._schedule_editor_refresh()
+
+    def _choose_pdf_block(self, blocks, path):
+        """Modal chooser; returns the index of the chosen block or None."""
+        dialog = PdfBlockDialog(self, blocks, os.path.basename(path))
+        self.wait_window(dialog)
+        return dialog.choice
+
+    def _bind_escape(self, top):
+        """Esc closes a popup (one rule for every Toplevel)."""
+        top._on_escape = top.destroy
+        top.bind("<Escape>", lambda _e: top._on_escape())
+
+    def open_image_preview(self, idx):
+        """Show the picture embedded in body child `idx` in a scaled popup (read-only)."""
+        path = self._current_document_path()
+        if not path or not os.path.isfile(path):
+            messagebox.showerror("Image preview", "Choose a valid Word document first.")
+            return None
+        try:
+            _, data = engine.load(path)
+            images = engine.image_info(data, idx)
+        except Exception as exc:
+            messagebox.showerror("Image preview", str(exc))
+            return None
+        if not images:
+            messagebox.showinfo("Image preview", "No embedded image found in this paragraph.")
+            return None
+        info = images[0]
+        if info.get("data") is None:
+            messagebox.showerror("Image preview",
+                                 "The image part is missing from the document: %s" % info.get("part"))
+            return None
+        try:
+            from io import BytesIO
+            image = Image.open(BytesIO(info["data"]))
+            image.load()
+            source_size = image.size
+            max_w = max(200, int(self.winfo_screenwidth() * 0.8))
+            max_h = max(200, int(self.winfo_screenheight() * 0.8))
+            image.thumbnail((max_w, max_h), Image.LANCZOS)
+            photo = ImageTk.PhotoImage(image, master=self)
+        except Exception as exc:
+            messagebox.showerror("Image preview", "Cannot display this image.\n%s" % exc)
+            return None
+        top = tk.Toplevel(self)
+        top.title("Image preview")
+        top.transient(self)
+        top._photo = photo                     # Tk drops the image without a live reference
+        tk.Label(top, image=photo, bd=1, relief="solid").pack(padx=10, pady=(10, 4))
+        tk.Label(top, text="%s · %dx%d px · %s" % (
+            info.get("name") or "image", source_size[0], source_size[1], info.get("target")),
+            foreground="#666666").pack(padx=10)
+        ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
+        self._bind_escape(top)
+        return top
+
+    def _output_target(self):
+        return self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
+
+    def _current_document_path(self):
+        path = self.doc_var.get().strip()
+        return path if path and os.path.isfile(path) else self.doc_var.get().strip()
+
+    def _activate_document(self, path, keep_history=False):
+        path = os.path.abspath(path)
+        self.last_output = None
+        self._loaded_doc_path = path
+        self.doc_var.set(path)
+        self.code_block_target = None
+        self.multi_selection.clear()
+        if not keep_history:
+            self.history.clear()
+            self.redo_stack.clear()
+        self.refresh()
+
+    def _open_document(self, path, keep_history=None):
+        path = path.strip()
+        if not path or not os.path.isfile(path):
+            self.status.set("Document not found: " + path)
+            return
+        self._last_doc_dir = os.path.dirname(path)
+        if keep_history is None:
+            # Reopening the same file keeps in-memory history; a new file resets it.
+            current = self.doc_var.get().strip()
+            keep_history = (
+                os.path.abspath(path) == self._loaded_doc_path
+                or (bool(current) and os.path.abspath(path) == os.path.abspath(current))
+            )
+        self._activate_document(path, keep_history=keep_history)
+        self.save_settings()
+
+    def _open_document_from_entry(self, event=None):
+        if event is not None and getattr(event, "keysym", None) == "Return":
+            self._open_document(self.doc_var.get().strip())
+            return
+        path = self.doc_var.get().strip()
+        if path != self._loaded_doc_path:
+            self._open_document(path)
+
+    def _doc_dir(self):
+        doc = self.doc_var.get().strip()
+        if doc and os.path.isfile(doc):
+            return os.path.dirname(doc)
+        return self._last_doc_dir
