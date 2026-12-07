@@ -131,7 +131,7 @@ def test_dropping_a_markdown_file_opens_it(tmp_path):
 
 
 def test_a_bad_markdown_file_reports_instead_of_crashing(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     errors = []
     app = ready_app(tmp_path)
     monkeypatch.setattr(gui.messagebox, "showerror", lambda title, text, **k: errors.append(text))

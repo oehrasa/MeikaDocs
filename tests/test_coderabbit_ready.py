@@ -11,7 +11,7 @@ def test_placement_is_persisted(tmp_path):
         pytest.skip("no display available")
     os.environ["XDG_CONFIG_HOME"] = str(tmp_path / "config")
     os.environ["APPDATA"] = str(tmp_path / "appdata")
-    from insert_code_gui import load_settings
+    from meikadocs.settings import load_settings
 
     app = gui_app_or_skip()
     app.place_var.set("before")

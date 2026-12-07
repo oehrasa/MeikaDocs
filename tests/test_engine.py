@@ -90,7 +90,7 @@ def make_docx(path):
 
 def gui_app_or_skip():
     import tkinter
-    import insert_code_gui
+    import meikadocs.app as insert_code_gui
     try:
         return insert_code_gui.App()
     except (tkinter.TclError, RuntimeError) as exc:

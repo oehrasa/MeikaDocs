@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from insert_code_gui import config_path, load_settings
+from meikadocs.settings import config_path, load_settings
 from test_engine import gui_app_or_skip, make_docx, text_of
 
 

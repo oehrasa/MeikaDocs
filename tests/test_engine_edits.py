@@ -80,7 +80,7 @@ def test_table_cell_save_as_keeps_original_and_writes_output(tmp_path):
     app.mode_var.set("saveas")
     app.out_var.set(str(out))
     app.update()
-    from insert_code_gui import TableCellDialog
+    from meikadocs.dialogs import TableCellDialog
     dialog = TableCellDialog(app, doc, cells)
     dialog.text_var.set("Changed cell")
     dialog.replace_text()

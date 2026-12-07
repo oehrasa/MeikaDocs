@@ -23,7 +23,7 @@ def test_split_joined_statements_preserves_indentation():
     assert repaired == ["def f():", "    print(1)", "    print(2)"] or repaired == ["def f():", "    print(1)", "    print(2)"], repaired
 
 def test_save_pdf_blocks_no_overwrite(tmp_path):
-    from insert_code_gui import App
+    from meikadocs.app import App
     app = App.__new__(App)
     app.pdf_view = {"items": [
         {"kind": "code", "page_start": 0, "page_end": 0, "language": "python", "text": "x=1\n"},

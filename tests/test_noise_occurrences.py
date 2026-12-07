@@ -1,5 +1,5 @@
 """Noise removal removes the marked occurrence, not every equal line."""
-from insert_code_gui import _remove_noise_occurrences
+from meikadocs.pdf_view import _remove_noise_occurrences
 
 
 def test_removes_only_the_marked_occurrence():

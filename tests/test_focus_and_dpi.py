@@ -1,7 +1,7 @@
 """Visible focus rings and Windows DPI awareness."""
 import platform
 
-import insert_code_gui as gui
+import meikadocs.app as gui
 from test_engine import make_docx
 from test_gui_editor_undo import ready_app
 

@@ -76,7 +76,7 @@ pip install -r requirements.txt
 3. Start the GUI by double-clicking `run_gui.bat`, or run:
 
    ```bat
-   python insert_code_gui.py
+   python -m meikadocs
    ```
 
 You never need to type the venv's folder yourself: `Scripts\` (Windows) /

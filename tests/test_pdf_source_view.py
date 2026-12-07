@@ -63,7 +63,7 @@ def test_double_click_loads_the_block_and_sets_the_language(tmp_path):
 
 
 def test_loading_from_a_prose_row_asks_for_a_block(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     shown = []
     app = ready_app(tmp_path)
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda title, text, **k: shown.append(text))
@@ -76,7 +76,7 @@ def test_loading_from_a_prose_row_asks_for_a_block(tmp_path, monkeypatch):
 
 
 def test_the_pdf_view_is_read_only_and_back_restores_the_document(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     shown = []
     app = ready_app(tmp_path)
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda title, text, **k: shown.append(text))
@@ -129,7 +129,7 @@ def test_save_all_blocks_writes_one_file_per_block(tmp_path):
 
 
 def test_unreadable_pdf_leaves_the_current_view_alone(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     errors = []
     app = ready_app(tmp_path)
     monkeypatch.setattr(gui.messagebox, "showerror", lambda title, text, **k: errors.append(text))

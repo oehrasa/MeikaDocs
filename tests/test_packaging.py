@@ -20,7 +20,7 @@ def _requirement_names(text):
 
 
 def test_version_matches_the_gui():
-    import insert_code_gui
+    import meikadocs.app as insert_code_gui
     assert _pyproject()["project"]["version"] == insert_code_gui.VERSION
 
 

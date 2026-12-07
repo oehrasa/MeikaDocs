@@ -61,7 +61,7 @@ def ui_app(tmp_path):
     messagebox.showwarning = lambda *a, **k: None
     messagebox.showerror = lambda *a, **k: None
     messagebox.askyesno = lambda *a, **k: True
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     import tkinter
     try:
         app = gui.App()

@@ -51,7 +51,7 @@ def test_certain_block_has_no_likely_marker(tmp_path):
 
 
 def test_normalize_on_likely_block_asks_and_can_cancel(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     app = ready_app(tmp_path)
     doc = _likely_doc(tmp_path / "likely2.docx")
     app.doc_var.set(str(doc)); app.refresh(); app.update_idletasks()

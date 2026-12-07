@@ -68,7 +68,7 @@ def test_import_normalizes_line_endings_and_keeps_tabs(tmp_path, monkeypatch):
 
 
 def test_pdf_without_code_says_so_and_changes_nothing(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     messages = []
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda title, text, **k: messages.append(text))
     app = ready_app(tmp_path)
@@ -86,7 +86,7 @@ def test_pdf_without_code_says_so_and_changes_nothing(tmp_path, monkeypatch):
 
 
 def test_unreadable_pdf_shows_an_error_not_a_traceback(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     errors = []
     app = ready_app(tmp_path)
     monkeypatch.setattr(gui.messagebox, "showerror", lambda title, text, **k: errors.append(text))
@@ -98,7 +98,7 @@ def test_unreadable_pdf_shows_an_error_not_a_traceback(tmp_path, monkeypatch):
 
 
 def test_missing_pymupdf_is_reported_clearly(tmp_path, monkeypatch):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     from meikadocs.engine import pdf as pdf_code
     errors = []
     app = ready_app(tmp_path)
@@ -125,7 +125,7 @@ def test_dropping_a_pdf_shows_it_in_the_preview(tmp_path):
 
 
 def test_chooser_dialog_preselects_the_longest_block_and_returns_it(tmp_path):
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     app = ready_app(tmp_path)
     blocks = [
         {"text": "a", "language": "bash", "page_start": 1, "page_end": 1, "first_line": "a"},

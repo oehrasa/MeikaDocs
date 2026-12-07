@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from insert_code_gui import VERSION, Tooltip
+from meikadocs.settings import VERSION
+from meikadocs.widgets import Tooltip
 from test_engine import make_docx
 
 
@@ -18,7 +19,7 @@ def isolated_app(tmp_path):
     messagebox.showwarning = lambda *a, **k: None
     messagebox.showerror = lambda *a, **k: None
     messagebox.askyesno = lambda *a, **k: True
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     try:
         return gui.App()
     except Exception as exc:

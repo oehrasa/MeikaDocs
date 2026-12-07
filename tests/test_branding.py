@@ -1,7 +1,7 @@
 """The product is called MeikaDocs (window, About, settings folder, README)."""
 import os
 
-import insert_code_gui as gui
+import meikadocs.app as gui
 from test_editor_advanced import ready_app
 
 

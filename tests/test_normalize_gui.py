@@ -2,7 +2,7 @@
 import zipfile
 
 
-import insert_code_gui as gui
+import meikadocs.app as gui
 import insert_highlighted_code as engine
 import corpus
 from test_editor_advanced import ready_app

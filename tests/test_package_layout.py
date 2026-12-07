@@ -1,4 +1,4 @@
-"""The GUI is being split into the meikadocs package; the old module stays a facade."""
+"""The GUI lives in the meikadocs package; insert_code_gui.py is only a launcher."""
 import os
 import subprocess
 import sys
@@ -14,12 +14,14 @@ def test_meikadocs_package_imports_without_tkinter():
     assert result.returncode == 0, result.stderr
 
 
-def test_facade_reexports_the_settings_api():
-    import insert_code_gui as gui
-    import meikadocs
-    assert gui.VERSION == meikadocs.VERSION
-    assert gui.config_path is meikadocs.config_path
+def test_launcher_only_exposes_main():
+    import insert_code_gui as launcher
     import meikadocs.app as app
-    assert gui.App is app.App
-    assert set(app.__all__) <= set(dir(gui))
-    assert gui._resource_path("icon.png").endswith("icon.png")
+    assert launcher.main is app.main
+    assert not hasattr(launcher, "App"), "insert_code_gui must stay a launcher, not the API"
+
+
+def test_python_dash_m_entry_point():
+    code = "import meikadocs.__main__ as m; assert callable(m.main)"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=REPO)
+    assert result.returncode == 0, result.stderr

@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
-meikadocs = "insert_code_gui:main"
+meikadocs = "meikadocs.app:main"
 meikadocs-cli = "insert_highlighted_code:main"
 
 [tool.setuptools.packages.find]

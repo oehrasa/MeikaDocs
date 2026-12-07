@@ -5,7 +5,7 @@ from lxml import etree
 
 import pytest
 
-from insert_code_gui import config_path, default_font
+from meikadocs.settings import config_path, default_font
 import insert_highlighted_code as engine
 from insert_highlighted_code import load
 from test_engine import gui_app_or_skip, make_docx, text_of

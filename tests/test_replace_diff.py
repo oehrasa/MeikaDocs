@@ -1,5 +1,5 @@
 """Replacing an edited code block shows a diff and asks before writing."""
-import insert_code_gui as gui
+import meikadocs.app as gui
 import insert_highlighted_code as engine
 from test_engine import make_docx
 from test_gui_editor_undo import ready_app

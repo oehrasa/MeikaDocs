@@ -276,7 +276,7 @@ def test_ctrl_slash_comment_toggle_language_skip_restore_single_undo(tmp_path):
 
 def test_no_duplicate_activate_document_no_dead_reset_state(tmp_path):
     import inspect
-    import insert_code_gui as gui
+    import meikadocs.app as gui
     # the App is split across mixins, so inspect the whole class hierarchy
     source = "\n".join(inspect.getsource(cls) for cls in gui.App.__mro__
                        if cls.__module__.startswith(("insert_code_gui", "meikadocs")))

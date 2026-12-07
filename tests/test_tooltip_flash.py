@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 import tkinter as tk
 
-from insert_code_gui import Tooltip
+from meikadocs.widgets import Tooltip
 from test_engine import gui_app_or_skip
 
 

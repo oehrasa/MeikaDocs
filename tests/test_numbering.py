@@ -106,7 +106,7 @@ def test_one_numid_per_list_batch_not_per_item(tmp_path):
     assert n_after - n_before == 1, "one numId per list batch"
 
 def test_new_numbering_labels_and_start(tmp_path):
-    from insert_code_gui import NUMBERING_LABELS, StructuredDialog
+    from meikadocs.dialogs import NUMBERING_LABELS, StructuredDialog
     labels = [l for l,_ in NUMBERING_LABELS]
     assert "1) 2) 3)" in labels
     assert "(a) (b) (c)" in labels
@@ -135,7 +135,7 @@ def test_new_numbering_labels_and_start(tmp_path):
 
 def test_dialog_labels_produce_right_numfmt_and_start(tmp_path):
     from lxml import etree
-    from insert_code_gui import NUMBERING_LABELS, NUMBERING_MAP, StructuredDialog
+    from meikadocs.dialogs import NUMBERING_LABELS, NUMBERING_MAP, StructuredDialog
     # existing five unchanged
     existing = ["1. 2. 3.", "a) b) c)", "A) B) C)", "i) ii) iii)", "• bullet"]
     labels = [l for l, _ in NUMBERING_LABELS]
