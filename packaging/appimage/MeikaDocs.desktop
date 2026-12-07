@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MeikaDocs
+Comment=Insert highlighted code into DOCX documents
+Exec=MeikaDocs
+Icon=meikadocs
+Categories=Office;TextEditor;
+Terminal=false
