@@ -30,7 +30,7 @@ from meikadocs.dialogs import (  # noqa: E402
     PdfBlockDialog, ReplaceDialog, StructuredDialog, TableCellDialog)
 from meikadocs.text_utils import _where  # noqa: E402
 from meikadocs.widgets import Tooltip  # noqa: E402
-from meikadocs.pdf_view import PdfViewMixin  # noqa: E402
+from meikadocs.pdf_view import PdfViewMixin, _remove_noise_occurrences  # noqa: E402
 from meikadocs.preview import PreviewMixin  # noqa: E402
 from meikadocs.languages import LANGUAGES  # noqa: E402
 from meikadocs.editor import EditorMixin  # noqa: E402
@@ -38,7 +38,7 @@ from meikadocs.editor import EditorMixin  # noqa: E402
 # compatibility facade: tests and launchers import these from insert_code_gui
 __all__ = ["VERSION", "MARKDOWN_EXTS", "config_path", "load_settings", "write_settings",
            "erase_settings", "reset_settings", "default_font", "is_markdown_path",
-           "_resource_path", "Tooltip", "_where", "NUMBERING_LABELS", "NUMBERING_MAP",
+           "_resource_path", "Tooltip", "_where", "_remove_noise_occurrences", "NUMBERING_LABELS", "NUMBERING_MAP",
            "FORMAT_TO_LABEL", "StructuredDialog", "PdfBlockDialog",
            "BackupDialog", "ReplaceDialog", "TableCellDialog", "PagePreviewWindow", "App"]
 
