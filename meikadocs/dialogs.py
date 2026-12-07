@@ -5,7 +5,7 @@ from tkinter import messagebox, ttk
 
 from PIL import Image, ImageTk
 
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 from meikadocs.settings import default_font
 from meikadocs.text_utils import _where
 from meikadocs.widgets import Tooltip

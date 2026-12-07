@@ -21,6 +21,9 @@ dependencies = [
 meikadocs = "insert_code_gui:main"
 meikadocs-cli = "insert_highlighted_code:main"
 
+[tool.setuptools.packages.find]
+include = ["meikadocs*"]
+
 [tool.setuptools]
 py-modules = [
     "insert_code_gui",

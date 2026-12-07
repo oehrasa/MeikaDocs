@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 from lxml import etree
 from PIL import Image, ImageTk
 
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 from meikadocs.dialogs import PdfBlockDialog
 from meikadocs.languages import LANGUAGES
 from meikadocs.settings import is_markdown_path
@@ -44,7 +44,7 @@ class PdfViewMixin:
         if is_markdown_path(path):
             return self._open_markdown_source(path)
         try:
-            import pdf_code
+            from meikadocs.engine import pdf as pdf_code
             pdf_code._fitz()
         except Exception as exc:
             messagebox.showerror("PDF source", str(exc) if "PyMuPDF" in str(exc)
@@ -65,7 +65,7 @@ class PdfViewMixin:
 
     def _open_markdown_source(self, path):
         try:
-            import md_code
+            from meikadocs.engine import markdown as md_code
             items = md_code.extract_markdown_items(path)
         except Exception as exc:
             messagebox.showerror("Markdown source", "Could not read this Markdown file.\n%s" % exc)
@@ -242,7 +242,7 @@ class PdfViewMixin:
     def normalize_current_block(self):
         """Load the selected block (found by the detector, any origin) into the code box, repaired.
         Replace then writes it back; noise paragraphs are only dropped after a confirmation."""
-        import code_repair
+        from meikadocs.engine import repair as code_repair
         if self.pdf_view:
             if not self._load_pdf_block(self.selected):
                 return None
@@ -347,7 +347,7 @@ class PdfViewMixin:
         if not path:
             return
         try:
-            import md_code
+            from meikadocs.engine import markdown as md_code
             blocks = md_code.extract_markdown_code(path)
         except Exception as exc:
             messagebox.showerror("Import code from Markdown", "Could not read this file.\n%s" % exc)
@@ -373,7 +373,7 @@ class PdfViewMixin:
         if path and is_markdown_path(path):
             return self.import_code_from_markdown(path)
         try:
-            import pdf_code
+            from meikadocs.engine import pdf as pdf_code
             pdf_code._fitz()
         except Exception as exc:
             messagebox.showerror("Import code from PDF", str(exc) if "PyMuPDF" in str(exc)

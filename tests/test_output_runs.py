@@ -1,6 +1,6 @@
 """Program output set like the code (same small size) joins the block; look-alike notes must not."""
 import corpus
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 
 CODE = ["def total(items):", "    result = 0", "    for item in items:", "        result += item", "    return result",
         "print(total([1, 2, 3]))"]

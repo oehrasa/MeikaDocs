@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-import pdf_code
+from meikadocs.engine import pdf as pdf_code
 
 fitz = pytest.importorskip("pymupdf")
 

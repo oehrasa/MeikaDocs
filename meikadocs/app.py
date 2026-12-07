@@ -20,7 +20,7 @@ from tkinter import (colorchooser, messagebox, ttk,
                      font as tkfont)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import insert_highlighted_code as engine  # noqa: E402
+from meikadocs.engine import document as engine  # noqa: E402
 from meikadocs.settings import (  # noqa: E402
     LAYOUT_VERSION, MARKDOWN_EXTS, VERSION, config_path, default_font, erase_settings,
     is_markdown_path, load_settings, reset_settings, write_settings)

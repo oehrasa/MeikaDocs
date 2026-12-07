@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from pygments.token import Token
 
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 from meikadocs.languages import EXT_LANG, LANGUAGES
 from meikadocs.settings import (LAYOUT_VERSION, default_font, erase_settings,
                                is_markdown_path, write_settings)

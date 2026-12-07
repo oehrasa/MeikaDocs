@@ -58,7 +58,7 @@ def test_cancelling_the_chooser_leaves_the_code_box_alone(tmp_path, monkeypatch)
 
 def test_import_normalizes_line_endings_and_keeps_tabs(tmp_path, monkeypatch):
     app = ready_app(tmp_path)
-    import pdf_code
+    from meikadocs.engine import pdf as pdf_code
     monkeypatch.setattr(pdf_code, "extract_pdf_code", lambda path: [{
         "text": "if x:\r\n\treturn 1\r", "language": "python", "page_start": 0, "page_end": 0,
         "first_line": "if x:", "parses": True}])
@@ -99,7 +99,7 @@ def test_unreadable_pdf_shows_an_error_not_a_traceback(tmp_path, monkeypatch):
 
 def test_missing_pymupdf_is_reported_clearly(tmp_path, monkeypatch):
     import insert_code_gui as gui
-    import pdf_code
+    from meikadocs.engine import pdf as pdf_code
     errors = []
     app = ready_app(tmp_path)
     monkeypatch.setattr(gui.messagebox, "showerror", lambda title, text, **k: errors.append(text))

@@ -9,7 +9,7 @@ import pytest
 
 from lxml import etree
 
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 from insert_highlighted_code import (
     edit_paragraph,
     ensure_numbering,

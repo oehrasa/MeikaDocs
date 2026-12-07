@@ -3,7 +3,7 @@ Prints a per-class precision/recall table and measures the output-run rule on vs
 import math
 
 import corpus
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 
 
 def _wilson(k, n, z=1.96):

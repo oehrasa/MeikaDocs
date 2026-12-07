@@ -1,0 +1,245 @@
+"""Read a Markdown file (README.md and friends) as ordered prose and code blocks.
+
+Read-only and dependency-free. The result has the same shape as pdf_code.extract_pdf_items so the
+preview can show either: items are {"kind": "text"|"heading"|"code", "text", ...}; code items also carry
+language / first_line / parses / line_start / line_end (1-based, inclusive) and page_start/page_end
+(= line_start - 1 / line_end - 1, kept so callers written for PDF blocks keep working).
+
+Supported: fenced blocks (``` and ~~~, any length >= 3, closing fence must match), indented code blocks
+(only where Markdown allows them: after a blank line and not inside a list), ATX and setext headings,
+YAML front matter (skipped), and plain paragraphs. Inline markup is flattened for display.
+"""
+import ast
+import re
+
+_FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
+_ATX = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+\s*)?$")
+_SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
+_LIST = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s+")
+_RULE = re.compile(r"^ {0,3}([-*_])(?:\s*\1){2,}\s*$")
+
+# info-string names people actually write -> names this tool uses
+_ALIASES = {
+    "py": "python", "python3": "python", "py3": "python", "js": "javascript", "node": "javascript",
+    "jsx": "javascript", "ts": "typescript", "tsx": "typescript", "sh": "bash", "shell": "bash",
+    "zsh": "bash", "console": "bash", "terminal": "bash", "c++": "cpp", "cc": "cpp", "cxx": "cpp",
+    "h": "c", "rb": "ruby", "rs": "rust", "golang": "go", "htm": "html", "yml": "yaml",
+    "postgresql": "sql", "mysql": "sql", "sqlite": "sql", "jsonc": "json",
+}
+
+
+def _language(info, text):
+    word = (info or "").strip().split()[0].strip("{}.").lower() if (info or "").strip() else ""
+    word = word.split("{")[0].split(",")[0]
+    if word:
+        return _ALIASES.get(word, word)
+    from meikadocs.engine.document import guess_language
+    return guess_language(text, "text")
+
+
+def _inline(text):
+    """Flatten inline Markdown for display: links, emphasis and code spans lose their markers.
+    Code spans are protected first, so `*x*` or `[a](b)` inside them stays literal."""
+    spans = []
+
+    def protect(match):
+        spans.append(match.group(2).strip())
+        return "\x00%d\x00" % (len(spans) - 1)
+
+    text = re.sub(r"(`+)(.+?)\1", protect, text)          # code spans first
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = re.sub(r"!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)", r"\1", text)
+    text = re.sub(r"(\*\*|__)(.+?)\1", r"\2", text)
+    text = re.sub(r"(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])", r"\1", text)
+    text = re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], text)
+    return text.strip()
+
+
+def _unquote(line):
+    """Strip one leading blockquote marker (up to 3 spaces, '>', one space)."""
+    m = re.match(r"^ {0,3}> ?", line)
+    return line[m.end():] if m else line
+
+
+def _strip_front_matter(lines):
+    """Skip YAML front matter only: `---` ... `---` whose body looks like YAML keys.
+    A leading thematic break followed by prose is left alone (it is a rule/setext)."""
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() in ("---", "..."):
+                block = lines[1:i]
+                looks_yaml = all(
+                    (not ln.strip()) or ln.strip().startswith(("#", "- ")) or ln[:1] in (" ", "\t")
+                    or re.match(r"^[\w.-]+\s*:", ln.strip())
+                    for ln in block)
+                has_key = any(re.match(r"^[\w.-]+\s*:", ln.strip()) for ln in block)
+                return i + 1 if looks_yaml and has_key else 0
+    return 0
+
+
+def _block(lines, start, language_info):
+    """A code item from `lines` (already dedented) beginning at 1-based line `start`."""
+    text = "\n".join(lines)
+    language = _language(language_info, text)
+    first = next((ln.strip() for ln in lines if ln.strip()), "")
+    parses = None
+    if language == "python":
+        try:
+            ast.parse(text)
+            parses = True
+        except SyntaxError:
+            parses = False
+    end = start + len(lines) - 1
+    return {"kind": "code", "text": text, "language": language, "first_line": first, "parses": parses,
+            "line_start": start, "line_end": end, "page": 0,
+            "page_start": start - 1, "page_end": end - 1}
+
+
+def parse_markdown(source):
+    """Parse Markdown text into the ordered item list described in the module docstring."""
+    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    items = []
+    paragraph = []
+    in_list = False
+    i = _strip_front_matter(lines)
+
+    def flush():
+        nonlocal paragraph
+        if paragraph:
+            text = _inline(" ".join(s.strip() for s in paragraph))
+            if text:
+                items.append({"kind": "text", "text": text, "page": 0})
+        paragraph = []
+
+    n = len(lines)
+    in_comment = False
+    while i < n:
+        line = lines[i].expandtabs(4)
+        quoted = False
+        while _unquote(line) != line:          # nested blockquotes -> parse their content
+            line = _unquote(line)
+            quoted = True
+        offset = 0
+        if in_comment:
+            if "-->" in line:
+                line = line.split("-->", 1)[1]
+                in_comment = False
+            else:
+                i += 1
+                continue
+        if "<!--" in line:
+            head, _, rest = line.partition("<!--")
+            if "-->" in rest:
+                line = head + rest.split("-->", 1)[1]
+            else:
+                line = head
+                in_comment = True
+        fence = _FENCE.match(line)
+        if fence is None and in_list:
+            # a fenced block inside a list item is indented to the item's content
+            lead = len(line) - len(line.lstrip(" "))
+            if lead >= 4:
+                fence = _FENCE.match(line[lead:])
+                offset = lead if fence else 0
+        if fence and fence.group(2)[0] == "`" and "`" in fence.group(3):
+            fence = None                       # a backtick info string cannot hold a backtick
+        if fence:
+            flush()
+            indent = offset + len(fence.group(1))
+            mark, info = fence.group(2), fence.group(3)
+            body, start, j = [], i + 2, i + 1
+            while j < n:
+                raw = lines[j].expandtabs(4)
+                if quoted:
+                    raw = _unquote(raw)
+                stripped = raw.lstrip(" ")
+                close = re.match(r"^(%s+)\s*$" % re.escape(mark[0]), stripped)
+                if (close and len(close.group(1)) >= len(mark)
+                        and len(raw) - len(stripped) <= offset + 3):
+                    break
+                body.append(raw[min(indent, len(raw) - len(raw.lstrip(" "))):])
+                j += 1
+            while body and not body[-1].strip():
+                body.pop()
+            if body:
+                items.append(_block(body, start, info))
+            else:                                  # an empty fenced block is still a block
+                items.append({"kind": "code", "text": "", "language": _language(info, ""),
+                              "first_line": "", "parses": None, "line_start": start,
+                              "line_end": start - 1, "page": 0,
+                              "page_start": start - 1, "page_end": start - 2})
+            i = j + 1                       # past the closing fence (an unclosed fence runs to the end)
+            in_list = False
+            continue
+        if not line.strip():
+            flush()
+            # an indented run after a blank line is code, unless we are inside a list
+            j = i + 1
+            while j < n and not lines[j].strip():
+                j += 1
+            if (j < n and not in_list and not paragraph
+                    and re.match(r"^( {4}|\t)", lines[j]) and not _LIST.match(lines[j])):
+                body, k = [], j
+                while k < n and (not lines[k].strip() or re.match(r"^( {4}|\t)", lines[k])):
+                    body.append(lines[k].expandtabs(4)[4:] if lines[k].strip() else "")
+                    k += 1
+                while body and not body[-1].strip():
+                    body.pop()
+                if body:
+                    items.append(_block(body, j + 1, ""))
+                i = k
+                continue
+            i += 1
+            continue
+        atx = _ATX.match(line)
+        if atx and not line.startswith("    "):
+            flush()
+            text = _inline(atx.group(2) or "")
+            if text:
+                items.append({"kind": "heading", "text": text, "page": 0, "level": len(atx.group(1))})
+            in_list = False
+            i += 1
+            continue
+        setext = _SETEXT.match(line)
+        if setext and paragraph:
+            text = _inline(" ".join(s.strip() for s in paragraph))
+            paragraph = []
+            if text:
+                items.append({"kind": "heading", "text": text, "page": 0,
+                              "level": 1 if line.strip()[0] == "=" else 2})
+            i += 1
+            continue
+        if _RULE.match(line):
+            flush()
+            i += 1
+            continue
+        if _LIST.match(line):
+            flush()
+            in_list = True
+            paragraph = [line.strip()]
+            flush()
+            i += 1
+            continue
+        if line.startswith((" ", "\t")) and in_list:
+            # continuation of the previous list item
+            if items and items[-1]["kind"] == "text":
+                items[-1]["text"] += " " + _inline(line)
+            i += 1
+            continue
+        in_list = False
+        paragraph.append(line)
+        i += 1
+    flush()
+    return items
+
+
+def extract_markdown_items(path):
+    """The whole Markdown file as an ordered list for the preview (prose, headings, code blocks)."""
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+        return parse_markdown(fh.read())
+
+
+def extract_markdown_code(path):
+    """Only the code blocks, in document order: [{text, language, line_start, line_end, first_line, parses, ...}]."""
+    return [item for item in extract_markdown_items(path) if item["kind"] == "code"]

@@ -3,7 +3,7 @@ import ast
 import os
 from tkinter import messagebox
 
-import insert_highlighted_code as engine
+from meikadocs.engine import document as engine
 from meikadocs.dialogs import BackupDialog, PagePreviewWindow, ReplaceDialog, TableCellDialog
 
 
@@ -75,7 +75,7 @@ class PreviewMixin:
             return
         # extracted code for a programming language must be syntactically indented; preserve spaces/tabs otherwise
         try:
-            import code_repair
+            from meikadocs.engine import repair as code_repair
             if (self.lang_var.get() or "").lower() in ("python", "py", "python3"):
                 text, _warnings, _removed = code_repair.normalize_block(text, language="python", apply_noise_removal=False)
         except Exception:
