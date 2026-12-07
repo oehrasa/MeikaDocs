@@ -151,6 +151,7 @@ PREVIEW_LIGHT_COLORS = {
     "match_bg": "#FFF2A8", "current_bg": "#DDEBF7", "multi_bg": "#D5F5D5",
     "code": "#1A5FB4", "lang": "#888888",
     "sel_bg": "#8AB8E6", "sel_fg": "#000000", "sel_inactive": "#C9DDF2",
+    "focus_border": "#D0D0D0", "focus_ring": "#1A5FB4",
     "headings": ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#e5a50a", "#3584e4"],
 }
 PREVIEW_DARK_COLORS = {
@@ -159,8 +160,24 @@ PREVIEW_DARK_COLORS = {
     "match_bg": "#5A4A00", "current_bg": "#264F78", "multi_bg": "#2D4A2D",
     "code": "#9CDCFE", "lang": "#8A8A8A",
     "sel_bg": "#3A6EA5", "sel_fg": "#FFFFFF", "sel_inactive": "#2A2A2A",
+    "focus_border": "#3A3A3A", "focus_ring": "#6CB6FF",
     "headings": ["#6CB6FF", "#FF8A8A", "#7EE787", "#D2A8FF", "#E3B341", "#79C0FF"],
 }
+
+
+def _enable_windows_dpi_awareness():
+    """Windows: render at the monitor's real DPI instead of a scaled bitmap (no-op elsewhere)."""
+    if platform.system() != "Windows":
+        return False
+    try:
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)   # per-monitor aware
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+        return True
+    except Exception:
+        return False
 
 
 def _resource_path(name):
@@ -276,6 +293,7 @@ def _remove_noise_occurrences(lines, noise):
 
 class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
     def __init__(self):
+        _enable_windows_dpi_awareness()          # must run before Tk starts
         super().__init__()
         self.title("MeikaDocs")
         try:
@@ -685,7 +703,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                                    relief="flat", padx=4, pady=6, takefocus=0)
         self.gutter_text.configure(state="disabled")
         self.code_text = tk.Text(wrap, wrap="none", font=(default_font(), 10),
-                                 undo=True, width=45, height=8, padx=8, pady=6)
+                                 undo=True, width=45, height=8, padx=8, pady=6,
+                                 highlightthickness=1, highlightbackground="#D0D0D0",
+                                 highlightcolor="#1A5FB4")
         sb = ttk.Scrollbar(wrap, orient="vertical", command=self._on_code_scroll)
         self.code_scrollbar = sb
         self.code_text.configure(yscrollcommand=self._on_code_yscroll)
@@ -3536,6 +3556,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.tag_configure("code", foreground=pal["code"],
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
+        self.preview.configure(highlightthickness=1,
+                               highlightbackground=pal["focus_border"],
+                               highlightcolor=pal["focus_ring"])
         self.preview.tag_configure("sel", background=pal["sel_bg"], foreground=pal["sel_fg"])
         for tag, ttype in getattr(self, "_preview_token_tags", {}).items():
             self.preview.tag_configure(tag, foreground="#" + engine.color_for(ttype, self._preview_theme_colors()))
