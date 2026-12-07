@@ -144,6 +144,24 @@ EXT_LANG = {
 MARKDOWN_EXTS = (".md", ".markdown", ".mdown", ".mkd")
 
 
+PREVIEW_LIGHT_COLORS = {
+    "bg": "#FFFFFF", "fg": "#000000", "insert": "#000000",
+    "gutter": "#888888", "image": "#8A5000", "blank": "#AAAAAA",
+    "match_bg": "#FFF2A8", "current_bg": "#DDEBF7", "multi_bg": "#D5F5D5",
+    "code": "#1A5FB4", "lang": "#888888",
+    "sel_bg": "#8AB8E6", "sel_fg": "#000000", "sel_inactive": "#C9DDF2",
+    "headings": ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#e5a50a", "#3584e4"],
+}
+PREVIEW_DARK_COLORS = {
+    "bg": "#1E1E1E", "fg": "#D4D4D4", "insert": "#FFFFFF",
+    "gutter": "#7A7A7A", "image": "#D19A66", "blank": "#8A8A8A",
+    "match_bg": "#5A4A00", "current_bg": "#264F78", "multi_bg": "#2D4A2D",
+    "code": "#9CDCFE", "lang": "#8A8A8A",
+    "sel_bg": "#3A6EA5", "sel_fg": "#FFFFFF", "sel_inactive": "#2A2A2A",
+    "headings": ["#6CB6FF", "#FF8A8A", "#7EE787", "#D2A8FF", "#E3B341", "#79C0FF"],
+}
+
+
 def _resource_path(name):
     """A data file next to the source, also when running from a PyInstaller bundle."""
     base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
@@ -804,22 +822,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.preview.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
 
-        self.preview.tag_configure("gutter", foreground="#888888")
-        self.preview.tag_configure("image", foreground="#8a5000", font=("TkDefaultFont", 9, "bold"))
-        self.preview.tag_configure("blank", foreground="#aaaaaa", font=("TkDefaultFont", 9, "italic"))
-        self.preview.tag_configure("match", background="#FFF2A8")
-        self.preview.tag_configure("current", background="#DDEBF7")
-        self.preview.tag_configure("multi", background="#D5F5D5")
-        self.preview.tag_configure("code", foreground="#1a5fb4",
-                                   font=("TkDefaultFont", 9, "bold"))
-        self.preview.tag_configure("lang", foreground="#888888")
         self.preview._readonly = True          # selectable, but never treated as an editable input
-        # a selection must stay visible over the current/match/multi highlights
-        self.preview.configure(selectbackground="#8AB8E6", selectforeground="#000000",
-                               inactiveselectbackground="#C9DDF2")
-        self.preview.tag_configure("sel", background="#8AB8E6", foreground="#000000")
-        self.preview.tag_raise("current")
-        self.preview.tag_raise("sel")
+        self._preview_token_tags = {}          # tag -> token type (for theme changes)
+        self._apply_preview_palette()
         self.preview.bind("<Button-1>", self.on_preview_click)
         self.preview.bind("<Double-Button-1>", self._on_preview_double)
         self.preview.bind("<Button-3>", self._show_preview_menu)
@@ -3135,7 +3140,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
         self.display_rows = []
         self.folded_rows = {}
 
-        heading_colors = ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#e5a50a", "#3584e4"]
+        heading_colors = self._preview_palette()["headings"]
         seen_lists = {}
         for info in self.para_info.values():
             style = info.get("style") or ""
@@ -3215,7 +3220,7 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 label, tag = " ".join(text.split()), None
             if idx in code_tokens:
                 for value, ttype in code_tokens[idx]:
-                    self.preview.insert("end", value, self._editor_token_tag(ttype))
+                    self.preview.insert("end", value, self._preview_token_tag(ttype))
                 if idx in block_lang:
                     self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
                 self.preview.insert("end", "\n")
@@ -3478,6 +3483,49 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
 
     # ---------- style, preview, insertion ----------
 
+    def _preview_theme_name(self):
+        # the preview is built before the style frame creates theme_var
+        return self.theme_var.get() if getattr(self, "theme_var", None) is not None else ""
+
+    def _preview_palette(self):
+        return PREVIEW_DARK_COLORS if self._preview_theme_name() == "Dark" else PREVIEW_LIGHT_COLORS
+
+    def _preview_theme_colors(self):
+        return engine.THEMES.get(self._preview_theme_name(), engine.THEMES["Editor (Geany-like)"])
+
+    def _apply_preview_palette(self):
+        if getattr(self, "preview", None) is None:
+            return
+        pal = self._preview_palette()
+        self.preview.configure(background=pal["bg"], foreground=pal["fg"],
+                               insertbackground=pal["insert"],
+                               selectbackground=pal["sel_bg"], selectforeground=pal["sel_fg"],
+                               inactiveselectbackground=pal["sel_inactive"])
+        self.preview.tag_configure("gutter", foreground=pal["gutter"])
+        self.preview.tag_configure("image", foreground=pal["image"],
+                                   font=("TkDefaultFont", 9, "bold"))
+        self.preview.tag_configure("blank", foreground=pal["blank"],
+                                   font=("TkDefaultFont", 9, "italic"))
+        self.preview.tag_configure("match", background=pal["match_bg"])
+        self.preview.tag_configure("current", background=pal["current_bg"])
+        self.preview.tag_configure("multi", background=pal["multi_bg"])
+        self.preview.tag_configure("code", foreground=pal["code"],
+                                   font=("TkDefaultFont", 9, "bold"))
+        self.preview.tag_configure("lang", foreground=pal["lang"])
+        self.preview.tag_configure("sel", background=pal["sel_bg"], foreground=pal["sel_fg"])
+        for tag, ttype in getattr(self, "_preview_token_tags", {}).items():
+            self.preview.tag_configure(tag, foreground="#" + engine.color_for(ttype, self._preview_theme_colors()))
+        self.preview.tag_raise("current")
+        self.preview.tag_raise("sel")
+
+    def _preview_token_tag(self, ttype):
+        tag = "ptok_" + str(ttype).replace("Token.", "").replace(".", "_")
+        if tag not in self._preview_token_tags:
+            self._preview_token_tags[tag] = ttype
+            self.preview.tag_configure(
+                tag, foreground="#" + engine.color_for(ttype, self._preview_theme_colors()))
+        return tag
+
     def _on_theme(self, *_):
         theme = self.theme_var.get()
         if theme == "Dark":
@@ -3486,6 +3534,9 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
             self.bg_var.set("FFFFFF")
         elif theme == "Editor (Geany-like)":
             self.bg_var.set("F7F7F7")
+        if getattr(self, "preview", None) is not None:
+            self._apply_preview_palette()
+            self.rebuild_preview()
 
     def pick_color(self):
         chosen = colorchooser.askcolor(
