@@ -30,6 +30,10 @@ from tkinter import (colorchooser, filedialog, messagebox, ttk,
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import insert_highlighted_code as engine  # noqa: E402
+from meikadocs.settings import (  # noqa: E402
+    MARKDOWN_EXTS, VERSION, config_path, default_font, erase_settings, is_markdown_path,
+    load_settings, reset_settings, write_settings)
+from meikadocs.settings import resource_path as _resource_path  # noqa: E402
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -38,64 +42,11 @@ except ImportError:  # drag & drop simply stays disabled
     DND_AVAILABLE = False
 
 
-def config_path():
-    """Per-user JSON settings file, platform appropriate."""
-    system = platform.system()
-    if system == "Windows":
-        base = os.environ.get("APPDATA", os.path.expanduser("~"))
-    elif system == "Darwin":
-        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
-    else:
-        base = os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config"))
-    return os.path.join(base, "meikadocs", "settings.json")
-
-
-def load_settings():
-    try:
-        with open(config_path(), encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
-def write_settings(data):
-    try:
-        path = config_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except Exception:
-        pass  # failing to remember settings must never break the tool
-
-
-def erase_settings():
-    try:
-        os.remove(config_path())
-    except OSError:
-        pass
-
-
-def reset_settings():
-    erase_settings()
-
-
 def _normalize_newlines(text):
     """Normalize CRLF and CR to LF."""
     return str(text).replace(chr(13)+chr(10), chr(10)).replace(chr(13), chr(10))
 
 
-def default_font():
-    """Pick a monospace font that ships with the current OS."""
-    system = platform.system()
-    if system == "Windows":
-        return "Consolas"
-    if system == "Darwin":
-        return "Menlo"
-    return "DejaVu Sans Mono"
-
-
-VERSION = "1.15.1"
 LAYOUT_VERSION = 3
 LARGE_DOC_LIMIT = 1500
 HIGHLIGHT_MARGIN = 200
@@ -142,9 +93,6 @@ EXT_LANG = {
 }
 
 
-MARKDOWN_EXTS = (".md", ".markdown", ".mdown", ".mkd")
-
-
 PREVIEW_LIGHT_COLORS = {
     "bg": "#FFFFFF", "fg": "#000000", "insert": "#000000",
     "gutter": "#888888", "image": "#8A5000", "blank": "#AAAAAA",
@@ -178,16 +126,6 @@ def _enable_windows_dpi_awareness():
         return True
     except Exception:
         return False
-
-
-def _resource_path(name):
-    """A data file next to the source, also when running from a PyInstaller bundle."""
-    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(base, name)
-
-
-def is_markdown_path(path):
-    return os.path.splitext(str(path))[1].lower() in MARKDOWN_EXTS
 
 
 def _where(item, short=False):

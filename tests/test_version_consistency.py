@@ -9,8 +9,7 @@ def _num(v):
 
 
 def test_version_matches_latest_tag():
-    text = open(os.path.join(REPO, "insert_code_gui.py")).read()
-    code_version = re.search(r'^VERSION = "([^"]+)"', text, re.M).group(1)
+    from meikadocs.settings import VERSION as code_version
     try:
         tags = subprocess.run(["git", "tag", "--sort=-v:refname"], cwd=REPO,
                               capture_output=True, text=True, check=True).stdout.split()
