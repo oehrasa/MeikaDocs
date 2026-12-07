@@ -9,6 +9,7 @@ Requires: pip install lxml pygments tkinterdnd2
 """
 import ast
 import collections
+import difflib
 import datetime
 import json
 import os
@@ -1244,6 +1245,29 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                 noise = [i for i in incl if i in det.get("noise", ())]
                 return start, count, noise
         return None
+
+    def _replace_diff(self, old, new, context=1, limit=16):
+        lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(),
+                                         fromfile="current", tofile="new",
+                                         lineterm="", n=context))
+        if len(lines) > limit:
+            lines = lines[:limit] + ["… (%d more lines)" % (len(lines) - limit)]
+        return "\n".join(lines)
+
+    def _confirm_replace_with_diff(self, source, start, count, code):
+        """Ask before overwriting a block, showing what changes (no dialog when identical)."""
+        try:
+            _, data = engine.load(source)
+            detection = getattr(self, "_detection", None) or {}
+            noise = {i for i in (detection.get("noise") or ()) if start <= i < start + count}
+            old_text = engine.code_block_text(data, start, count, skip_indexes=noise)
+        except Exception:
+            return True                        # cannot read the old text: keep the old behaviour
+        if old_text.rstrip("\n").splitlines() == code.rstrip("\n").splitlines():
+            return True                        # only line endings differ
+        return messagebox.askyesno(
+            "Replace code block #%d?" % start,
+            "This replaces code block #%d.\n\n%s" % (start, self._replace_diff(old_text, code)))
 
     def _repair_language(self, text):
         """Language for Normalize: what the text actually looks like, not the dropdown."""
@@ -3648,6 +3672,8 @@ class App(TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
                         return
             theme, font_name, size, fill = self._style()
             out = self._output_target()
+            if replacing and not self._confirm_replace_with_diff(source, start, old_count, code):
+                return
             self._record_history(source, "replace code block" if replacing else "insert code")
             self._manual_code_idx.clear()           # body indexes shift after an edit
             self._manual_not_code_idx.clear()
