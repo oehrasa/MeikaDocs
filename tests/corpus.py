@@ -387,6 +387,21 @@ def matrix_cases():
     add(matrix_case("output_prose/colour", out_prose=True, colours=3, code_size=21))
     add(matrix_case("output_prose/short_prose", out_prose=True, out_texts=[
         "Note: this value", "is explained in", "the next section", "of the module"]))
+    # combinations: a monospace font plus one other separating property
+    for font in ("Consolas", "Courier New", "Menlo", "Source Code Pro", "Hack"):
+        for tag, kw in (("shaded", {"shaded": True}), ("border", {"border": True}),
+                        ("colour", {"colours": 3}), ("smaller", {"code_size": 17}),
+                        ("run_shaded", {"run_shaded": "EEEEEE"})):
+            add(matrix_case("combo_" + _slug(font) + "/" + tag, font=font, mono=True, **kw))
+    # size gap together with colour (no mono)
+    for offset, tag in ((1, "minus1"), (2, "minus2"), (4, "minus4")):
+        add(matrix_case("size_colour_combo/" + tag, colours=3, code_size=21 - offset))
+    # output runs combined with label/trailing/mono/shading
+    add(matrix_case("output_combo/label_trailing", label=True, trailing=True))
+    add(matrix_case("output_combo/shaded_mono", shaded=True, mono=True))
+    # adversarial prose sharing the code's look
+    add(matrix_case("output_prose/shaded_border", out_prose=True, shaded=True, border=True))
+    add(matrix_case("output_prose/mono_colour", out_prose=True, mono=True, colours=3))
     # prose in a table must never be code
     add(table_case("table/prose"))
     add(table_case("table/code", code=True))
