@@ -17,8 +17,11 @@ signpath.io / signpath.org when you apply.
 
 ## 2. Configure (after approval)
 
-1. Create an **organization** and a **project** on signpath.io.
-2. Install the **SignPath GitHub App** on `oehrasa/MeikaDocs`.
+1. Create an **organization** and a **project** on signpath.io. This is a
+   SignPath organization, not a GitHub one: a free personal organization is
+   enough for an individual maintainer, with this single project inside it.
+2. Install the **SignPath GitHub App** on `oehrasa/MeikaDocs` (the app can be
+   installed on a personal GitHub account; no GitHub organization is needed).
 3. Create an **artifact configuration** that matches the file to sign
    (`MeikaDocs.exe`, and later `MeikaDocs-Setup-*.exe`).
 4. Create a **signing policy** (e.g. `release-signing`). OSS projects often need
