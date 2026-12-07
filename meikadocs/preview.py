@@ -1,0 +1,579 @@
+"""Document preview rendering, navigation and selection for the MeikaDocs GUI."""
+import ast
+import os
+from tkinter import messagebox
+
+import insert_highlighted_code as engine
+from meikadocs.dialogs import BackupDialog, PagePreviewWindow, ReplaceDialog, TableCellDialog
+
+
+class PreviewMixin:
+    # ---------- document preview navigation ----------
+
+    def refresh(self):
+        if self.pdf_view:
+            self.pdf_view = None
+            self.pdf_button.configure(text="PDF / MD source…", command=self.open_pdf_source)
+        path = self.doc_var.get().strip()
+        if not path or not os.path.isfile(path):
+            self.status.set("Document not found: " + path)
+            return
+        try:
+            # 6.1: one load + one parse per GUI action
+            if getattr(self, "_manual_path", None) != path:
+                engine.clear_manual_marks()
+                self._manual_code_idx.clear()
+                self._manual_not_code_idx.clear()
+                self._manual_path = path
+            self._detection = {}
+            self.rows, self.para_info, self.code_flags = engine.read_document(
+                path, self._manual_code_idx, self._manual_not_code_idx, detection=self._detection)
+            # NOTE: undo history is kept in memory in change order; it is never
+            # rebuilt from the backups folder (and redo points stay out of it).
+        except Exception as exc:
+            messagebox.showerror("Cannot read document", str(exc))
+            return
+        self.selected = None
+        self.hit_pos = -1
+        self.code_block_target = None
+        self.rebuild_preview()
+        self.status.set("Loaded %d elements from %s" % (len(self.rows), os.path.basename(path)))
+
+    def _block_at(self, idx):
+        """Return (start, count) of the code block containing idx, or None."""
+        if idx not in self.code_flags:
+            return None
+        start = idx
+        while start > 0 and self.rows[start - 1][0] in self.code_flags:
+            start -= 1
+        count = 1
+        while start + count < len(self.rows) and self.rows[start + count][0] in self.code_flags:
+            count += 1
+        return start, count
+
+    def edit_code_block(self):
+        """Load an existing highlighted block into the code box for editing."""
+        if self.pdf_view:
+            return self._load_pdf_block(self.selected)
+        if self.selected is None:
+            messagebox.showwarning("Edit code block",
+                                   "Click a line inside a code block first.")
+            return
+        # 8.5/singular edit: contiguous single code block; do NOT bridge noise or merge next listing
+        block = self._block_at(self.selected)
+        if not block:
+            messagebox.showwarning("Edit code block",
+                                   "The selected paragraph is not part of an inserted code block.")
+            return
+        start, count = block
+        source = self._current_document_path()
+        try:
+            _, data = engine.load(source)
+            text = engine.code_block_text(data, start, count)
+        except Exception as exc:
+            messagebox.showerror("Edit code block", str(exc))
+            return
+        # extracted code for a programming language must be syntactically indented; preserve spaces/tabs otherwise
+        try:
+            import code_repair
+            if (self.lang_var.get() or "").lower() in ("python", "py", "python3"):
+                text, _warnings, _removed = code_repair.normalize_block(text, language="python", apply_noise_removal=False)
+        except Exception:
+            pass
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", text)
+        self.code_source.set("Source: code block #%d" % start)
+        self.code_block_target = (start, count)
+        self._update_code_block_state()
+        self._schedule_editor_refresh()   # programmatic load: syntax + left-pane highlighting
+        self.status.set("Editing code block #%d — Insert will replace it." % start)
+
+    def match_previous_heading(self):
+        """Re-point the selected heading at the previous heading's list."""
+        if self.selected is None:
+            messagebox.showwarning("Match heading", "Select a heading in the preview first.")
+            return
+        info = self.para_info.get(self.selected)
+        if not info or not (info.get("style") or "").startswith("Heading"):
+            messagebox.showwarning("Match heading", "The selected paragraph is not a heading.")
+            return
+        previous = None
+        for j in range(self.selected - 1, -1, -1):
+            candidate = self.para_info.get(j)
+            if (candidate and (candidate.get("style") or "").startswith("Heading")
+                    and candidate.get("text", "").strip()
+                    and candidate.get("num_id") and candidate["num_id"] != "0"):
+                previous = (j, candidate)
+                break
+        if previous is None:
+            messagebox.showwarning("Match heading", "No earlier numbered heading found.")
+            return
+        idx = self.selected
+        source = self._current_document_path()
+        self._record_history(source, "match heading numbering")
+        try:
+            backup_path = engine.set_paragraph_numbering(
+                source, idx, previous[1]["num_id"], previous[1]["ilvl"],
+                out=self._output_target(), backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror("Match heading", str(exc))
+            return
+        self.last_output = self._output_target() or source
+        extra = "\nBackup: " + backup_path if backup_path else ""
+        self.status.set("Heading #%d now follows heading #%d%s" % (idx, previous[0], extra))
+        self.refresh()
+        self.select_row(idx)
+        self.preview.see("%d.0" % (self.display_rows.index(idx) + 1)
+                         if idx in self.display_rows else "1.0")
+
+    def fix_heading_lists(self):
+        """Detect headings of one style on different lists and unify them."""
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            messagebox.showwarning("Fix headings", "No document loaded.")
+            return
+        try:
+            _, data = engine.load(source)
+            rows = engine.describe_paragraphs(data)
+        except Exception as exc:
+            messagebox.showerror("Fix headings", str(exc))
+            return
+        groups = {}
+        for info in rows.values():
+            style = info.get("style") or ""
+            if style.startswith("Heading") and info.get("text", "").strip():
+                groups.setdefault(style, set()).add(info.get("num_id"))
+        mismatched = {s: ids for s, ids in groups.items()
+                      if len({x for x in ids if x and x != "0"}) > 1}
+        if not mismatched:
+            messagebox.showinfo("Fix headings",
+                                "Each heading style already uses a single list.")
+            return
+        detail = "\n".join(
+            "%s: %s" % (style, ", ".join(str(x) for x in ids))
+            for style, ids in sorted(mismatched.items()))
+        if not messagebox.askyesno(
+                "Fix headings",
+                "These heading styles use several lists:\n\n" + detail +
+                "\n\nUnify them onto one list per style?"):
+            return
+        self._record_history(source, "fix heading lists")
+        try:
+            fixed, master = engine.fix_heading_numbering(
+                source, out=self._output_target(), backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror("Fix headings", str(exc))
+            return
+        self.last_output = self._output_target() or source
+        self.refresh()
+        self.status.set("Fixed %d headings (list N%s)" % (len(fixed), master))
+
+    def copy_style_to_selected(self):
+        """Apply the active paragraph's style/numbering to Ctrl-selected lines."""
+        targets = [i for i in self.multi_selection if i != self.selected]
+        if self.selected is None or not targets:
+            messagebox.showwarning(
+                "Copy style", "Ctrl+click other paragraphs first, then click Copy style.")
+            return
+        source = self._current_document_path()
+        self._record_history(source, "copy style to selection")
+        try:
+            changed, backup_path = engine.copy_paragraph_format(
+                source, self.selected, targets,
+                out=self._output_target(), backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror("Copy style", str(exc))
+            return
+        self.last_output = self._output_target() or source
+        self.refresh()
+        self.status.set("Copied style to %d paragraph(s)" % changed)
+
+    def open_backups(self):
+        source = self._current_document_path()
+        backups = engine.list_backups(source)
+        if not backups:
+            messagebox.showwarning("Backups", "No backups found for this document.")
+            return
+        BackupDialog(self, source, backups)
+
+    def open_table_cell(self):
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            messagebox.showwarning("Table cell", "Choose a valid Word document first.")
+            return
+        cells = engine.list_table_paragraphs(source)
+        if not cells:
+            messagebox.showinfo("Table cell", "This document has no table paragraphs.")
+            return
+        TableCellDialog(self, source, cells)
+
+    def open_replace(self):
+        ReplaceDialog(self)
+
+    def open_page_preview(self):
+        """Opt-in: render the actual document pages through LibreOffice."""
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            messagebox.showwarning("Page preview", "Choose a valid Word document first.")
+            return
+        self.status.set("Rendering pages with LibreOffice…")
+        self.update_idletasks()
+        try:
+            pdf = engine.render_pdf(source)
+            images = engine.render_preview_images(pdf)
+        except Exception as exc:
+            messagebox.showerror("Page preview", str(exc))
+            return
+        PagePreviewWindow(self, images)
+
+    def _on_fold_changed(self):
+        """Toggling folding starts fresh: no block stays expanded."""
+        self.expanded_blocks.clear()
+        self._rebuild_preview_keeping_view()
+
+    def rebuild_preview(self):
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", "end")
+        self.display_rows = []
+        self.folded_rows = {}
+
+        heading_colors = self._preview_palette()["headings"]
+        seen_lists = {}
+        for info in self.para_info.values():
+            style = info.get("style") or ""
+            if not style.startswith("Heading"):
+                continue
+            key = info.get("num_id") or "none"
+            if key not in seen_lists:
+                seen_lists[key] = heading_colors[len(seen_lists) % len(heading_colors)]
+            self.preview.tag_configure(
+                "h_" + key, foreground=seen_lists[key],
+                font=("TkDefaultFont", 9, "bold"))
+
+        scores = (getattr(self, "_detection", None) or {}).get("scores") or {}
+        # one pass per code block: its language label and whether it is "likely" (not certain)
+        code_tokens = {}
+        block_lang = {}
+        likely_start = set()
+        i = 0
+        while i < len(self.rows):
+            if self.rows[i][0] not in self.code_flags:
+                i += 1
+                continue
+            start = i
+            while i < len(self.rows) and self.rows[i][0] in self.code_flags:
+                i += 1
+            source = "\n".join(self.rows[k][1] for k in range(start, i))
+            language = engine.guess_language(source)
+            label = language
+            if language in ("python", "py", "python3"):
+                try:
+                    ast.parse(source)
+                except SyntaxError:
+                    label += " (unparsed)"       # broken indent or an incomplete suite
+            block_lang[self.rows[start][0]] = label
+            if any(scores.get(self.rows[k][0], 1.0) < 1.0 for k in range(start, i)):
+                likely_start.add(self.rows[start][0])
+            if self.preview_highlight_var.get():
+                lines = self._tokens_for(source, language)
+                for offset, index in enumerate(range(start, i)):
+                    if offset < len(lines):
+                        code_tokens[index] = lines[offset]
+
+        def add_prefix(idx):
+            self.display_rows.append(idx)
+            mark = " ?" if idx in likely_start else "  "   # once per block, on its first line
+            self.preview.insert("end", "%4d%s" % (idx, mark), "gutter")
+
+        i = 0
+        while i < len(self.rows):
+            idx, text, image = self.rows[i]
+            starts_block = (i == 0 or self.rows[i - 1][0] not in self.code_flags)
+            if (self.fold_var.get() and idx in self.code_flags and starts_block):
+                j = i
+                while j < len(self.rows) and self.rows[j][0] in self.code_flags:
+                    j += 1
+                if idx not in self.expanded_blocks:
+                    add_prefix(idx)
+                    self.folded_rows[len(self.display_rows)] = idx
+                    lang = block_lang.get(idx)
+                    self.preview.insert(
+                        "end", "[%sCODE BLOCK · %d lines%s] (click to expand)\n"
+                        % ("? " if idx in likely_start else "", j - i,
+                           (" · " + lang) if lang else ""), "code")
+                    i = j
+                    continue
+            if self.skip_var.get() and not image and not text.strip():
+                i += 1
+                continue
+            add_prefix(idx)
+            info = self.para_info.get(idx, {})
+            style = info.get("style") or ""
+            if image:
+                label, tag = "[IMAGE]", "image"
+            elif not text.strip():
+                label, tag = "(blank paragraph)", "blank"
+            else:
+                label, tag = " ".join(text.split()), None
+            if idx in code_tokens:
+                for value, ttype in code_tokens[idx]:
+                    self.preview.insert("end", value, self._preview_token_tag(ttype))
+                if idx in block_lang:
+                    self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
+                self.preview.insert("end", "\n")
+                i += 1
+                continue
+            if style.startswith("Heading"):
+                level = style[len("Heading"):] or "?"
+                badge = "  [H%s · N%s]" % (level, info.get("num_id") or "none")
+                label += badge
+                tag = "h_" + (info.get("num_id") or "none")
+            if idx in block_lang:
+                label += "  [%s]" % block_lang[idx]
+            self.preview.insert("end", label + "\n", tag)
+            i += 1
+        self.refresh_matches()
+        self._apply_current()
+        self._apply_multi()
+        self.preview.tag_raise("sel")           # heading tags are created in this pass
+        self._update_context()
+
+    def _rebuild_preview_keeping_view(self):
+        view = self.preview.yview()
+        self.rebuild_preview()
+        self.after_idle(lambda: self.preview.yview("moveto", view[0]))
+
+    def on_preview_click(self, event):
+        line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+        if line in self.folded_rows:
+            self.expanded_blocks.add(self.folded_rows[line])
+            self._rebuild_preview_keeping_view()
+            return
+        if (self.fold_var.get() and 1 <= line <= len(self.display_rows)
+                and self.display_rows[line - 1] in self.expanded_blocks
+                and self.display_rows[line - 1] in self.code_flags):
+            self.expanded_blocks.discard(self.display_rows[line - 1])
+            self._rebuild_preview_keeping_view()
+            return
+        if self._click_in_blank_area(event, line):
+            self.deselect()
+            return
+        if 1 <= line <= len(self.display_rows):
+            idx = self.display_rows[line - 1]
+            if getattr(event, "state", 0) & 0x0004:  # Ctrl+click
+                if idx in self.multi_selection:
+                    self.multi_selection.discard(idx)
+                else:
+                    self.multi_selection.add(idx)
+                self.selected = idx
+                self._apply_multi()
+                return
+            self.multi_selection.clear()
+            self._apply_multi()
+            self.select_row(idx)
+            if idx < len(self.rows) and self.rows[idx][2]:
+                self.open_image_preview(idx)
+
+    def _click_in_blank_area(self, event, line):
+        """True when the click landed below the last line of text (empty part of the preview)."""
+        if line < len(self.display_rows) or not self.display_rows:
+            return not self.display_rows
+        box = self.preview.bbox("%d.0" % line)
+        if not box:
+            return False
+        last = self.preview.bbox("end-1c")
+        bottom = (last[1] + last[3]) if last else (box[1] + box[3])
+        return event.y >= bottom
+
+    def deselect(self):
+        """Clear the selected paragraph (and Ctrl+click selection) and shrink the context strip."""
+        if self.selected is None and not self.multi_selection:
+            return "break"
+        self.selected = None
+        self.multi_selection.clear()
+        if self.code_block_target:
+            self.code_block_target = None
+            self._update_code_block_state()
+            self.status.set("Code block edit cancelled.")
+        self._apply_multi()
+        self._apply_current()
+        self._update_context()
+        return "break"
+
+    def select_row(self, idx, scroll=False):
+        self.selected = idx
+        if self.code_block_target and idx not in self.code_flags:
+            self.code_block_target = None
+            self._update_code_block_state()
+            self.status.set("Code block edit cancelled.")
+        self._apply_current()
+        if idx in self.display_rows:
+            line = self.display_rows.index(idx) + 1
+            if scroll:
+                self.preview.see("%d.0" % line)
+        self._update_context()
+
+    def _apply_multi(self):
+        self.preview.tag_remove("multi", "1.0", "end")
+        for idx in self.multi_selection:
+            if idx in self.display_rows:
+                line = self.display_rows.index(idx) + 1
+                self.preview.tag_add("multi", "%d.0" % line, "%d.end" % line)
+
+    def _apply_current(self):
+        self.preview.tag_remove("current", "1.0", "end")
+        if self.selected is not None and self.selected in self.display_rows:
+            line = self.display_rows.index(self.selected) + 1
+            self.preview.tag_add("current", "%d.0" % line, "%d.end" % line)
+
+    def _fit_text(self, text, width):
+        """Truncate text with ... only when it exceeds the measured pixel width."""
+        if self.context_font.measure(text) <= width:
+            return text
+        low, high = 0, len(text)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if self.context_font.measure(text[:middle] + "...") <= width:
+                low = middle
+            else:
+                high = middle - 1
+        return text[:low] + "..."
+
+    def _render_context(self):
+        width = self.context_label.winfo_width() - 6
+        if width <= 40:
+            width = max(40, self.context_frame.winfo_width() - 12)
+        shown = [self._fit_text(line, width) for line in self.context_full]
+        self.context_var.set("\n".join(shown))
+        if getattr(self, "context_tip", None):
+            self.context_tip.text = "\n".join(self.context_full)
+
+    def _refresh_context_width(self):
+        self._render_context()
+
+    # ------------------------------------------------------------ preview selection (read-only)
+
+    _PREVIEW_MOTION = ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next")
+
+    def _preview_readonly_key(self, event):
+        """Allow motion/selection in the preview, block anything that would change its text."""
+        key = getattr(event, "keysym", "")
+        ctrl = bool(getattr(event, "state", 0) & 0x4)
+        if ctrl and key.lower() == "c":
+            self._copy_preview_selection()
+            return "break"
+        if ctrl and key.lower() == "a":
+            self.preview.tag_add("sel", "1.0", "end-1c")
+            self.preview.mark_set("insert", "end-1c")
+            self._update_preview_selection_status()
+            return "break"
+        if ctrl:
+            return None                        # let app shortcuts (undo/redo/save/find) run;
+                                               # paste/cut are blocked via <<Paste>>/<<Cut>>
+        if key in self._PREVIEW_MOTION or key == "Escape":
+            return None                        # normal motion, Shift selection included
+        return "break"
+
+    def _preview_block_edit(self, event=None):
+        return "break"
+
+    def _copy_text(self, text, what):
+        if not text:
+            return False
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.set("Copied %s (%d characters)." % (what, len(text)))
+        return True
+
+    def _copy_preview_selection(self, event=None):
+        try:
+            text = self.preview.get("sel.first", "sel.last")
+        except Exception:
+            return "break"
+        self._copy_text(text, "the selection")
+        return "break"
+
+    def _copy_selected_paragraph(self):
+        if self.selected is None or self.selected >= len(self.rows):
+            return False
+        return self._copy_text(self.rows[self.selected][1], "paragraph #%d" % self.selected)
+
+    def _copy_selected_block(self):
+        if self.selected is None:
+            return False
+        block = self._block_at(self.selected)
+        if not block:
+            return self._copy_selected_paragraph()
+        start, count = block
+        text = "\n".join(self.rows[i][1] for i in range(start, min(start + count, len(self.rows))))
+        return self._copy_text(text, "code block #%d" % start)
+
+    def _on_preview_motion(self, event=None):
+        """The selected paragraph follows the caret (keyboard navigation without stealing keys)."""
+        if getattr(event, "keysym", "") not in self._PREVIEW_MOTION:
+            return
+        try:
+            line = int(self.preview.index("insert").split(".")[0])
+        except Exception:
+            return
+        if 1 <= line <= len(self.display_rows):
+            idx = self.display_rows[line - 1]
+            if idx != self.selected:
+                self.select_row(idx)
+        self._update_preview_selection_status()
+
+    def _selection_length(self, widget):
+        try:
+            return len(widget.get("sel.first", "sel.last"))
+        except Exception:
+            return 0
+
+    def _update_preview_selection_status(self, event=None):
+        self._update_context()
+
+    def _update_context(self):
+        # nothing selected: a one-line strip, so the preview gets the height of the two detail lines
+        heights = getattr(self, "_context_heights", None)
+        if heights:
+            self.context_frame.configure(height=heights[0] if self.selected is None else heights[1])
+        if self.selected is None:
+            self.context_full = ["No paragraph selected", "", ""]
+        else:
+            idx = self.selected
+            _, text, image = self.rows[idx]
+            selected = "[IMAGE]" if image else (" ".join(text.split()) or "(empty paragraph)")
+
+            def context_line(position):
+                if position < 0 or position >= len(self.rows):
+                    return "none"
+                _, value, has_image = self.rows[position]
+                return "[IMAGE]" if has_image else (
+                    " ".join(value.split()) or "(empty paragraph)")
+
+            self.context_full = ["Selected #%d: %s" % (idx, selected),
+                                 "Before: %s" % context_line(idx - 1),
+                                 "After: %s" % context_line(idx + 1)]
+        length = self._selection_length(self.preview)
+        if length:
+            self.context_full[0] += "  (%d selected)" % length
+        self._render_context()
+
+    def refresh_matches(self):
+        self.preview.tag_remove("match", "1.0", "end")
+        self.search_hits = []
+        self.hit_pos = -1
+        needle = self.search_var.get().strip().lower()
+        if not needle:
+            return
+        for line, idx in enumerate(self.display_rows, start=1):
+            _, text, image = self.rows[idx]
+            label = "[IMAGE]" if image else " ".join(text.split()).lower()
+            if needle in label or needle == str(idx):
+                self.preview.tag_add("match", "%d.0" % line, "%d.end" % line)
+                self.search_hits.append(idx)
+
+    def find_next(self, step):
+        if not self.search_hits:
+            return
+        self.hit_pos = (self.hit_pos + step) % len(self.search_hits)
+        self.select_row(self.search_hits[self.hit_pos], scroll=True)

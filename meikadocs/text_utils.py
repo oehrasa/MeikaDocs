@@ -9,3 +9,8 @@ def _where(item, short=False):
         return ("L" if short else "line ") + span
     a, b = item["page_start"] + 1, item["page_end"] + 1
     return "p%d" % a if short else ("p%d-%d" % (a, b))
+
+
+def _normalize_newlines(text):
+    """Normalize CRLF and CR to LF."""
+    return str(text).replace(chr(13)+chr(10), chr(10)).replace(chr(13), chr(10))
