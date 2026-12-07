@@ -19,4 +19,7 @@ def test_facade_reexports_the_settings_api():
     import meikadocs
     assert gui.VERSION == meikadocs.VERSION
     assert gui.config_path is meikadocs.config_path
+    import meikadocs.app as app
+    assert gui.App is app.App
+    assert set(app.__all__) <= set(dir(gui))
     assert gui._resource_path("icon.png").endswith("icon.png")
