@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0
+
+- Codebase split into the **meikadocs** package (`meikadocs.engine` for the engine, GUI mixins for
+  editor/preview/PDF view); the old module names remain as compatibility facades, and
+  `python -m meikadocs` works alongside `python insert_code_gui.py`.
+- Linux distribution as an **AppImage**; per-OS bundles are attached to releases.
+- Linux release checksums are **GPG-signed** (`KEYS.asc`, `SHA256SUMS.asc`).
+- CI: Python 3.9/3.12 matrix, a pyflakes lint job, and the macOS arm64 bundle.
+- Added the SignPath **Code signing policy**; README restructured (grouped features, a
+  user-facing prebuilt-app section, dependency list).
+
 ## 1.15.1
 
 - Added per-OS standalone bundles (PyInstaller onedir) built in CI and attached to releases.
