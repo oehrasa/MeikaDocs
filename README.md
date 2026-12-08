@@ -34,6 +34,7 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 - [Headings and lists](#headings-and-lists)
 - [Command line](#command-line)
 - [Dependencies](#dependencies)
+- [Code signing policy](#code-signing-policy)
 - [Safety and settings](#safety-and-settings)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
@@ -239,6 +240,17 @@ Runtime (`requirements.txt`):
 `tkinter` ships with Python (Tk, C) and is not in the requirements.
 **LibreOffice** is optional (page preview); `pdftotext` is only used by the render tests.
 Development-only: `pytest`, `python-docx` (`requirements-dev.txt`).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [oehrasa](https://github.com/oehrasa) (sole maintainer)
+- Approvers: [oehrasa](https://github.com/oehrasa)
+- Privacy policy: this program does not transfer any information to other networked systems
+  unless specifically requested by the user or the person installing or operating it. It runs
+  locally and edits only the files the user chooses. The optional page preview starts a local
+  LibreOffice process; importing a PDF or Markdown file reads only the file the user picks.
 
 ## Safety and settings
 
