@@ -17,6 +17,12 @@ dependencies = [
     "Pillow>=9.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/oehrasa/MeikaDocs"
+Documentation = "https://oehrasa.github.io/MeikaDocs/"
+Releases = "https://github.com/oehrasa/MeikaDocs/releases"
+Source = "https://github.com/oehrasa/MeikaDocs"
+
 [project.scripts]
 meikadocs = "meikadocs.app:main"
 meikadocs-cli = "insert_highlighted_code:main"
