@@ -8,7 +8,7 @@ version = "1.16.1"
 description = "Insert highlighted code into DOCX lab reports, with headings, lists, PDF import and backups"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dependencies = [
     "lxml>=4.9",
     "Pygments>=2.15",
@@ -29,6 +29,9 @@ meikadocs-cli = "insert_highlighted_code:main"
 
 [tool.setuptools.packages.find]
 include = ["meikadocs*"]
+
+[tool.setuptools.package-data]
+meikadocs = ["icon.png"]
 
 [tool.setuptools]
 py-modules = [

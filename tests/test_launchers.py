@@ -14,3 +14,8 @@ def test_run_gui_bat_prefers_venv_python():
 def test_run_gui_sh_uses_venv_python():
     text = open(os.path.join(REPO, "run_gui.sh")).read()
     assert ".venv/bin/python" in text
+
+
+def test_run_gui_sh_falls_back_without_a_venv():
+    text = open(os.path.join(REPO, "run_gui.sh")).read()
+    assert ".venv/bin/python" in text and "python3 insert_code_gui.py" in text

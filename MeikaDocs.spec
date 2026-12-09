@@ -10,7 +10,7 @@ import sys
 
 from PyInstaller.utils.hooks import collect_data_files
 
-datas = [("icon.png", ".")]
+datas = [("meikadocs/icon.png", ".")]
 datas += collect_data_files("tkinterdnd2")          # tkdnd binaries the drag & drop needs
 
 a = Analysis(
@@ -19,7 +19,9 @@ a = Analysis(
     binaries=[],
     datas=datas,
     # imported lazily inside functions, so list them explicitly
-    hiddenimports=["md_code", "pdf_code", "code_repair", "PIL._tkinter_finder"],
+    hiddenimports=["meikadocs.engine.document", "meikadocs.engine.pdf",
+                    "meikadocs.engine.markdown", "meikadocs.engine.repair",
+                    "PIL._tkinter_finder"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -44,11 +46,11 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon="icon.png" if sys.platform in ("win32", "darwin") else None,
+    icon="meikadocs/icon.png" if sys.platform in ("win32", "darwin") else None,
 )
 
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="MeikaDocs")
 
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name="MeikaDocs.app", icon="icon.png",
+    app = BUNDLE(coll, name="MeikaDocs.app", icon="meikadocs/icon.png",
                  bundle_identifier="com.oehrasa.meikadocs")

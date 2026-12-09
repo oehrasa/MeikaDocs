@@ -1,7 +1,7 @@
 [![Tests](https://github.com/oehrasa/MeikaDocs/actions/workflows/tests.yml/badge.svg)](https://github.com/oehrasa/MeikaDocs/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](README.md)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue)](requirements.txt)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-blue)](requirements.txt)
 [![PyPI](https://img.shields.io/pypi/v/meikadocs.svg)](https://pypi.org/project/meikadocs/)
 
 <img src="docs/logo.png" width="96" alt="MeikaDocs logo" align="center">
@@ -70,7 +70,7 @@ pip install -r requirements.txt
 
 ### Windows
 
-1. Install Python 3.8+ from [python.org](https://www.python.org/downloads/)
+1. Install Python 3.9+ from [python.org](https://www.python.org/downloads/)
    and tick **"Add Python to PATH"** (the installer includes Tkinter).
    Make sure no other Python virtual environment is active first.
 2. Open Command Prompt in the cloned folder and install dependencies in a

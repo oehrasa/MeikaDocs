@@ -28,6 +28,8 @@ import sys
 import tempfile
 import zipfile
 
+from meikadocs.settings import VERSION
+
 from lxml import etree
 from pygments import lex
 from pygments.lexers import PythonLexer, get_lexer_by_name, guess_lexer
@@ -2472,6 +2474,7 @@ def render_preview_images(pdf_path, scale=1.5):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--version", action="version", version="MeikaDocs %s" % VERSION)
     ap.add_argument("docx", help="target .docx file")
     ap.add_argument("code", nargs="?", help="Python source file to insert")
     ap.add_argument("--list", action="store_true", help="list body indexes")

@@ -62,3 +62,12 @@ def test_reset_settings(tmp_path):
     assert not os.path.isfile(config_path())
     assert load_settings() == {}
     app.destroy()
+
+
+def test_cli_version():
+    from meikadocs.settings import VERSION
+    result = subprocess.run([sys.executable, "insert_highlighted_code.py", "--version"],
+                            capture_output=True, text=True,
+                            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert result.returncode == 0, result.stderr
+    assert VERSION in result.stdout

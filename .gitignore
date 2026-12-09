@@ -17,3 +17,8 @@ tests/data/
 # PyInstaller output
 build/
 dist/
+
+# Python packaging / coverage
+.coverage
+.coverage.*
+*.egg-info/

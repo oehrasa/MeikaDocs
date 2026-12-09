@@ -57,3 +57,8 @@ def test_resource_path_uses_the_bundle_dir_when_frozen(tmp_path, monkeypatch):
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.delattr(sys, "_MEIPASS", raising=False)
     assert gui._resource_path("icon.png").endswith("icon.png")
+
+
+def test_icon_is_inside_the_package_so_pip_installs_get_it():
+    import meikadocs
+    assert os.path.isfile(os.path.join(os.path.dirname(meikadocs.__file__), "icon.png"))

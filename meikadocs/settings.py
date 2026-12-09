@@ -71,6 +71,13 @@ def is_markdown_path(path):
 
 
 def resource_path(name):
-    """A data file next to the project, also when running from a PyInstaller bundle."""
-    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base, name)
+    """A data file from the PyInstaller bundle, the installed package or the checkout."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        return os.path.join(bundle, name)
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (here, os.path.dirname(here)):
+        candidate = os.path.join(base, name)
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(os.path.dirname(here), name)

@@ -12,7 +12,7 @@ mkdir -p "$APPDIR/usr/bin"
 cp -a "$BUNDLE/." "$APPDIR/usr/bin/"
 install -m 755 packaging/appimage/AppRun "$APPDIR/AppRun"
 install -m 644 packaging/appimage/MeikaDocs.desktop "$APPDIR/MeikaDocs.desktop"
-install -m 644 icon.png "$APPDIR/meikadocs.png"
+install -m 644 meikadocs/icon.png "$APPDIR/meikadocs.png"
 
 TOOL="${APPIMAGETOOL:-/tmp/appimagetool-x86_64.AppImage}"
 if [ ! -x "$TOOL" ]; then
