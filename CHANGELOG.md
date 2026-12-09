@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.1
+
+- Windows installer (**Inno Setup**): Start-menu and desktop shortcuts, uninstaller,
+  attached to releases next to the portable zip.
+- **Legacy-glibc Linux bundle** built on Ubuntu 22.04 (glibc floor 2.14 reported in CI),
+  for older distributions.
+- Published to **PyPI** as `meikadocs` (`meikadocs` GUI and `meikadocs-cli`), with
+  `pip install meikadocs` documented in the README.
+
 ## 1.16.0
 
 - Codebase split into the **meikadocs** package (`meikadocs.engine` for the engine, GUI mixins for

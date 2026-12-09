@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meikadocs"
-version = "1.16.0"
+version = "1.16.1"
 description = "Insert highlighted code into DOCX lab reports, with headings, lists, PDF import and backups"
 readme = "README.md"
 license = { text = "MIT" }
