@@ -35,7 +35,6 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 - [Headings and lists](#headings-and-lists)
 - [Command line](#command-line)
 - [Dependencies](#dependencies)
-- [Code signing policy](#code-signing-policy)
 - [Safety and settings](#safety-and-settings)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
@@ -252,17 +251,6 @@ Runtime (`requirements.txt`):
 **LibreOffice** is optional (page preview); `pdftotext` is only used by the render tests.
 Development-only: `pytest`, `python-docx` (`requirements-dev.txt`).
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [oehrasa](https://github.com/oehrasa) (sole maintainer)
-- Approvers: [oehrasa](https://github.com/oehrasa)
-- Privacy policy: this program does not transfer any information to other networked systems
-  unless specifically requested by the user or the person installing or operating it. It runs
-  locally and edits only the files the user chooses. The optional page preview starts a local
-  LibreOffice process; importing a PDF or Markdown file reads only the file the user picks.
-
 ## Safety and settings
 
 Every write is atomic: the document is validated first, written to a temp file,
@@ -273,6 +261,11 @@ snapshot and **Backups…** restores any saved snapshot.
 Preferences live in a per-user JSON file (`~/.config/meikadocs/settings.json`
 on Linux, `%APPDATA%\meikadocs\settings.json` on Windows). Document paths and
 save paths are never stored.
+
+**Privacy:** MeikaDocs does not send any information to other networked systems.
+It runs locally and edits only the files you choose. The optional page preview
+starts a local LibreOffice process; importing a PDF or Markdown file reads only
+the file you pick.
 
 ## Troubleshooting
 
