@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.17.0
+
+- The window icon now ships inside the installed package (`pip install meikadocs` shows it).
+- CLI: `insert_highlighted_code.py --version`.
+- Releases include SHA256 checksums for the Windows and macOS assets (Linux ones stay GPG-signed).
+- Coverage job in CI; Python 3.9 is the supported floor (was 3.8, untested).
+- `run_gui.sh` falls back to `python3` when no `.venv` exists; the installer shows the license.
+- The PyPI publish workflow now runs automatically after the packaging workflow on a tag.
+
 ## 1.16.1
 
 - Windows installer (**Inno Setup**): Start-menu and desktop shortcuts, uninstaller,
