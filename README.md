@@ -2,6 +2,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](README.md)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue)](requirements.txt)
+[![PyPI](https://img.shields.io/pypi/v/meikadocs.svg)](https://pypi.org/project/meikadocs/)
 
 <img src="docs/logo.png" width="96" alt="MeikaDocs logo" align="center">
 
@@ -43,6 +44,16 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 - [License](#license)
 
 ## Install and run
+
+**From PyPI** (no checkout needed):
+
+```bash
+python -m pip install meikadocs
+meikadocs                        # the GUI
+meikadocs-cli --list report.docx  # the CLI
+```
+
+The rest of this section runs from a checkout (development, or the standalone bundles).
 
 ### Linux / macOS
 
