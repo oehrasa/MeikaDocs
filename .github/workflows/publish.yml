@@ -1,11 +1,13 @@
 name: publish
 
 # Publishes the Python package to PyPI using trusted publishing (OIDC, no token).
-# PyPI side: add a pending publisher for project "meikadocs",
-#   owner "oehrasa", repository "MeikaDocs", workflow "publish.yml", environment "pypi".
+# Runs after the packaging workflow succeeds for a v* tag: releases created by the
+# packaging workflow's GITHUB_TOKEN do not emit a "release" event, but workflow_run
+# does fire. A manual dispatch is still possible.
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["packaging"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -14,10 +16,16 @@ permissions:
 
 jobs:
   pypi:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     environment: pypi
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
