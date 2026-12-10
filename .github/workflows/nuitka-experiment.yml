@@ -4,6 +4,8 @@ name: nuitka-experiment
 # build time, size and startup with the PyInstaller bundle. Not part of releases.
 on:
   workflow_dispatch:
+  push:
+    branches: [packaging/nuitka]      # dispatch needs the workflow on the default branch; a branch push works
 
 jobs:
   nuitka:
