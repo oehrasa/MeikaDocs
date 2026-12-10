@@ -1,0 +1,43 @@
+name: nuitka-experiment
+
+# Dispatch-only experiment: build MeikaDocs with Nuitka (clang) and compare
+# build time, size and startup with the PyInstaller bundle. Not part of releases.
+on:
+  workflow_dispatch:
+
+jobs:
+  nuitka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf clang xvfb
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install nuitka ordered-set zstandard
+      - name: Build with Nuitka (clang)
+        run: |
+          python -m nuitka --standalone --assume-yes-for-downloads --clang \
+            --enable-plugin=tk-inter \
+            --include-package-data=tkinterdnd2 \
+            --include-data-file=icon.png=. \
+            --include-module=md_code --include-module=pdf_code --include-module=code_repair \
+            --include-package=pygments.lexers \
+            --nofollow-import-to=tests \
+            --output-dir=dist-nuitka \
+            --company-name=oehrasa --product-name=MeikaDocs \
+            insert_code_gui.py
+      - name: Size and smoke test
+        run: |
+          du -sh dist-nuitka/insert_code_gui.dist
+          xvfb-run -a timeout 8 dist-nuitka/insert_code_gui.dist/insert_code_gui || test $? -eq 124
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeikaDocs-nuitka
+          path: dist-nuitka/insert_code_gui.dist
