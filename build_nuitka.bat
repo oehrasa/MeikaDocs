@@ -15,7 +15,7 @@ if errorlevel 1 (
 
 %PY% -m nuitka --standalone --assume-yes-for-downloads --enable-plugin=tk-inter ^
   --include-package-data=tkinterdnd2 ^
-  --include-data-file=icon.png=. ^
+  --include-data-file=meikadocs/icon.png=. ^
   --include-module=md_code --include-module=pdf_code --include-module=code_repair ^
   --include-package=pygments.lexers ^
   --nofollow-import-to=tests ^
