@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import tempfile
 import zipfile
 
@@ -201,7 +202,7 @@ def _looks_shell(code):
         return True
     hits = 0
     for line in lines:
-        m = _SHELL_FIRST.match(line)
+        m = _SHELL_FIRST.match(_strip_invisible_prefix(line))
         if m and m.group(1).lower() in SHELL_COMMANDS:
             hits += 1
     return hits >= max(1, int(0.6 * len(lines) + 0.5))
@@ -229,7 +230,7 @@ def guess_language(code, fallback="python"):
         return "python"
     except SyntaxError:
         pass
-    if _SQL_HINT.match(code):
+    if _SQL_HINT.match("\n".join(_strip_invisible_prefix(line) for line in code.splitlines())):
         return "sql"
     try:
         name = guess_lexer(code).name.lower().split()[0]
@@ -845,12 +846,29 @@ def _content_score(text):
     return _content_score_line(text)
 
 
+def _strip_invisible_prefix(text):
+    """Drop leading icon-font/format/control characters (U+E000..U+F8FF etc.).
+
+    PDF-to-DOCX conversions often prefix code lines with a private-use glyph from
+    an icon font; the anchored code patterns must see the real first character."""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch in "\t\n\r":
+            break
+        if unicodedata.category(ch) in ("Co", "Cf", "Cc"):
+            i += 1
+            continue
+        break
+    return text[i:]
+
+
 @functools.lru_cache(maxsize=8192)
 def _content_score_line(text):
     """0..1 evidence that a line is code, language neutral: statement shapes (keyword + the
     punctuation that goes with it, assignments, calls, braces, comment markers) against the shape of
     a sentence (several plain words, no code punctuation, a list marker or a capitalised sentence)."""
-    s = text.strip()
+    s = _strip_invisible_prefix(text.strip())
     if not s:
         return 0.0
     tokens = s.split()

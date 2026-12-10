@@ -269,3 +269,17 @@ def test_body_blank_separates_two_listings():
     ranges, noise, members, scores = detect_code_block_ranges(corpus.doc(body))
     assert len(ranges) == 2, ranges
     assert 3 not in members
+
+
+def test_icon_font_prefix_does_not_hide_code_lines():
+    """A leading private-use glyph (U+EC03 from an icon font) must not change the score."""
+    from insert_highlighted_code import _content_score_line
+    for plain in ("from abc import ABC, abstractmethod", "pip install flask", "SELECT * FROM t"):
+        assert _content_score_line("\uec03" + plain) == _content_score_line(plain), plain
+
+
+def test_icon_prefixed_import_joins_the_listing():
+    body = _listing(["\uec03from abc import ABC, abstractmethod",
+                     "class A(ABC):", "    pass"])
+    ranges, noise, members, scores = detect_code_block_ranges(corpus.doc(body))
+    assert 0 in members, sorted(members)

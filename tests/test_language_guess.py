@@ -25,3 +25,8 @@ def test_real_sql_is_still_sql():
 def test_html_with_class_attributes_is_not_python():
     html = '<!DOCTYPE html>\n<html><body><div class="card">hi</div></body></html>'
     assert engine.guess_language(html) == "html"
+
+
+def test_icon_prefix_does_not_hide_shell_lines():
+    assert engine.guess_language("\uec03pip install flask") == "bash"
+    assert engine.guess_language("\uec03python app.py") == "bash"
