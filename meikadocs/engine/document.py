@@ -1350,14 +1350,45 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
                 def _blank(k):
                     return (k not in members and k < len(children) and children[k].tag == qn("w:p")
                             and not _para_text(children[k], ctx.para_text_cache).strip())
-                # a listing interrupted by ONE pasted page noise paragraph (plus blanks) stays one block
+
+                def _clean_blank(k):
+                    # really empty: not a paragraph whose text is only page furniture (a page number)
+                    return (_blank(k) and not paragraph_lines_text(children[k]).strip()
+                            and not _has_noise_ref(children[k]))
+
+                def _matches_code(k, reference):
+                    return (reference is not None and _clean_blank(k)
+                            and _para_size(children[k]) == _para_size(children[reference])
+                            and _para_style_id(children[k]) == _para_style_id(children[reference]))
+                # a listing interrupted by ONE pasted page noise paragraph (plus blanks) stays one block;
+                # a blank-only gap needs the blank to look like the code (not like body text)
                 nonblank = [k for k in between if not _blank(k)]
                 if all(k in noise or _blank(k) for k in between) and len(nonblank) <= 1:
+                    if not nonblank and not all(_matches_code(k, end - 1) or _matches_code(k, nxt)
+                                                for k in between):
+                        break
                     extra.update(between)
                     end = nxt + 1; j += 1; continue
             break
         blocks.append((start, end, extra))
         i = j + 1
+    # blanks bridged inside a listing (same size and style as the code) are members too,
+    # so the preview folds and the editor loads the listing as ONE block
+    for start, stop, _extra in blocks:
+        for k in range(start, stop):
+            if k in members or k in noise or k >= len(children):
+                continue
+            if children[k].tag != qn("w:p") or _para_text(children[k], ctx.para_text_cache).strip():
+                continue
+            if paragraph_lines_text(children[k]).strip() or _has_noise_ref(children[k]):
+                continue                            # page furniture, not a blank code line
+            previous = next((m for m in range(k - 1, start - 1, -1) if m in members), None)
+            following = next((m for m in range(k + 1, stop) if m in members), None)
+            reference = previous if previous is not None else following
+            if (reference is not None
+                    and _para_size(children[k]) == _para_size(children[reference])
+                    and _para_style_id(children[k]) == _para_style_id(children[reference])):
+                members.add(k)
     ranges = []
     noise_indexes = sorted(noise)
     for start, end, extra in blocks:

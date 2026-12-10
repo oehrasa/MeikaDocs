@@ -242,3 +242,30 @@ def test_two_noise_paragraphs_do_not_bridge_two_code_sections():
     body += [corpus.p(header)]                     # third repeat => noise
     ranges, noise, members, scores = detect_code_block_ranges(corpus.doc("".join(body)))
     assert len(ranges) == 2, ranges
+
+
+def _rpr(size):
+    return '<w:rPr><w:sz w:val="%d"/></w:rPr>' % size
+
+
+def _listing(lines, size=18):
+    return "".join(corpus.p(l, run_rpr=_rpr(size)) for l in lines)
+
+
+def test_blank_paragraph_formatted_like_code_joins_the_block():
+    body = (_listing(["def f(x):", "    if x:", "        return x + 1"])
+            + corpus.p("", run_rpr=_rpr(18))
+            + _listing(["    return 0", "print(f(2))"]))
+    ranges, noise, members, scores = detect_code_block_ranges(corpus.doc(body))
+    assert len(ranges) == 1, ranges
+    assert 3 in members, sorted(members)                  # the blank is part of the listing
+    assert set(range(ranges[0][0], ranges[0][0] + ranges[0][1])) <= set(members)
+
+
+def test_body_blank_separates_two_listings():
+    body = (_listing(["def f(x):", "    if x:", "        return x + 1"])
+            + corpus.p("", run_rpr=_rpr(22))              # body-sized blank
+            + _listing(["def g(y):", "    return y + 1"]))
+    ranges, noise, members, scores = detect_code_block_ranges(corpus.doc(body))
+    assert len(ranges) == 2, ranges
+    assert 3 not in members
