@@ -20,3 +20,8 @@ def test_program_output_is_not_an_obscure_language():
 
 def test_real_sql_is_still_sql():
     assert engine.guess_language("SELECT name FROM users WHERE age > 18;") in ("sql", "transact-sql")
+
+
+def test_html_with_class_attributes_is_not_python():
+    html = '<!DOCTYPE html>\n<html><body><div class="card">hi</div></body></html>'
+    assert engine.guess_language(html) == "html"

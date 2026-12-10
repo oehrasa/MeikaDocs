@@ -181,6 +181,8 @@ python3 apt apt-get sudo tar zip unzip head tail nano vi vim touch pwd curl wget
 node docker brew conda source export history man less more diff sort uniq wc du df ps kill mount
 umount ping ip ifconfig systemctl service""".split())
 _SHELL_FIRST = re.compile(r"^\s*(?:\$\s+|>\s+|#\s+)?([A-Za-z0-9_.-]+)")
+_MARKUP_START = re.compile(r"^\s*<(?:!doctype|\?xml|html|head|body|div|span|p|table|ul|ol|script|style)\b",
+                           re.I | re.M)
 _SQL_HINT = re.compile(r"^\s*(select\b.+|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(table|index|view)\b|alter\s+table\b|drop\s+(table|index|view)\b)", re.I | re.M)
 # A one-line snippet can make Pygments guess an obscure lexer; keep it only with real markers.
 _OBSCURE_MARKERS = {
@@ -218,6 +220,8 @@ def guess_language(code, fallback="python"):
     results are cached: every refresh re-guesses the same blocks."""
     if _looks_shell(code):
         return "bash"                       # before ast: "ls -a" parses as a Python expression
+    if _MARKUP_START.search(code):
+        return "html"                       # before the keyword hint: HTML has class= and <p> etc.
     if re.search(r"\b(def|class|import|from|self|elif|lambda)\b", code):
         return "python"                     # also when the indentation is broken
     try:
