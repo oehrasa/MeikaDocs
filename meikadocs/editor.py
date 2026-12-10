@@ -407,6 +407,24 @@ class EditorMixin:
         except Exception as exc:
             messagebox.showerror("Load code", str(exc))
 
+    def _select_all_code(self, event=None):
+        """Select the whole code box (Ctrl+A; on X11 Tk defaults to line start)."""
+        self.code_text.tag_add("sel", "1.0", "end-1c")
+        self.code_text.mark_set("insert", "end-1c")
+        self.code_text.see("insert")
+        self._update_current_line()
+        return "break"
+
+    def _copy_all_code(self):
+        code = self.code_text.get("1.0", "end-1c")
+        if not code:
+            self.status.set("The code box is empty.")
+            return False
+        self.clipboard_clear()
+        self.clipboard_append(code)
+        self.status.set("Copied all %d characters from the code box." % len(code))
+        return True
+
     def clear_code(self):
         self.code_text.delete("1.0", "end")
         self.code_source.set("Source: none")

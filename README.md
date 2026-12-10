@@ -38,8 +38,8 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 - [Safety and settings](#safety-and-settings)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
-  - [Windows manual checklist](#windows-manual-checklist)
-  - [Manual Word check](#manual-word-check)
+- [Windows manual checklist](#windows-manual-checklist)
+- [Manual Word check](#manual-word-check)
 - [License](#license)
 
 ## Install and run
@@ -145,8 +145,9 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **PDF / MD source…** shows the whole file in the preview with every code block clickable; fenced and indented Markdown blocks keep their language tag
 
 **The code editor**
-- Line numbers, live syntax colours (IDLE-like for Python) and 16 programming languages
+- Line numbers, live syntax colours (IDLE-like for Python) and 45 programming languages
 - Auto-indent and bracket/quote pairing, plus optional inline ghost suggestions — all toggleable in **Editor settings…**
+- Select all / copy all with Ctrl+A or the code box's right-click menu
 
 **Keep it safe**
 - Timestamped backups are kept; Undo, Redo and Restore are always available
