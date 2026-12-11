@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.18.0
+
+- 45 curated languages in the dropdown (validated Pygments lexers) with extension mappings.
+- Code box: Ctrl+A selects all, and the right-click menu copies all code.
+- Preview: Enter toggles a folded block, folding keeps the block in place, code lines get
+  their own background band, Find shows a match count (Shift+Enter = previous), and the
+  More menu has Recent documents.
+- "Edit block" is available from the preview's right-click menu.
+- Lines prefixed by icon-font glyphs are scored normally (imports, shell commands, SQL).
+- Blank lines inside a listing stay in one code block; HTML is detected before Python.
+- The find row keeps every control visible at the minimum window size; CI reports startup time.
+
 ## 1.17.0
 
 - The window icon now ships inside the installed package (`pip install meikadocs` shows it).

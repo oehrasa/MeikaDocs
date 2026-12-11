@@ -135,6 +135,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - Plain-text preview with paragraph numbers, search, click-to-select and font zoom
 - Code blocks are highlighted in the preview; fold them (click a folded block to expand) while keeping your scroll position
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
+- **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 
@@ -197,7 +198,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 <summary><strong>Settings and reference</strong></summary>
 
 - **Live syntax check:** the code box shows `Syntax: OK` or the error line; invalid Python asks for confirmation before inserting.
-- **More… menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore, Replace, Open result and Help. The bottom bar keeps only primary actions.
+- **More… menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore, Replace, Open result, Recent documents and Help. The bottom bar keeps only primary actions.
 - **Editor settings:** toggles for live highlighting, line numbers, pairing, preview highlighting and inline ghost suggestions, plus `Context lines`. All are on by default **except ghost suggestions (off)**. While enabled, type a keyword prefix, press **Tab** to accept the grey inline completion or **Esc** to dismiss it; the suggestion is never written into the document unless accepted.
 - **Tooltips / Help:** hover a control for a short explanation, or open **More… → Help / shortcuts** / **About…** for the full list and version.
 - **Log:** the latest message appears in **Output**; **Log…** opens the full session history with **Clear** and **Copy**.
