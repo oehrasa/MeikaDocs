@@ -40,7 +40,7 @@ jobs:
             --company-name=oehrasa --product-name=MeikaDocs \
             insert_code_gui.py
       - name: Benchmark (2,000 paragraphs)
-        run: xvfb-run -a dist-nuitka/insert_code_gui.dist/insert_code_gui.bin --bench
+        run: xvfb-run -a dist-nuitka/insert_code_gui.dist/insert_code_gui.bin --bench benchmarks/paras2000.docx
       - name: Size and smoke test
         run: |
           du -sh dist-nuitka/insert_code_gui.dist
