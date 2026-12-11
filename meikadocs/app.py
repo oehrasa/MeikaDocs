@@ -1124,7 +1124,27 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.select_row(inserted_at + 1, scroll=True)
 
 
+def _benchmark(path=None, rounds=3):
+    """Time detection on a generated 2,000-paragraph document (experiment helper)."""
+    import time
+    from meikadocs.engine import document as engine
+    path = path or _resource_path("paras2000.docx")
+    engine.read_document(path)                      # warm
+    times = []
+    for _ in range(rounds):
+        started = time.perf_counter()
+        engine.read_document(path)
+        times.append((time.perf_counter() - started) * 1000.0)
+    times.sort()
+    print("MeikaDocs %s: detect+refresh min %.1f ms, median %.1f ms (%s)"
+          % (VERSION, times[0], times[len(times) // 2], path))
+    return 0
+
+
 def main():
+    if "--bench" in sys.argv:
+        args = sys.argv[sys.argv.index("--bench") + 1:]
+        raise SystemExit(_benchmark(args[0] if args else None))
     try:
         App().mainloop()
     except tk.TclError as exc:

@@ -25,16 +25,22 @@ jobs:
           python -m pip install nuitka ordered-set zstandard
       - name: Build with Nuitka (clang)
         run: |
+          SITE=$(python -c "import pymupdf, os; print(os.path.dirname(pymupdf.__file__))")
           python -m nuitka --standalone --assume-yes-for-downloads --clang \
             --enable-plugin=tk-inter \
             --include-package-data=tkinterdnd2 \
             --include-data-file=meikadocs/icon.png=. \
+            --include-data-file=benchmarks/paras2000.docx=. \
             --include-module=md_code --include-module=pdf_code --include-module=code_repair \
             --include-package=pygments.lexers \
             --nofollow-import-to=tests \
+            --nofollow-import-to=pymupdf \
+            --include-data-dir="$SITE=pymupdf" \
             --output-dir=dist-nuitka \
             --company-name=oehrasa --product-name=MeikaDocs \
             insert_code_gui.py
+      - name: Benchmark (2,000 paragraphs)
+        run: xvfb-run -a dist-nuitka/insert_code_gui.dist/insert_code_gui --bench
       - name: Size and smoke test
         run: |
           du -sh dist-nuitka/insert_code_gui.dist
