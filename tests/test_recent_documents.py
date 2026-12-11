@@ -34,5 +34,9 @@ def test_recent_documents_are_restored_on_the_next_launch(tmp_path):
     second = ready_app(tmp_path)
     try:
         assert str(tmp_path / "kept.docx") in second.recent_documents
+        labels = [second.recent_menu.entrycget(i, "label")
+                  for i in range(second.recent_menu.index("end") + 1)
+                  if second.recent_menu.type(i) != "separator"]
+        assert any("kept.docx" in label for label in labels), labels
     finally:
         second.destroy()

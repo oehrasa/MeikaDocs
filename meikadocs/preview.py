@@ -299,10 +299,12 @@ class PreviewMixin:
                     add_prefix(idx)
                     self.folded_rows[len(self.display_rows)] = idx
                     lang = block_lang.get(idx)
+                    self.preview.insert("end", "[CODE BLOCK · %d lines" % (j - i), "codelabel")
+                    if lang:
+                        self.preview.insert("end", " · " + lang, "lang")
                     self.preview.insert(
-                        "end", "[CODE BLOCK · %d lines%s] (%sclick to expand)\n"
-                        % (j - i, (" · " + lang) if lang else "",
-                           "likely, " if idx in likely_start else ""), "code")
+                        "end", "] (%sclick to expand)\n"
+                        % ("likely, " if idx in likely_start else ""), "codelabel")
                     if band_start is not None:
                         self.preview.tag_add("codeband", band_start, "end-1c")
                     i = j

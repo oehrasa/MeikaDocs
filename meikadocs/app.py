@@ -153,6 +153,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
         # Restore preferences (theme first, then any custom background).
         saved = load_settings()
+        self.code_label_color_var = tk.StringVar(value=saved.get("code_label_color", "auto"))
+        self.code_label_auto_var = tk.BooleanVar(
+            value=str(saved.get("code_label_color", "auto")).lower() == "auto")
         self.theme_var.set(saved.get("theme", "Editor (Geany-like)"))
         self._on_theme()
         self.font_var.set(saved.get("font", default_font()))
@@ -183,7 +186,6 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.context_lines_var = tk.IntVar(value=2)
         self._configure_editor_tags()
         self._apply_editor_settings()
-        self._rebuild_recent_menu()
         self.rebuild_preview()
         try:
             self.preview_zoom_var.set(int(saved.get("preview_zoom", 9)))
@@ -192,6 +194,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._apply_preview_zoom()
         self.recent_documents = [p for p in saved.get("recent_documents", [])
                                  if isinstance(p, str)]
+        self._rebuild_recent_menu()
         self._last_doc_dir = saved.get("last_doc_dir") or None
         self._last_code_dir = saved.get("last_code_dir") or None
         self._restore_view(saved)
@@ -950,6 +953,42 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
     def _preview_palette(self):
         return PREVIEW_DARK_COLORS if self._preview_theme_name() == "Dark" else PREVIEW_LIGHT_COLORS
 
+    def _code_label_color(self):
+        """[CODE BLOCK] colour: the saved colour, or the theme's keyword colour."""
+        var = getattr(self, "code_label_color_var", None)
+        value = (var.get() if var is not None else "auto") or "auto"
+        if value.strip().lower() != "auto":
+            value = value.strip()
+            return value if value.startswith("#") else "#" + value
+        return "#" + engine.color_for(Token.Keyword, self._preview_theme_colors())
+
+    def _update_code_label_button(self):
+        button = getattr(self, "code_label_button", None)
+        if button is not None:
+            try:
+                button.configure(background=self._code_label_color())
+            except Exception:
+                pass
+
+    def _on_code_label_color(self):
+        if self.code_label_auto_var.get():
+            self.code_label_color_var.set("auto")
+        elif str(self.code_label_color_var.get()).strip().lower() == "auto":
+            # unchecking "Auto" freezes the colour currently shown for the theme
+            self.code_label_color_var.set(self._code_label_color())
+        self._update_code_label_button()
+        self._apply_preview_palette()
+        self.rebuild_preview()
+        self.save_settings()
+
+    def _pick_code_label_color(self):
+        chosen = colorchooser.askcolor(title="Code block label colour",
+                                      color=self._code_label_color())[1]
+        if chosen:
+            self.code_label_auto_var.set(False)
+            self.code_label_color_var.set(chosen)
+            self._on_code_label_color()
+
     def _heading_palette(self):
         """Heading colours that never collide with the active syntax colours."""
         base = list(self._preview_palette()["headings"])
@@ -994,6 +1033,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    lmargin1=10, lmargin2=10)
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
+        self.preview.tag_configure("codelabel", foreground=self._code_label_color())
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],
                                highlightcolor=pal["focus_ring"])

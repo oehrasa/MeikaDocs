@@ -149,3 +149,55 @@ def test_icon_glyphs_are_hidden_in_display_text():
     from meikadocs.text_utils import display_text
     assert display_text("\uec02Bagian 4") == "Bagian 4"
     assert display_text("normal text") == "normal text"
+
+
+def test_code_label_colour_defaults_to_the_theme_and_can_be_overridden(tmp_path):
+    from pygments.token import Token
+    from meikadocs.engine import document as engine_mod
+    from meikadocs.settings import load_settings
+    app = _docx_with_code(tmp_path)
+    try:
+        app.code_label_auto_var.set(True)
+        app.code_label_color_var.set("auto")
+        app._on_code_label_color()
+        expected = "#" + engine_mod.color_for(Token.Keyword, app._preview_theme_colors())
+        assert app.preview.tag_cget("codelabel", "foreground").upper() == expected.upper()
+        app.code_label_auto_var.set(False)
+        app.code_label_color_var.set("#123456")
+        app._on_code_label_color()
+        assert app.preview.tag_cget("codelabel", "foreground") == "#123456"
+        assert load_settings().get("code_label_color") == "#123456"
+    finally:
+        app.destroy()
+
+
+def test_unchecking_auto_freezes_the_current_theme_colour(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.code_label_auto_var.set(True)
+        app.code_label_color_var.set("auto")
+        app._on_code_label_color()
+        resolved = app.preview.tag_cget("codelabel", "foreground")
+        app.code_label_auto_var.set(False)
+        app._on_code_label_color()
+        assert app.code_label_color_var.get() != "auto"
+        assert app.code_label_color_var.get().upper() == resolved.upper()
+    finally:
+        app.destroy()
+
+
+def test_editor_settings_dialog_shows_its_close_button(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.show_editor_settings()
+        app.update()
+        tops = [w for w in app.winfo_children() if w.winfo_class() == "Toplevel"
+                and w.title() == "Editor settings"]
+        assert tops
+        top = tops[-1]
+        close = [w for w in top.winfo_children() if w.winfo_class() == "TButton"
+                 and w.cget("text") == "Close"]
+        assert close and close[0].winfo_ismapped(), "Close button is clipped"
+        top.destroy()
+    finally:
+        app.destroy()
