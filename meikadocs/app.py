@@ -606,56 +606,55 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
-        ttk.Label(bar, text="Find:").pack(side="left")
+        bar.columnconfigure(0, weight=1)          # the search entry absorbs the width
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *_: self.refresh_matches())
         self.search_count_var = tk.StringVar(value="")
         self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=18)
         self._tip(self.search_entry,
-                  "Search paragraph text or type a paragraph number").pack(
-                      side="left", padx=(4, 4))
+                  "Search paragraph text or type a paragraph number").grid(
+                      row=0, column=0, sticky="ew", padx=(0, 4))
         self.search_entry.bind("<Return>", lambda *_: self.find_next(1))
         self.search_entry.bind("<Shift-Return>", lambda *_: self.find_next(-1))
-        ttk.Label(bar, textvariable=self.search_count_var, width=8).pack(side="left", padx=(0, 4))
-        self._tip(ttk.Button(bar, text="◀", width=3,
+        ttk.Label(bar, textvariable=self.search_count_var, width=8).grid(
+            row=0, column=1, padx=(0, 4))
+        self._tip(ttk.Button(bar, text="◀", width=2,
                              command=lambda: self.find_next(-1)),
-                  "Previous match (or press Enter in Find for next)"
-                  ).pack(side="left")
-        self._tip(ttk.Button(bar, text="▶", width=3,
+                  "Previous match (or Shift+Enter in Find)").grid(row=0, column=2)
+        self._tip(ttk.Button(bar, text="▶", width=2,
                              command=lambda: self.find_next(1)),
-                  "Next match").pack(side="left")
+                  "Next match (or Enter in Find)").grid(row=0, column=3)
 
         self.preview_zoom_var = tk.IntVar(value=9)
         self.zoom_out_btn = self._tip(
             ttk.Button(bar, text="-", width=2,
                        command=lambda: self.change_preview_zoom(-1)),
             "Make the preview text smaller")
-        self.zoom_out_btn.pack(side="left", padx=(12, 2))
+        self.zoom_out_btn.grid(row=0, column=4, padx=(12, 2))
         self.zoom_in_btn = self._tip(
             ttk.Button(bar, text="+", width=2,
                        command=lambda: self.change_preview_zoom(1)),
             "Make the preview text larger")
-        self.zoom_in_btn.pack(side="left")
+        self.zoom_in_btn.grid(row=0, column=5)
 
-        ttk.Label(bar, text="Insert:").pack(side="left", padx=(12, 4))
         self.place_var = tk.StringVar(value="after")
         self.place_box = self._tip(
             ttk.Combobox(bar, textvariable=self.place_var,
                          values=("after", "before", "replace"), width=8, state="readonly"),
             "Insert new content after or before the clicked paragraph; choose Replace to overwrite the clicked paragraph")
-        self.place_box.pack(side="left")
+        self.place_box.grid(row=0, column=6, padx=(12, 8))
         self.fold_var = tk.BooleanVar(value=False)
         self.fold_check = self._tip(
             ttk.Checkbutton(bar, text="Fold code", variable=self.fold_var,
                             command=self._on_fold_changed),
             "Collapse inserted code blocks in this preview only")
-        self.fold_check.pack(side="left", padx=(10, 0))
+        self.fold_check.grid(row=0, column=7, padx=(0, 8))
         self.skip_var = tk.BooleanVar(value=False)
         self.skip_check = self._tip(
             ttk.Checkbutton(bar, text="Hide blank", variable=self.skip_var,
                             command=self.rebuild_preview),
             "Hide empty paragraphs in this preview only")
-        self.skip_check.pack(side="left", padx=(8, 0))
+        self.skip_check.grid(row=0, column=8)
 
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))

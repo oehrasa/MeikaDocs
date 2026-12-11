@@ -1,6 +1,4 @@
 """Recent documents in the More menu, persisted in settings."""
-import os
-
 from meikadocs.settings import load_settings
 from test_engine import make_docx
 from test_editor_advanced import ready_app
