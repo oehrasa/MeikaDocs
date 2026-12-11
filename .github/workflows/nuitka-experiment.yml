@@ -40,11 +40,11 @@ jobs:
             --company-name=oehrasa --product-name=MeikaDocs \
             insert_code_gui.py
       - name: Benchmark (2,000 paragraphs)
-        run: xvfb-run -a dist-nuitka/insert_code_gui.dist/insert_code_gui --bench
+        run: xvfb-run -a dist-nuitka/insert_code_gui.dist/insert_code_gui.bin --bench
       - name: Size and smoke test
         run: |
           du -sh dist-nuitka/insert_code_gui.dist
-          xvfb-run -a timeout 8 dist-nuitka/insert_code_gui.dist/insert_code_gui || test $? -eq 124
+          xvfb-run -a timeout 8 dist-nuitka/insert_code_gui.dist/insert_code_gui.bin || test $? -eq 124
       - uses: actions/upload-artifact@v4
         with:
           name: MeikaDocs-nuitka
