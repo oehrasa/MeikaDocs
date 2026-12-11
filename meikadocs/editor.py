@@ -1393,7 +1393,6 @@ class EditorMixin:
         top = tk.Toplevel(self)
         self._bind_escape(top)
         top.title("Editor settings")
-        top.geometry("400x340")
         top.transient(self)
         frame = ttk.LabelFrame(top, text=" Editor ", padding=10)
         frame.pack(fill="x", padx=10, pady=10)

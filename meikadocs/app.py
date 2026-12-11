@@ -34,6 +34,7 @@ from meikadocs.widgets import Tooltip  # noqa: E402
 from meikadocs.pdf_view import PdfViewMixin, _remove_noise_occurrences  # noqa: E402
 from meikadocs.preview import PreviewMixin  # noqa: E402
 from meikadocs.languages import LANGUAGES  # noqa: E402
+from meikadocs.language_colors import DEFAULT_LANGUAGE_COLOR, LANGUAGE_COLORS, ensure_contrast  # noqa: E402
 from meikadocs.editor import EditorMixin  # noqa: E402
 
 # compatibility facade: tests and launchers import these from insert_code_gui
@@ -962,6 +963,25 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             return value if value.startswith("#") else "#" + value
         return "#" + engine.color_for(Token.Keyword, self._preview_theme_colors())
 
+    def _manual_code_label_color(self):
+        """The user's explicit label colour, or None for auto (per language)."""
+        var = getattr(self, "code_label_color_var", None)
+        value = ((var.get() if var is not None else "auto") or "auto").strip()
+        if value.lower() == "auto":
+            return None
+        return value if value.startswith("#") else "#" + value
+
+    def _language_label_color(self, language):
+        """Language identity colour (Linguist), contrast-adjusted; manual setting wins."""
+        base = self._manual_code_label_color()
+        if base is None:
+            base = LANGUAGE_COLORS.get((language or "").lower(), DEFAULT_LANGUAGE_COLOR)
+        try:
+            background = self.preview.cget("background")
+        except Exception:
+            background = "#FFFFFF"
+        return ensure_contrast(base, background)
+
     def _update_code_label_button(self):
         button = getattr(self, "code_label_button", None)
         if button is not None:
@@ -1033,7 +1053,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    lmargin1=10, lmargin2=10)
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
-        self.preview.tag_configure("codelabel", foreground=self._code_label_color())
+        manual = self._manual_code_label_color()
+        self.preview.tag_configure("codelabel", foreground=manual or pal["lang"])
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],
                                highlightcolor=pal["focus_ring"])

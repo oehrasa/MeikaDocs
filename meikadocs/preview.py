@@ -255,6 +255,7 @@ class PreviewMixin:
         # one pass per code block: its language label and whether it is "likely" (not certain)
         code_tokens = {}
         block_lang = {}
+        block_language = {}
         likely_start = set()
         i = 0
         while i < len(self.rows):
@@ -273,6 +274,7 @@ class PreviewMixin:
                 except SyntaxError:
                     label += " (unparsed)"       # broken indent or an incomplete suite
             block_lang[self.rows[start][0]] = label
+            block_language[self.rows[start][0]] = language
             if any(scores.get(self.rows[k][0], 1.0) < 1.0 for k in range(start, i)):
                 likely_start.add(self.rows[start][0])
             if self.preview_highlight_var.get():
@@ -301,7 +303,11 @@ class PreviewMixin:
                     lang = block_lang.get(idx)
                     self.preview.insert("end", "[CODE BLOCK · %d lines" % (j - i), "codelabel")
                     if lang:
-                        self.preview.insert("end", " · " + lang, "lang")
+                        raw = block_language.get(idx, "")
+                        tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw)
+                        self.preview.tag_configure(
+                            tag, foreground=self._language_label_color(raw))
+                        self.preview.insert("end", " · " + lang, tag)
                     self.preview.insert(
                         "end", "] (%sclick to expand)\n"
                         % ("likely, " if idx in likely_start else ""), "codelabel")

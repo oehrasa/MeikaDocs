@@ -1,0 +1,36 @@
+# CodeRabbit reviews
+
+We use the [CodeRabbit CLI](https://docs.coderabbit.ai/) as an extra review pass
+on bigger batches. It is advisory: every finding is verified before it is acted
+on, and it never replaces the test suite.
+
+## Commands
+
+```bash
+# review the working tree (staged, unstaged and untracked)
+coderabbit review --uncommitted --include-untracked
+
+# review what was committed since a known-good point
+coderabbit review --committed --base-commit <sha>
+```
+
+It uses the free CLI allowance, so run it once per meaningful batch, not per
+commit.
+
+## Triage policy
+
+1. Reproduce or verify each finding in the code or with a test.
+2. If it is real: write a failing test, apply the smallest fix, run the full suite.
+3. If it is wrong: say why (evidence), do not change the code.
+4. Never apply a suggestion blindly, especially ones that change behaviour.
+
+## History
+
+| Date | Range | Outcome |
+|---|---|---|
+| 2026-12-05 | Round 8 batch | 13 findings, all triaged and fixed |
+| 2026-12-11 | preview/label batch (uncommitted) | 2 minor findings fixed (Auto toggle, clipped Close button); 1 unverified finding about `AGENTS.md` refuted (it stays untracked and local) |
+
+The second review covered the working tree *before* the follow-up commit, so it
+is not automatically "caught up" with later commits. Run the `--committed`
+command when a fresh pass over the final range is needed.

@@ -151,21 +151,28 @@ def test_icon_glyphs_are_hidden_in_display_text():
     assert display_text("normal text") == "normal text"
 
 
-def test_code_label_colour_defaults_to_the_theme_and_can_be_overridden(tmp_path):
-    from pygments.token import Token
-    from meikadocs.engine import document as engine_mod
+def test_language_label_colours_are_distinct_and_manual_override_wins(tmp_path):
+    from meikadocs.language_colors import contrast
     from meikadocs.settings import load_settings
     app = _docx_with_code(tmp_path)
     try:
         app.code_label_auto_var.set(True)
         app.code_label_color_var.set("auto")
         app._on_code_label_color()
-        expected = "#" + engine_mod.color_for(Token.Keyword, app._preview_theme_colors())
-        assert app.preview.tag_cget("codelabel", "foreground").upper() == expected.upper()
+        background = app.preview.cget("background")
+        colours = {language: app._language_label_color(language)
+                   for language in ("python", "html", "bash")}
+        assert len(set(colours.values())) == 3, colours
+        for colour in colours.values():
+            assert contrast(colour, background) >= 3.0, colour
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        assert app.preview.tag_ranges("lang_python"), "folded label is not tagged with its language"
         app.code_label_auto_var.set(False)
         app.code_label_color_var.set("#123456")
         app._on_code_label_color()
-        assert app.preview.tag_cget("codelabel", "foreground") == "#123456"
+        assert app._language_label_color("python") == "#123456"
         assert load_settings().get("code_label_color") == "#123456"
     finally:
         app.destroy()
@@ -177,11 +184,10 @@ def test_unchecking_auto_freezes_the_current_theme_colour(tmp_path):
         app.code_label_auto_var.set(True)
         app.code_label_color_var.set("auto")
         app._on_code_label_color()
-        resolved = app.preview.tag_cget("codelabel", "foreground")
         app.code_label_auto_var.set(False)
         app._on_code_label_color()
         assert app.code_label_color_var.get() != "auto"
-        assert app.code_label_color_var.get().upper() == resolved.upper()
+        assert app._language_label_color("python").upper() == app.code_label_color_var.get().upper()
     finally:
         app.destroy()
 
@@ -198,6 +204,8 @@ def test_editor_settings_dialog_shows_its_close_button(tmp_path):
         close = [w for w in top.winfo_children() if w.winfo_class() == "TButton"
                  and w.cget("text") == "Close"]
         assert close and close[0].winfo_ismapped(), "Close button is clipped"
+        assert top.winfo_width() >= top.winfo_reqwidth(), (top.winfo_width(), top.winfo_reqwidth())
+        assert top.winfo_height() >= top.winfo_reqheight(), (top.winfo_height(), top.winfo_reqheight())
         top.destroy()
     finally:
         app.destroy()

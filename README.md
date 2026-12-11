@@ -302,6 +302,8 @@ python -m pytest tests -q
 
 GitHub Actions runs the same suite on Windows and Linux.
 
+Reviews with CodeRabbit are documented in [docs/coderabbit.md](docs/coderabbit.md).
+
 `scripts/validate_docx.py` checks a generated `.docx` for OOXML structure
 problems (element order, numbering references, `w:sectPr` placement,
 control characters in `w:t`): `python scripts/validate_docx.py output.docx`
