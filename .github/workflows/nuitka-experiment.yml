@@ -23,6 +23,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install nuitka ordered-set zstandard
+      - name: Benchmark (CPython baseline, same runner)
+        run: xvfb-run -a python insert_code_gui.py --bench benchmarks/paras2000.docx
       - name: Build with Nuitka (clang)
         run: |
           SITE=$(python -c "import pymupdf, os; print(os.path.dirname(pymupdf.__file__))")
