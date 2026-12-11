@@ -80,6 +80,7 @@ class EditorMixin:
             "last_doc_dir": self._last_doc_dir,
             "last_code_dir": self._last_code_dir,
             "geometry": self.geometry(),
+            "recent_documents": getattr(self, "recent_documents", []),
         })
 
     def on_drop(self, event):

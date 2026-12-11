@@ -56,3 +56,16 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Coverage report
         run: python -m pytest tests -q --cov=meikadocs --cov-report=term-missing:skip-covered
+      - name: Startup measurement (reported, generous guard)
+        run: |
+          xvfb-run -a python - <<'PY'
+          import time
+          started = time.perf_counter()
+          from meikadocs.app import App
+          app = App()
+          app.update()
+          elapsed = (time.perf_counter() - started) * 1000
+          app.destroy()
+          print("startup: %.0f ms" % elapsed)
+          assert elapsed < 15000, elapsed
+          PY

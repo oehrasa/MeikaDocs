@@ -484,6 +484,7 @@ class PdfViewMixin:
             self.history.clear()
             self.redo_stack.clear()
         self.refresh()
+        self._remember_recent(path)
 
     def _open_document(self, path, keep_history=None):
         path = path.strip()

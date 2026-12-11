@@ -316,11 +316,13 @@ class PreviewMixin:
             else:
                 label, tag = " ".join(text.split()), None
             if idx in code_tokens:
+                band = self.preview.index("end-1c")
                 for value, ttype in code_tokens[idx]:
                     self.preview.insert("end", value, self._preview_token_tag(ttype))
                 if idx in block_lang:
                     self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
                 self.preview.insert("end", "\n")
+                self.preview.tag_add("codeband", band, "end-1c")
                 i += 1
                 continue
             if style.startswith("Heading"):
@@ -330,7 +332,10 @@ class PreviewMixin:
                 tag = "h_" + (info.get("num_id") or "none")
             if idx in block_lang:
                 label += "  [%s]" % block_lang[idx]
+            band = self.preview.index("end-1c")
             self.preview.insert("end", label + "\n", tag)
+            if idx in self.code_flags:
+                self.preview.tag_add("codeband", band, "end-1c")
             i += 1
         self.refresh_matches()
         self._apply_current()
@@ -338,7 +343,23 @@ class PreviewMixin:
         self.preview.tag_raise("sel")           # heading tags are created in this pass
         self._update_context()
 
-    def _rebuild_preview_keeping_view(self):
+    def _rebuild_preview_keeping_view(self, anchor=None):
+        """Rebuild, keeping `anchor` (a body index) at the same screen offset.
+
+        Without an anchor the top fraction is kept, which "snaps" when a folded
+        block expands or collapses; with it the clicked block stays put."""
+        if anchor is not None and anchor in self.display_rows:
+            line_before = self.display_rows.index(anchor) + 1
+            try:
+                top_before = int(self.preview.index("@0,0").split(".")[0])
+            except Exception:
+                top_before = 1
+            offset = line_before - top_before
+            self.rebuild_preview()
+            if anchor in self.display_rows:
+                line_after = self.display_rows.index(anchor) + 1
+                self.preview.yview("%d.0" % max(1, line_after - offset))
+            return
         view = self.preview.yview()
         self.rebuild_preview()
         self.after_idle(lambda: self.preview.yview("moveto", view[0]))
@@ -346,14 +367,16 @@ class PreviewMixin:
     def on_preview_click(self, event):
         line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
         if line in self.folded_rows:
-            self.expanded_blocks.add(self.folded_rows[line])
-            self._rebuild_preview_keeping_view()
+            anchor = self.folded_rows[line]
+            self.expanded_blocks.add(anchor)
+            self._rebuild_preview_keeping_view(anchor=anchor)
             return
         if (self.fold_var.get() and 1 <= line <= len(self.display_rows)
                 and self.display_rows[line - 1] in self.expanded_blocks
                 and self.display_rows[line - 1] in self.code_flags):
-            self.expanded_blocks.discard(self.display_rows[line - 1])
-            self._rebuild_preview_keeping_view()
+            anchor = self.display_rows[line - 1]
+            self.expanded_blocks.discard(anchor)
+            self._rebuild_preview_keeping_view(anchor=anchor)
             return
         if self._click_in_blank_area(event, line):
             self.deselect()
@@ -508,6 +531,24 @@ class PreviewMixin:
         text = "\n".join(self.rows[i][1] for i in range(start, min(start + count, len(self.rows))))
         return self._copy_text(text, "code block #%d" % start)
 
+    def _on_preview_enter(self, event=None):
+        """Enter expands/collapses the folded block under the caret."""
+        try:
+            line = int(self.preview.index("insert").split(".")[0])
+        except Exception:
+            return "break"
+        if line in self.folded_rows:
+            anchor = self.folded_rows[line]
+            self.expanded_blocks.add(anchor)
+            self._rebuild_preview_keeping_view(anchor=anchor)
+        elif 1 <= line <= len(self.display_rows):
+            anchor = self.display_rows[line - 1]
+            if (self.fold_var.get() and anchor in self.expanded_blocks
+                    and anchor in self.code_flags):
+                self.expanded_blocks.discard(anchor)
+                self._rebuild_preview_keeping_view(anchor=anchor)
+        return "break"
+
     def _on_preview_motion(self, event=None):
         """The selected paragraph follows the caret (keyboard navigation without stealing keys)."""
         if getattr(event, "keysym", "") not in self._PREVIEW_MOTION:
@@ -564,6 +605,8 @@ class PreviewMixin:
         self.hit_pos = -1
         needle = self.search_var.get().strip().lower()
         if not needle:
+            if getattr(self, "search_count_var", None) is not None:
+                self.search_count_var.set("")
             return
         for line, idx in enumerate(self.display_rows, start=1):
             _, text, image = self.rows[idx]
@@ -571,9 +614,16 @@ class PreviewMixin:
             if needle in label or needle == str(idx):
                 self.preview.tag_add("match", "%d.0" % line, "%d.end" % line)
                 self.search_hits.append(idx)
+        if getattr(self, "search_count_var", None) is not None:
+            self.search_count_var.set(
+                "%d of %d" % (self.hit_pos + 1, len(self.search_hits))
+                if self.hit_pos >= 0 else "%d match%s" % (len(self.search_hits),
+                                                          "" if len(self.search_hits) == 1 else "es"))
 
     def find_next(self, step):
         if not self.search_hits:
             return
         self.hit_pos = (self.hit_pos + step) % len(self.search_hits)
         self.select_row(self.search_hits[self.hit_pos], scroll=True)
+        if getattr(self, "search_count_var", None) is not None:
+            self.search_count_var.set("%d of %d" % (self.hit_pos + 1, len(self.search_hits)))

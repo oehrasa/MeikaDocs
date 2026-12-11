@@ -62,7 +62,7 @@ PREVIEW_LIGHT_COLORS = {
     "match_bg": "#FFF2A8", "current_bg": "#DDEBF7", "multi_bg": "#D5F5D5",
     "code": "#1A5FB4", "lang": "#888888",
     "sel_bg": "#8AB8E6", "sel_fg": "#000000", "sel_inactive": "#C9DDF2",
-    "focus_border": "#D0D0D0", "focus_ring": "#1A5FB4",
+    "focus_border": "#D0D0D0", "focus_ring": "#1A5FB4", "code_band": "#F7F7F7",
     "headings": ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#e5a50a", "#3584e4"],
 }
 PREVIEW_DARK_COLORS = {
@@ -71,7 +71,7 @@ PREVIEW_DARK_COLORS = {
     "match_bg": "#5A4A00", "current_bg": "#264F78", "multi_bg": "#2D4A2D",
     "code": "#9CDCFE", "lang": "#8A8A8A",
     "sel_bg": "#3A6EA5", "sel_fg": "#FFFFFF", "sel_inactive": "#2A2A2A",
-    "focus_border": "#3A3A3A", "focus_ring": "#6CB6FF",
+    "focus_border": "#3A3A3A", "focus_ring": "#6CB6FF", "code_band": "#252526",
     "headings": ["#6CB6FF", "#FF8A8A", "#7EE787", "#D2A8FF", "#E3B341", "#79C0FF"],
 }
 
@@ -174,12 +174,15 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.context_lines_var = tk.IntVar(value=2)
         self._configure_editor_tags()
         self._apply_editor_settings()
+        self._rebuild_recent_menu()
         self.rebuild_preview()
         try:
             self.preview_zoom_var.set(int(saved.get("preview_zoom", 9)))
         except (TypeError, ValueError):
             self.preview_zoom_var.set(9)
         self._apply_preview_zoom()
+        self.recent_documents = [p for p in saved.get("recent_documents", [])
+                                 if isinstance(p, str)]
         self._last_doc_dir = saved.get("last_doc_dir") or None
         self._last_code_dir = saved.get("last_code_dir") or None
         self._restore_view(saved)
@@ -355,6 +358,37 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    font=("TkDefaultFont", size, "bold"))
         for tag in ("match", "current", "multi"):
             self.preview.tag_configure(tag, font=("TkDefaultFont", size))
+
+    RECENT_LIMIT = 5
+
+    def _remember_recent(self, path):
+        path = os.path.abspath(path)
+        recent = [p for p in getattr(self, "recent_documents", []) if p != path]
+        recent.insert(0, path)
+        self.recent_documents = recent[:self.RECENT_LIMIT]
+        self.save_settings()
+        self._rebuild_recent_menu()
+
+    def _clear_recent(self):
+        self.recent_documents = []
+        self.save_settings()
+        self._rebuild_recent_menu()
+
+    def _rebuild_recent_menu(self):
+        menu = getattr(self, "recent_menu", None)
+        if menu is None:
+            return
+        menu.delete(0, "end")
+        recent = getattr(self, "recent_documents", [])
+        if not recent:
+            menu.add_command(label="No recent documents", state="disabled")
+            return
+        for path in recent:
+            menu.add_command(
+                label="%s  (%s)" % (os.path.basename(path), os.path.dirname(path) or "."),
+                command=lambda p=path: self._open_document(p))
+        menu.add_separator()
+        menu.add_command(label="Clear recent documents", command=self._clear_recent)
 
     def show_about(self):
         top = tk.Toplevel(self)
@@ -575,11 +609,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         ttk.Label(bar, text="Find:").pack(side="left")
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *_: self.refresh_matches())
-        self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=22)
+        self.search_count_var = tk.StringVar(value="")
+        self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=18)
         self._tip(self.search_entry,
                   "Search paragraph text or type a paragraph number").pack(
                       side="left", padx=(4, 4))
         self.search_entry.bind("<Return>", lambda *_: self.find_next(1))
+        self.search_entry.bind("<Shift-Return>", lambda *_: self.find_next(-1))
+        ttk.Label(bar, textvariable=self.search_count_var, width=8).pack(side="left", padx=(0, 4))
         self._tip(ttk.Button(bar, text="◀", width=3,
                              command=lambda: self.find_next(-1)),
                   "Previous match (or press Enter in Find for next)"
@@ -662,6 +699,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         # read-only, but still selectable and copyable (state stays normal; edits are blocked)
         self.preview.bind("<Key>", self._preview_readonly_key)
         self.preview.bind("<KeyRelease>", self._on_preview_motion)
+        self.preview.bind("<Return>", self._on_preview_enter)
         self.preview.bind("<ButtonRelease-1>", self._update_preview_selection_status)
         for sequence in ("<<Paste>>", "<<Cut>>", "<<PasteSelection>>"):
             self.preview.bind(sequence, self._preview_block_edit)
@@ -675,6 +713,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview_menu.add_command(label="Not code", command=self._mark_preview_not_code)
         self.preview_menu.add_command(label="Deselect (Esc)", command=self.deselect)
         self.preview_menu.add_separator()
+        self.preview_menu.add_command(label="Edit block (open in code box)", command=self.edit_code_block)
         self.preview_menu.add_command(label="Normalize this block…", command=self.normalize_current_block)
         self.preview_menu.add_command(label="Replace", command=self.replace_normalized_block)
         self.preview_menu.add_separator()
@@ -828,6 +867,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             "More actions: Preview colors, Refresh, Undo/Redo, Open the result, "
             "Restore, Replace, Help, About")
         self.more_btn.grid(row=0, column=4, sticky="ew", padx=(0, 6))
+        self.more_menu.add_separator()
+        self.recent_menu = tk.Menu(self.more_menu, tearoff=0)
+        self.more_menu.add_cascade(label="Recent documents", menu=self.recent_menu)
         self.quit_btn = self._tip(ttk.Button(f, text="Quit", command=self.destroy),
                                   "Close the tool")
         self.quit_btn.grid(row=0, column=5, sticky="ew")
@@ -924,6 +966,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.tag_configure("code", foreground=pal["code"],
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
+        self.preview.tag_configure("codeband", background=pal["code_band"])
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],
                                highlightcolor=pal["focus_ring"])
