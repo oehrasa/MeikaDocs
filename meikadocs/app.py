@@ -56,6 +56,12 @@ except ImportError:  # drag & drop simply stays disabled
 # IDLE-like editor colours, applied through Pygments token types.
 
 
+# monospace families, including CJK-capable ones for Chinese/Japanese/Korean text
+FONT_CHOICES = ["Consolas", "Courier New", "DejaVu Sans Mono", "Liberation Mono", "Menlo",
+                "Noto Sans Mono CJK SC", "Noto Sans Mono CJK TC", "Sarasa Mono SC",
+                "WenQuanYi Micro Hei Mono", "Microsoft YaHei UI", "MS Gothic",
+                "Times New Roman", "Monospace"]
+
 PREVIEW_LIGHT_COLORS = {
     "bg": "#FFFFFF", "fg": "#000000", "insert": "#000000",
     "gutter": "#888888", "image": "#8A5000", "blank": "#AAAAAA",
@@ -757,9 +763,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         ttk.Label(f, text="Font:").grid(row=0, column=2, sticky="w", padx=(12, 4))
         self.font_var = tk.StringVar(value=default_font())
         self._tip(ttk.Combobox(f, textvariable=self.font_var, width=16,
-                               values=["Consolas", "Courier New", "DejaVu Sans Mono",
-                                       "Liberation Mono", "Menlo", "Times New Roman",
-                                       "Monospace"]),
+                               values=FONT_CHOICES),
                   "Font used for inserted code").grid(row=0, column=3)
 
         ttk.Label(f, text="Size:").grid(row=0, column=4, sticky="w", padx=(12, 4))

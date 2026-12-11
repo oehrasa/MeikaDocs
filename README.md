@@ -203,6 +203,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Tooltips / Help:** hover a control for a short explanation, or open **More… → Help / shortcuts** / **About…** for the full list and version.
 - **Log:** the latest message appears in **Output**; **Log…** opens the full session history with **Clear** and **Copy**.
 - **Preview zoom:** the `−` / `+` buttons next to Find; the size is remembered.
+- **Chinese / Japanese / Korean text:** UTF-8 text round-trips and Chinese identifiers are valid Python; for the code box pick a CJK-capable monospace font (Noto Sans Mono CJK, Sarasa Mono, WenQuanYi, YaHei, MS Gothic). The interface itself is English only, and PDF import needs a PDF with real embedded text.
 - **Presets:** **Export preset** / **Import preset** save and load theme, font, language, size, background and backup mode as JSON.
 - **Remembered view:** the fold/hide-blank checkboxes, window size and pane split are restored on the next launch. **Reset settings** clears them all.
 - **Undo after restart:** the Undo list is rebuilt from `backups/` on launch.
