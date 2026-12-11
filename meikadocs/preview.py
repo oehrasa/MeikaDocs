@@ -291,7 +291,6 @@ class PreviewMixin:
         i = 0
         while i < len(self.rows):
             idx, text, image = self.rows[i]
-            band_start = self.preview.index("end-1c") if idx in self.code_flags else None
             starts_block = (i == 0 or self.rows[i - 1][0] not in self.code_flags)
             if (self.fold_var.get() and idx in self.code_flags and starts_block):
                 j = i
@@ -299,18 +298,15 @@ class PreviewMixin:
                     j += 1
                 if idx not in self.expanded_blocks:
                     add_prefix(idx)
+                    band_start = self.preview.index("end-1c") if idx in self.code_flags else None
                     self.folded_rows[len(self.display_rows)] = idx
                     lang = block_lang.get(idx)
-                    self.preview.insert("end", "[CODE BLOCK · %d lines" % (j - i), "codelabel")
-                    if lang:
-                        raw = block_language.get(idx, "")
-                        tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw)
-                        self.preview.tag_configure(
-                            tag, foreground=self._language_label_color(raw))
-                        self.preview.insert("end", " · " + lang, tag)
+                    raw = block_language.get(idx, "")
+                    tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw or "text")
+                    self.preview.tag_configure(tag, foreground=self._language_label_color(raw))
                     self.preview.insert(
-                        "end", "] (%sclick to expand)\n"
-                        % ("likely, " if idx in likely_start else ""), "codelabel")
+                        "end", "[%s] CODE BLOCK · %d lines (%sclick to expand)\n"
+                        % (lang or "text", j - i, "likely, " if idx in likely_start else ""), tag)
                     if band_start is not None:
                         self.preview.tag_add("codeband", band_start, "end-1c")
                     i = j
@@ -318,7 +314,11 @@ class PreviewMixin:
             if self.skip_var.get() and not image and not text.strip():
                 i += 1
                 continue
+            if text == "<sectPr>":
+                i += 1
+                continue
             add_prefix(idx)
+            band_start = self.preview.index("end-1c") if idx in self.code_flags else None
             info = self.para_info.get(idx, {})
             style = info.get("style") or ""
             if image:
@@ -615,14 +615,21 @@ class PreviewMixin:
             self.context_full[0] += "  (%d selected)" % length
         self._render_context()
 
+    def _update_search_count(self, text):
+        if getattr(self, "search_count_var", None) is None:
+            return
+        self.search_count_var.set(text)
+        label = getattr(self, "search_count_label", None)
+        if label is not None:
+            label.grid() if text else label.grid_remove()
+
     def refresh_matches(self):
         self.preview.tag_remove("match", "1.0", "end")
         self.search_hits = []
         self.hit_pos = -1
         needle = self.search_var.get().strip().lower()
         if not needle:
-            if getattr(self, "search_count_var", None) is not None:
-                self.search_count_var.set("")
+            self._update_search_count("")
             return
         for line, idx in enumerate(self.display_rows, start=1):
             _, text, image = self.rows[idx]
@@ -630,16 +637,14 @@ class PreviewMixin:
             if needle in label or needle == str(idx):
                 self.preview.tag_add("match", "%d.0" % line, "%d.end" % line)
                 self.search_hits.append(idx)
-        if getattr(self, "search_count_var", None) is not None:
-            self.search_count_var.set(
-                "%d of %d" % (self.hit_pos + 1, len(self.search_hits))
-                if self.hit_pos >= 0 else "%d match%s" % (len(self.search_hits),
-                                                          "" if len(self.search_hits) == 1 else "es"))
+        self._update_search_count(
+            "%d of %d" % (self.hit_pos + 1, len(self.search_hits))
+            if self.hit_pos >= 0 else "%d match%s" % (len(self.search_hits),
+                                                      "" if len(self.search_hits) == 1 else "es"))
 
     def find_next(self, step):
         if not self.search_hits:
             return
         self.hit_pos = (self.hit_pos + step) % len(self.search_hits)
         self.select_row(self.search_hits[self.hit_pos], scroll=True)
-        if getattr(self, "search_count_var", None) is not None:
-            self.search_count_var.set("%d of %d" % (self.hit_pos + 1, len(self.search_hits)))
+        self._update_search_count("%d of %d" % (self.hit_pos + 1, len(self.search_hits)))

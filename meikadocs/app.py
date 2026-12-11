@@ -629,8 +629,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                       row=0, column=0, sticky="ew", padx=(0, 4))
         self.search_entry.bind("<Return>", lambda *_: self.find_next(1))
         self.search_entry.bind("<Shift-Return>", lambda *_: self.find_next(-1))
-        ttk.Label(bar, textvariable=self.search_count_var, width=8).grid(
-            row=0, column=1, padx=(0, 4))
+        self.search_count_label = ttk.Label(bar, textvariable=self.search_count_var, width=8)
+        self.search_count_label.grid(row=0, column=1, padx=(0, 4))
+        self.search_count_label.grid_remove()      # no space until there is a search
         self._tip(ttk.Button(bar, text="◀", width=2,
                              command=lambda: self.find_next(-1)),
                   "Previous match (or Shift+Enter in Find)").grid(row=0, column=2)
@@ -973,14 +974,19 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def _language_label_color(self, language):
         """Language identity colour (Linguist), contrast-adjusted; manual setting wins."""
-        base = self._manual_code_label_color()
-        if base is None:
-            base = LANGUAGE_COLORS.get((language or "").lower(), DEFAULT_LANGUAGE_COLOR)
+        manual = self._manual_code_label_color()
         try:
             background = self.preview.cget("background")
         except Exception:
             background = "#FFFFFF"
-        return ensure_contrast(base, background)
+        cache = getattr(self, "_lang_label_cache", None)
+        if cache is None:
+            cache = self._lang_label_cache = {}
+        key = (language, background, manual)
+        if key not in cache:
+            base = manual or LANGUAGE_COLORS.get((language or "").lower(), DEFAULT_LANGUAGE_COLOR)
+            cache[key] = ensure_contrast(base, background)
+        return cache[key]
 
     def _update_code_label_button(self):
         button = getattr(self, "code_label_button", None)
@@ -1020,10 +1026,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             if value:
                 token_rgb.append(tuple(int(value[i:i + 2], 16) for i in (0, 2, 4)))
 
+        from meikadocs.language_colors import LANGUAGE_COLORS
+        others = list(token_rgb) + [tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+                                    for c in LANGUAGE_COLORS.values()]
+
         def far(hex_color):
             rgb = tuple(int(hex_color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
-            return all(sum((a - b) ** 2 for a, b in zip(rgb, token)) >= 60 ** 2
-                       for token in token_rgb)
+            return all(sum((a - b) ** 2 for a, b in zip(rgb, other)) >= 60 ** 2
+                       for other in others)
         kept = [color for color in base if far(color)]
         return kept or base
 
@@ -1049,8 +1059,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.tag_configure("code", foreground=pal["code"],
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
-        self.preview.tag_configure("codeband", background=pal["code_band"],
-                                   lmargin1=10, lmargin2=10)
+        self.preview.tag_configure("codeband", background=pal["code_band"])
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
         manual = self._manual_code_label_color()

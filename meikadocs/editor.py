@@ -1419,7 +1419,7 @@ class EditorMixin:
         ttk.Label(frame, text="Code block label:").grid(row=8, column=0, sticky="w", pady=(8, 0))
         colour = ttk.Frame(frame)
         colour.grid(row=8, column=1, sticky="w", pady=(8, 0))
-        self.code_label_button = tk.Button(colour, text="  ", width=2,
+        self.code_label_button = tk.Button(colour, text="Colour…",
                                            command=self._pick_code_label_color)
         self.code_label_button.pack(side="left")
         ttk.Checkbutton(colour, text="Auto (theme)", variable=self.code_label_auto_var,

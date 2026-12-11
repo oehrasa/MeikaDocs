@@ -98,11 +98,15 @@ Only if activation fails should you call them by full path, e.g.
 
 ### Prebuilt app (no Python needed)
 
-1. Download the `MeikaDocs` bundle for your OS from the Releases page.
-2. Unzip it and keep the whole folder together.
+1. Download the asset for your OS from the Releases page:
+   - Windows: `MeikaDocs-Setup-<version>-windows-x64.exe` (installer) or `MeikaDocs-windows-x64.zip` (portable)
+   - Linux: `MeikaDocs-x86_64.AppImage`, or `MeikaDocs-linux-x64.tar.gz`
+     (use the `-legacy` archive on older distributions)
+   - macOS: `MeikaDocs-macos-arm64.zip`
+2. Unzip the archive (keep the folder together), or run the installer / AppImage.
 3. Run it:
-   - Windows: `MeikaDocs.exe`
-   - Linux: `./MeikaDocs` (`chmod +x` if needed)
+   - Windows: `MeikaDocs` from the Start menu, or `MeikaDocs.exe` in the unzipped folder
+   - Linux: `./MeikaDocs-x86_64.AppImage` or `./MeikaDocs/MeikaDocs` (`chmod +x` if needed)
    - macOS: `MeikaDocs.app`
 
 Nothing else to install: Python and the dependencies are inside the bundle.
@@ -134,6 +138,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 **Read and navigate the preview**
 - Plain-text preview with paragraph numbers, search, click-to-select and font zoom
 - Code blocks are highlighted in the preview; fold them (click a folded block to expand) while keeping your scroll position
+- Folded code labels show their language and use its identity colour (GitHub Linguist)
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
 - Opt-in page preview rendered through headless LibreOffice
@@ -339,6 +344,8 @@ build_bundle.bat           # Windows
 ```
 
 Output: `dist/MeikaDocs/` (onedir; ~200 MB, mostly Tk, PyMuPDF, Pillow and Pygments).
+CI also builds the Windows installer (`installer/`) and the Linux AppImage
+(`packaging/appimage/`) and attaches them to each release.
 Unsigned builds trigger SmartScreen (Windows) or Gatekeeper (macOS) warnings. To sign, set
 `WINDOWS_CERT_FILE` (+ `WINDOWS_CERT_PASSWORD`) for `signtool`, or `APPLE_SIGN_IDENTITY`
 (+ `APPLE_NOTARY_PROFILE`) on macOS; Linux bundles get a SHA256 (and optional GPG) signature.

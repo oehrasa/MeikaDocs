@@ -1835,6 +1835,8 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
                         ilvl = int(node.get(qn("w:val")))
             para_info[i] = {"text": text, "image": image, "style": style,
                             "num_id": num_id, "ilvl": ilvl}
+        elif el.tag == qn("w:tbl"):
+            rows.append((i, "[TABLE]", False))
         else:
             rows.append((i, "<%s>" % etree.QName(el).localname, False))
     ranges, noise, members, scores = detect_code_block_ranges(

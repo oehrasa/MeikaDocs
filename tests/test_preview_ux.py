@@ -116,11 +116,50 @@ def test_heading_badge_is_grey_metadata(tmp_path):
         app.destroy()
 
 
-def test_code_band_is_inset(tmp_path):
+def test_code_band_keeps_the_number_column_aligned(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
-        assert int(app.preview.tag_cget("codeband", "lmargin1")) > 0
-        assert int(app.preview.tag_cget("codeband", "lmargin2")) > 0
+        app.update()
+        code_line = next(l for l, idx in enumerate(app.display_rows, 1) if idx in app.code_flags)
+        heading_line = next(l for l, idx in enumerate(app.display_rows, 1)
+                            if (app.para_info.get(idx, {}).get("style") or "").startswith("Heading"))
+        assert app.preview.bbox("%d.0" % code_line)[0] == app.preview.bbox("%d.0" % heading_line)[0]
+    finally:
+        app.destroy()
+
+
+def test_preview_hides_section_properties_and_labels_tables(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        text = app.preview.get("1.0", "end")
+        assert "<sectPr>" not in text, text[-300:]
+        assert "[TABLE]" in text
+    finally:
+        app.destroy()
+
+
+def test_search_count_label_only_takes_space_while_searching(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.update()
+        assert not app.search_count_label.winfo_ismapped()
+        app.search_var.set("def")
+        app.update()
+        assert app.search_count_label.winfo_ismapped()
+        app.search_var.set("")
+        app.update()
+        assert not app.search_count_label.winfo_ismapped()
+    finally:
+        app.destroy()
+
+
+def test_expanded_blocks_reset_when_another_document_opens(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.expanded_blocks.add(1)
+        other = make_docx(tmp_path / "other.docx")
+        app._activate_document(str(other))
+        assert not app.expanded_blocks
     finally:
         app.destroy()
 

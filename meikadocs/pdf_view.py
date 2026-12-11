@@ -475,6 +475,7 @@ class PdfViewMixin:
 
     def _activate_document(self, path, keep_history=False):
         path = os.path.abspath(path)
+        self.expanded_blocks.clear()        # body indexes belong to the previous document
         self.last_output = None
         self._loaded_doc_path = path
         self.doc_var.set(path)
