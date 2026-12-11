@@ -117,3 +117,16 @@ def test_unparsed_python_is_labelled(tmp_path):
     preview = app.preview.get("1.0", "end")
     assert "[python (unparsed)]" in preview, preview
     app.destroy()
+
+
+def test_folded_likely_block_says_likely_instead_of_a_question_mark_prefix(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        app.fold_var.set(True)
+        app.doc_var.set(str(_likely_doc(tmp_path / "likely_fold.docx")))
+        app.refresh(); app.update_idletasks()
+        preview = app.preview.get("1.0", "end")
+        assert "[? CODE BLOCK" not in preview, preview
+        assert "likely" in preview, preview
+    finally:
+        app.destroy()

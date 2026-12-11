@@ -87,3 +87,65 @@ def test_preview_menu_opens_a_block_in_the_editor(tmp_path):
         assert any("edit block" in label.lower() for label in labels), labels
     finally:
         app.destroy()
+
+
+def _rgb(value):
+    value = value.lstrip("#")
+    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _contrast(a, b):
+    def lum(c):
+        parts = []
+        for v in c:
+            v /= 255.0
+            parts.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    la, lb = sorted((lum(_rgb(a)), lum(_rgb(b))), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def test_heading_badge_is_grey_metadata(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        assert app.preview.tag_cget("hbadge", "foreground")
+        heading_line = next(line for line, idx in enumerate(app.display_rows, 1)
+                            if (app.para_info.get(idx, {}).get("style") or "").startswith("Heading"))
+        assert app.preview.tag_nextrange("hbadge", "%d.0" % heading_line, "%d.end" % heading_line)
+    finally:
+        app.destroy()
+
+
+def test_code_band_is_inset(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        assert int(app.preview.tag_cget("codeband", "lmargin1")) > 0
+        assert int(app.preview.tag_cget("codeband", "lmargin2")) > 0
+    finally:
+        app.destroy()
+
+
+def test_heading_colours_do_not_collide_with_token_colours_and_have_contrast(tmp_path):
+    from pygments.token import Token
+    from meikadocs.engine import document as engine_mod
+    app = _docx_with_code(tmp_path)
+    try:
+        palette = app._heading_palette()
+        assert palette
+        tokens = (Token.Keyword, Token.Name.Function, Token.Name.Class,
+                  Token.Literal.String, Token.Literal.Number, Token.Comment)
+        token_colors = [engine_mod.color_for(t, app._preview_theme_colors()) for t in tokens]
+        token_colors = ["#" + c for c in token_colors if c]
+        for heading in palette:
+            for token in token_colors:
+                distance = sum((a - b) ** 2 for a, b in zip(_rgb(heading), _rgb(token))) ** 0.5
+                assert distance >= 40, (heading, token, distance)
+            assert _contrast(heading, app.preview.cget("background")) >= 3.0, heading
+    finally:
+        app.destroy()
+
+
+def test_icon_glyphs_are_hidden_in_display_text():
+    from meikadocs.text_utils import display_text
+    assert display_text("\uec02Bagian 4") == "Bagian 4"
+    assert display_text("normal text") == "normal text"

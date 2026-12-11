@@ -1,4 +1,5 @@
 """Small text helpers shared by the GUI and its dialogs."""
+import unicodedata
 
 
 def _where(item, short=False):
@@ -14,3 +15,8 @@ def _where(item, short=False):
 def _normalize_newlines(text):
     """Normalize CRLF and CR to LF."""
     return str(text).replace(chr(13)+chr(10), chr(10)).replace(chr(13), chr(10))
+
+
+def display_text(text):
+    """Hide icon-font (private use) and format characters that have no visible glyph."""
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Co", "Cf"))

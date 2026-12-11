@@ -5,6 +5,7 @@ from tkinter import messagebox
 
 from meikadocs.engine import document as engine
 from meikadocs.dialogs import BackupDialog, PagePreviewWindow, ReplaceDialog, TableCellDialog
+from meikadocs.text_utils import display_text
 
 
 class PreviewMixin:
@@ -237,7 +238,7 @@ class PreviewMixin:
         self.display_rows = []
         self.folded_rows = {}
 
-        heading_colors = self._preview_palette()["headings"]
+        heading_colors = self._heading_palette()
         seen_lists = {}
         for info in self.para_info.values():
             style = info.get("style") or ""
@@ -288,6 +289,7 @@ class PreviewMixin:
         i = 0
         while i < len(self.rows):
             idx, text, image = self.rows[i]
+            band_start = self.preview.index("end-1c") if idx in self.code_flags else None
             starts_block = (i == 0 or self.rows[i - 1][0] not in self.code_flags)
             if (self.fold_var.get() and idx in self.code_flags and starts_block):
                 j = i
@@ -298,9 +300,11 @@ class PreviewMixin:
                     self.folded_rows[len(self.display_rows)] = idx
                     lang = block_lang.get(idx)
                     self.preview.insert(
-                        "end", "[%sCODE BLOCK · %d lines%s] (click to expand)\n"
-                        % ("? " if idx in likely_start else "", j - i,
-                           (" · " + lang) if lang else ""), "code")
+                        "end", "[CODE BLOCK · %d lines%s] (%sclick to expand)\n"
+                        % (j - i, (" · " + lang) if lang else "",
+                           "likely, " if idx in likely_start else ""), "code")
+                    if band_start is not None:
+                        self.preview.tag_add("codeband", band_start, "end-1c")
                     i = j
                     continue
             if self.skip_var.get() and not image and not text.strip():
@@ -316,26 +320,30 @@ class PreviewMixin:
             else:
                 label, tag = " ".join(text.split()), None
             if idx in code_tokens:
-                band = self.preview.index("end-1c")
                 for value, ttype in code_tokens[idx]:
-                    self.preview.insert("end", value, self._preview_token_tag(ttype))
+                    value = display_text(value)
+                    if value:
+                        self.preview.insert("end", value, self._preview_token_tag(ttype))
                 if idx in block_lang:
                     self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
                 self.preview.insert("end", "\n")
-                self.preview.tag_add("codeband", band, "end-1c")
+                if band_start is not None:
+                    self.preview.tag_add("codeband", band_start, "end-1c")
                 i += 1
                 continue
+            badge = None
             if style.startswith("Heading"):
                 level = style[len("Heading"):] or "?"
-                badge = "  [H%s · N%s]" % (level, info.get("num_id") or "none")
-                label += badge
+                badge = "[H%s · N%s]" % (level, info.get("num_id") or "none")
                 tag = "h_" + (info.get("num_id") or "none")
             if idx in block_lang:
                 label += "  [%s]" % block_lang[idx]
-            band = self.preview.index("end-1c")
-            self.preview.insert("end", label + "\n", tag)
-            if idx in self.code_flags:
-                self.preview.tag_add("codeband", band, "end-1c")
+            self.preview.insert("end", display_text(label), tag)
+            if badge:
+                self.preview.insert("end", "  " + badge, "hbadge")
+            self.preview.insert("end", "\n")
+            if band_start is not None:
+                self.preview.tag_add("codeband", band_start, "end-1c")
             i += 1
         self.refresh_matches()
         self._apply_current()

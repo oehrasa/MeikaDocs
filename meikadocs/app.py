@@ -20,6 +20,7 @@ from tkinter import (colorchooser, messagebox, ttk,
                      font as tkfont)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pygments.token import Token  # noqa: E402
 from meikadocs.engine import document as engine  # noqa: E402
 from meikadocs.settings import (  # noqa: E402
     LAYOUT_VERSION, MARKDOWN_EXTS, VERSION, config_path, default_font, erase_settings,
@@ -69,7 +70,8 @@ PREVIEW_LIGHT_COLORS = {
     "code": "#1A5FB4", "lang": "#888888",
     "sel_bg": "#8AB8E6", "sel_fg": "#000000", "sel_inactive": "#C9DDF2",
     "focus_border": "#D0D0D0", "focus_ring": "#1A5FB4", "code_band": "#F7F7F7",
-    "headings": ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#e5a50a", "#3584e4"],
+    "badge": "#777777",
+    "headings": ["#1a5fb4", "#c01c28", "#26a269", "#813d9c", "#9a6700", "#3584e4"],
 }
 PREVIEW_DARK_COLORS = {
     "bg": "#1E1E1E", "fg": "#D4D4D4", "insert": "#FFFFFF",
@@ -78,6 +80,7 @@ PREVIEW_DARK_COLORS = {
     "code": "#9CDCFE", "lang": "#8A8A8A",
     "sel_bg": "#3A6EA5", "sel_fg": "#FFFFFF", "sel_inactive": "#2A2A2A",
     "focus_border": "#3A3A3A", "focus_ring": "#6CB6FF", "code_band": "#252526",
+    "badge": "#9A9A9A",
     "headings": ["#6CB6FF", "#FF8A8A", "#7EE787", "#D2A8FF", "#E3B341", "#79C0FF"],
 }
 
@@ -947,6 +950,24 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
     def _preview_palette(self):
         return PREVIEW_DARK_COLORS if self._preview_theme_name() == "Dark" else PREVIEW_LIGHT_COLORS
 
+    def _heading_palette(self):
+        """Heading colours that never collide with the active syntax colours."""
+        base = list(self._preview_palette()["headings"])
+        colors = self._preview_theme_colors()
+        token_rgb = []
+        for ttype in (Token.Keyword, Token.Name.Function, Token.Name.Class,
+                      Token.Literal.String, Token.Literal.Number, Token.Comment):
+            value = engine.color_for(ttype, colors)
+            if value:
+                token_rgb.append(tuple(int(value[i:i + 2], 16) for i in (0, 2, 4)))
+
+        def far(hex_color):
+            rgb = tuple(int(hex_color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+            return all(sum((a - b) ** 2 for a, b in zip(rgb, token)) >= 60 ** 2
+                       for token in token_rgb)
+        kept = [color for color in base if far(color)]
+        return kept or base
+
     def _preview_theme_colors(self):
         return engine.THEMES.get(self._preview_theme_name(), engine.THEMES["Editor (Geany-like)"])
 
@@ -969,7 +990,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.tag_configure("code", foreground=pal["code"],
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
-        self.preview.tag_configure("codeband", background=pal["code_band"])
+        self.preview.tag_configure("codeband", background=pal["code_band"],
+                                   lmargin1=10, lmargin2=10)
+        self.preview.tag_configure("hbadge", foreground=pal["badge"],
+                                   font=("TkDefaultFont", 8))
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],
                                highlightcolor=pal["focus_ring"])
