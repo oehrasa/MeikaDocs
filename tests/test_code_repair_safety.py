@@ -1,4 +1,6 @@
 """Flattened Python must not be silently re-scoped: keep the original with a warning."""
+import ast
+
 from code_repair import REPAIR_WARNING, repair_python_indent
 
 def test_call_after_function_keeps_module_scope():
@@ -16,3 +18,10 @@ def test_call_after_class_keeps_module_scope():
     repaired, warnings = repair_python_indent(lines)
     last = [l for l in repaired if l.strip() == "c = C()"][0]
     assert not last.startswith(" "), repaired
+
+
+def test_a_comment_mentioning_the_class_does_not_block_repair():
+    lines = ["class A:", "def m(self):", "return 1", "# A is explained here", "def n(self):", "return 2"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert any("# A is explained here" in line for line in repaired)

@@ -11,6 +11,8 @@ import tokenize
 
 REPAIR_WARNING = "indentation could not be repaired, review manually"
 PASS_WARNING = "added pass at line %d: the suite had only comments"
+ICON_WARNING = "removed icon-font characters, review manually"
+_ICON_PREFIX = re.compile(r"^(\s*)[\ue000-\uf8ff\u200b-\u200f\u202a-\u202e\ufeff]+")
 
 ALIGN_OPENERS = ("else", "elif", "except", "finally")
 TOP_LEVEL = ("def", "class")
@@ -153,6 +155,11 @@ def _assign_levels(statements, lines=None):
                 stack.append("class" if kind == "class" else "block")
                 opened.append(kind)
         elif first in ALIGN_OPENERS:
+            # align with the opener that owns this clause, past any blocks its body opened
+            wanted = {"except": ("try",), "finally": ("try",),
+                      "else": ("if", "for", "while", "try"), "elif": ("if",)}[first]
+            while opened and opened[-1] not in wanted:
+                stack.pop(); opened.pop()
             if stack:
                 stack.pop(); opened.pop()
             levels.append(len(stack))
@@ -270,6 +277,18 @@ def repair_python_indent(lines):
         return original, []                     # already valid; nothing to repair
     except SyntaxError:
         pass
+    cleaned = [_ICON_PREFIX.sub(r"\1", line) for line in original]
+    if cleaned != original:
+        repaired, warnings = _repair_lines(cleaned)
+        if repaired is not None:
+            return repaired, [ICON_WARNING] + warnings
+    repaired, warnings = _repair_lines(original)
+    if repaired is None:
+        return original, [REPAIR_WARNING]
+    return repaired, warnings
+
+
+def _repair_lines(original):
     statements = _statements(original)
     if not statements:
         return original, [REPAIR_WARNING]
@@ -278,11 +297,11 @@ def repair_python_indent(lines):
     _mark_comment_only_suites(statements, levels, warnings)
     repaired = _retry_parse(original, statements, levels)
     if repaired is None:
-        return original, [REPAIR_WARNING]
+        return None, [REPAIR_WARNING]
     parsed = ast.parse(repaired)
     if _swallows_module_scope(original, parsed, statements, levels):
         # flattened input cannot tell whether a line is inside or outside a suite
-        return original, [REPAIR_WARNING]
+        return None, [REPAIR_WARNING]
     return repaired.split("\n"), warnings
 
 
@@ -305,8 +324,8 @@ def _swallows_module_scope(original, parsed, statements=None, levels=None):
         terminated = False
         for j in range(i + 1, len(lines)):
             st = lines[j].strip()
-            if not st:
-                continue
+            if not st or st.startswith("#"):
+                continue                    # comments are not statements
             if m.group(1) == "class":
                 if st.startswith("class "):
                     break

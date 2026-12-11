@@ -187,3 +187,19 @@ def test_local_samples_repair_python_blocks():
     rate = ok / total
     print("local samples: %d/%d python blocks repaired (%.2f)" % (ok, total, rate))
     assert rate >= 0.8
+
+
+def test_icon_font_prefix_is_removed_when_repairing():
+    lines = ["\uec03def f(x):", "\uec03    if x:", "\uec03        return x + 1"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    assert all("\uec03" not in line for line in repaired), repaired
+    assert any("icon" in warning for warning in warnings), warnings
+
+
+def test_except_aligns_with_try_even_after_nested_blocks():
+    lines = ["def f():", "try:", "if x:", "raise ValueError('x')", "except ValueError:", "pass"]
+    repaired, warnings = repair_python_indent(lines)
+    ast.parse("\n".join(repaired))
+    text = repaired
+    assert text[1].startswith("    try:") and text[4].startswith("    except"), text
