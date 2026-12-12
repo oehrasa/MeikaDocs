@@ -427,6 +427,99 @@ class EditorMixin:
         self.status.set("Copied all %d characters from the code box." % len(code))
         return True
 
+    # ---------- rectangular (column) selection ----------
+
+    def _rect_start_at(self, line, column):
+        self._rect_anchor_point = (int(line), int(column))
+        self._rect = (int(line), int(column), int(line), int(column))
+        self.code_text.tag_remove("rectsel", "1.0", "end")
+
+    def _rect_drag_to(self, line, column):
+        anchor = getattr(self, "_rect_anchor_point", None)
+        if anchor is None:
+            return None
+        top, bottom = sorted((anchor[0], int(line)))
+        left, right = sorted((anchor[1], int(column)))
+        self._rect = (top, left, bottom, right)
+        self.code_text.tag_remove("rectsel", "1.0", "end")
+        for ln in range(top, bottom + 1):
+            length = len(self.code_text.get("%d.0" % ln, "%d.end" % ln))
+            start, end = min(left, length), min(right + 1, length)
+            if end > start:
+                self.code_text.tag_add("rectsel", "%d.%d" % (ln, start), "%d.%d" % (ln, end))
+        return self._rect
+
+    def _rect_lines(self):
+        rect = getattr(self, "_rect", None)
+        if not rect:
+            return []
+        top, left, bottom, right = rect
+        return [(ln, self.code_text.get("%d.%d" % (ln, left), "%d.%d" % (ln, right + 1)))
+                for ln in range(top, bottom + 1)]
+
+    def _rect_copy(self):
+        text = "\n".join(t for _, t in self._rect_lines())
+        if not text:
+            return ""
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.set("Copied %d characters (column selection)." % len(text))
+        return text
+
+    def _rect_delete(self):
+        rect = getattr(self, "_rect", None)
+        for line, text in reversed(self._rect_lines()):
+            if text:
+                start = "%d.%d" % (line, rect[1])
+                self.code_text.delete(start, "%s+%dc" % (start, len(text)))
+        self._rect_clear()
+
+    def _rect_cut(self):
+        text = "\n".join(t for _, t in self._rect_lines())
+        self._rect_copy()
+        self._rect_delete()
+        return text
+
+    def _rect_replace(self, char):
+        rect = getattr(self, "_rect", None)
+        for line, text in reversed(self._rect_lines()):
+            start = "%d.%d" % (line, rect[1])
+            if text:
+                self.code_text.delete(start, "%s+%dc" % (start, len(text)))
+            self.code_text.insert(start, char)
+        self._rect_clear()
+
+    def _rect_clear(self):
+        if getattr(self, "code_text", None) is not None:
+            self.code_text.tag_remove("rectsel", "1.0", "end")
+        self._rect = None
+        self._rect_anchor_point = None
+
+    def _rect_press(self, event):
+        line, col = (int(v) for v in self.code_text.index("@%d,%d" % (event.x, event.y)).split("."))
+        self._rect_start_at(line, col)
+        return "break"
+
+    def _rect_motion(self, event):
+        line, col = (int(v) for v in self.code_text.index("@%d,%d" % (event.x, event.y)).split("."))
+        self._rect_drag_to(line, col)
+        return "break"
+
+    def _rect_copy_event(self, event=None):
+        return "break" if getattr(self, "_rect", None) and self._rect_copy() else None
+
+    def _rect_cut_event(self, event=None):
+        if not getattr(self, "_rect", None):
+            return None
+        self._rect_cut()
+        return "break"
+
+    def _rect_delete_event(self, event=None):
+        if not getattr(self, "_rect", None):
+            return None
+        self._rect_delete()
+        return "break"
+
     def clear_code(self):
         self.code_text.delete("1.0", "end")
         self.code_source.set("Source: none")
@@ -475,6 +568,9 @@ class EditorMixin:
                              inactiveselectbackground="#C9DDF2")
             widget.tag_configure("sel", background="#8AB8E6", foreground="#000000")
             widget.tag_raise("sel")
+            if widget is getattr(self, "code_text", None):
+                widget.tag_configure("rectsel", background="#CFE3FF")
+                widget.tag_raise("rectsel")
         if getattr(self, "code_text", None) is not None:
             self.code_text.tag_configure("ghost", foreground="#888888",
                                          font=(default_font(), 10, "italic"))
@@ -894,6 +990,10 @@ class EditorMixin:
         return "break"
 
     def _smart_backspace(self, event=None):
+        if getattr(self, "_rect", None):
+            self._rect_delete()
+            self._update_current_line()
+            return "break"
         if not self.editor_autopair_var.get():
             return None
         widget = event.widget if event else self.code_text
@@ -1057,6 +1157,10 @@ class EditorMixin:
         self._update_bracket_match()
 
     def _auto_pair(self, event=None):
+        if getattr(self, "_rect", None) and getattr(event, "char", ""):
+            self._rect_replace(event.char)
+            self._update_current_line()
+            return "break"
         if not self.editor_autopair_var.get() or not getattr(event, "char", ""):
             return None
         char = event.char
