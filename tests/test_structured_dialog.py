@@ -12,6 +12,9 @@ def test_reset_settings_matches_fresh_app_defaults(tmp_path):
         "preview_highlight_var", "context_lines_var", "preview_zoom_var",
         "backup_var", "fold_var", "skip_var", "mode_var", "bg_var",
         "size_var", "theme_var", "font_var", "lang_var", "place_var",
+        "bold_code_var", "bold_fold_label_var", "batch_headers_var",
+        "batch_insert_var", "code_label_color_var", "code_label_auto_var",
+        "ui_language_name_var",
     ]
     defaults = {n: getattr(fresh, n).get() for n in names if hasattr(fresh, n)}
     fresh.destroy()

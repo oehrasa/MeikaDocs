@@ -209,7 +209,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                     self.editor_lines_var, self.editor_autopair_var,
                     self.editor_ghost_var, self.preview_highlight_var,
                     self.context_lines_var, self.editor_indent_var,
-                    self.editor_run_var):
+                    self.editor_run_var, self.batch_headers_var,
+                    self.batch_insert_var, self.bold_code_var,
+                    self.bold_fold_label_var, self.code_label_color_var,
+                    self.ui_language_name_var):
             var.trace_add("write", lambda *_: self.save_settings())
         self.status.trace_add("write", lambda *_: self._on_status_changed())
         self._update_code_block_state()
@@ -1229,6 +1232,11 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         """Apply the two bold toggles and remember them."""
         self._apply_preview_palette()
         self.save_settings()
+
+    def _on_batch_setting(self):
+        """Batch toggles take effect (and persist) immediately."""
+        self.save_settings()
+        self._update_action_states()
 
     def _reset_code_batch(self):
         self.code_batch = []

@@ -245,6 +245,17 @@ class EditorMixin:
         self.editor_run_var.set(True)
         self.preview_highlight_var.set(True)
         self.context_lines_var.set(2)
+        self.bold_code_var.set(False)
+        self.bold_fold_label_var.set(True)
+        self.batch_headers_var.set(True)
+        self.batch_insert_var.set(False)
+        self.code_label_color_var.set("auto")
+        self.code_label_auto_var.set(True)
+        self.ui_language_name_var.set("English")
+        i18n.set_language("en")
+        self._update_code_label_button()
+        self._apply_preview_palette()
+        self._retranslate_static_ui()
         self._apply_preview_zoom()
         self._update_action_states()
         self.status.set("Settings reset to defaults")
@@ -1528,9 +1539,11 @@ class EditorMixin:
         ttk.Checkbutton(colour, text="Auto (theme)", variable=self.code_label_auto_var,
                         command=self._on_code_label_color).pack(side="left", padx=(6, 0))
         self._update_code_label_button()
-        ttk.Checkbutton(frame, text="Batch block headers", variable=self.batch_headers_var).grid(
+        ttk.Checkbutton(frame, text="Batch block headers", variable=self.batch_headers_var,
+                        command=self._on_batch_setting).grid(
             row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Checkbutton(frame, text="Enable batch code-block editing", variable=self.batch_insert_var).grid(
+        ttk.Checkbutton(frame, text="Enable batch code-block editing", variable=self.batch_insert_var,
+                        command=self._on_batch_setting).grid(
             row=10, column=0, columnspan=2, sticky="w")
         ttk.Checkbutton(frame, text="Bold code blocks", variable=self.bold_code_var,
                         command=self._apply_bold_settings).grid(row=11, column=0, columnspan=2, sticky="w")
