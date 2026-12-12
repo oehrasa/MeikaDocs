@@ -81,6 +81,29 @@ class PreviewMixin:
                 text, _warnings, _removed = code_repair.normalize_block(text, language="python", apply_noise_removal=False)
         except Exception:
             pass
+        # batch: selecting another block while one is loaded appends it (headers separate them)
+        if getattr(self, "code_block_target", None) is None:
+            self.code_batch = []
+        previous = getattr(self, "code_batch", None)
+        if (not previous and self.code_block_target
+                and (start, count) != self.code_block_target):
+            current = self.code_text.get("1.0", "end-1c").rstrip("\n")
+            self.code_batch = [{"start": self.code_block_target[0],
+                                "count": self.code_block_target[1],
+                                "text": current,
+                                "lines": len(current.split("\n"))}]
+            previous = self.code_batch
+        if previous and (start, count) != (previous[-1]["start"], previous[-1]["count"]):
+            previous.append({"start": start, "count": count,
+                             "text": text, "lines": len(text.split("\n"))})
+            self._render_code_batch()
+            self.code_source.set("Source: %d code blocks" % len(previous))
+            self._update_code_block_state()
+            self._schedule_editor_refresh()
+            self.status.set("Added block #%d to the batch (%d blocks)." % (start, len(previous)))
+            return
+        if previous and (start, count) == (previous[-1]["start"], previous[-1]["count"]):
+            previous.pop()                    # re-selecting the last block reloads it alone
         self.code_text.delete("1.0", "end")
         self.code_text.insert("1.0", text)
         self.code_source.set("Source: code block #%d" % start)

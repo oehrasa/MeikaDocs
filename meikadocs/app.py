@@ -129,6 +129,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.last_output = None   # path written by the most recent insert/edit
         self._loaded_doc_path = ""  # document currently loaded in the GUI
         self.code_block_target = None  # (start, count) of a block being edited
+        self.code_batch = []           # several blocks loaded for a batch insert
         self.ghost_word = ""
         self._run_result = None
         self._run_poll_after = None
@@ -154,6 +155,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
         # Restore preferences (theme first, then any custom background).
         saved = load_settings()
+        self.batch_headers_var = tk.BooleanVar(value=bool(saved.get("batch_headers", True)))
         self.code_label_color_var = tk.StringVar(value=saved.get("code_label_color", "auto"))
         self.code_label_auto_var = tk.BooleanVar(
             value=str(saved.get("code_label_color", "auto")).lower() == "auto")
@@ -423,7 +425,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
 
     def _update_code_block_state(self):
-        if getattr(self, "code_block_target", None):
+        if getattr(self, "code_batch", None):
+            self.insert_btn.configure(text="Replace %d blocks" % len(self.code_batch))
+        elif getattr(self, "code_block_target", None):
             self.insert_btn.configure(text="Replace block")
         else:
             self.insert_btn.configure(text="Insert code")
@@ -1174,6 +1178,69 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         text.configure(state="disabled")
         ttk.Button(top, text="Close", command=top.destroy).pack(pady=6)
 
+    BATCH_HEADER = "# >>> block %d · paragraph #%d"
+    BATCH_FOOTER = "# <<< block %d"
+
+    def _reset_code_batch(self):
+        self.code_batch = []
+
+    def _render_code_batch(self):
+        parts = []
+        for n, entry in enumerate(self.code_batch, 1):
+            if self.batch_headers_var.get():
+                parts.append(self.BATCH_HEADER % (n, entry["start"]))
+            parts.append(entry["text"].rstrip("\n"))
+            if self.batch_headers_var.get():
+                parts.append(self.BATCH_FOOTER % n)
+        self.code_text.delete("1.0", "end")
+        self.code_text.insert("1.0", "\n".join(parts) + "\n")
+
+    def _split_code_batch(self):
+        """The code box split back into one segment per queued block, or None."""
+        code = self._code_without_ghost()
+        header = re.compile(r"^# >>> block (\d+) · paragraph #(\d+)\s*$", re.M)
+        found = list(header.finditer(code))
+        if len(found) == len(self.code_batch):
+            segments = []
+            for n, match in enumerate(found):
+                end = found[n + 1].start() if n + 1 < len(found) else len(code)
+                segment = code[match.end():end]
+                segment = re.split(r"^# <<< block \d+\s*$", segment, maxsplit=1, flags=re.M)[0]
+                segments.append(segment.strip("\n"))
+            return segments
+        counts = [entry["lines"] for entry in self.code_batch]
+        lines = code.rstrip("\n").split("\n")
+        if len(lines) != sum(counts):
+            return None                       # edited across blocks without headers
+        segments, position = [], 0
+        for size in counts:
+            segments.append("\n".join(lines[position:position + size]))
+            position += size
+        return segments
+
+    def _insert_code_batch(self, source, out, theme, font_name, size, fill):
+        segments = self._split_code_batch()
+        if segments is None:
+            messagebox.showerror(
+                "Batch insert",
+                "The blocks were edited across their boundaries. Keep the block headers "
+                "intact (Editor settings) or undo the edits.")
+            return None
+        self._record_history(source, "batch insert")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
+        pairs = sorted(zip(self.code_batch, segments),
+                       key=lambda pair: pair[0]["start"], reverse=True)
+        total = 0
+        for n, (entry, segment) in enumerate(pairs):
+            count, _backup = engine.replace_code_block(
+                source, entry["start"], entry["count"], segment, out=out, theme=theme,
+                font=font_name, size=size, fill=fill,
+                backup=self.backup_var.get() and n == 0,
+                language=self.lang_var.get())
+            total += count
+        return total
+
     def insert(self):
         if self.pdf_view:
             messagebox.showinfo("Insert", "The preview shows a PDF (read-only). Use \"Back to the Word document\" "
@@ -1204,12 +1271,21 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                         return
             theme, font_name, size, fill = self._style()
             out = self._output_target()
-            if replacing and not self._confirm_replace_with_diff(source, start, old_count, code):
+            batch_done = bool(self.code_batch)
+            batch_blocks = len(self.code_batch)
+            if batch_done:
+                count = self._insert_code_batch(source, out, theme, font_name, size, fill)
+                if count is None:
+                    return
+                backup_path = None
+                self.code_block_target = None
+                self._reset_code_batch()
+            elif replacing and not self._confirm_replace_with_diff(source, start, old_count, code):
                 return
             self._record_history(source, "replace code block" if replacing else "insert code")
             self._manual_code_idx.clear()           # body indexes shift after an edit
             self._manual_not_code_idx.clear()
-            if replacing:
+            if replacing and not batch_done:
                 count, backup_path = engine.replace_code_block(
                     source, start, old_count, code, out=out, theme=theme,
                     font=font_name, size=size, fill=fill,
@@ -1246,7 +1322,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self._update_code_block_state()
             self.refresh()
         extra = "\nBackup saved as " + backup_path if backup_path else ""
-        if replacing:
+        if batch_done:
+            messagebox.showinfo("Done", "Replaced %d code blocks%s" % (batch_blocks, extra))
+            self.status.set("Replaced %d code blocks" % batch_blocks)
+        elif replacing:
             messagebox.showinfo(
                 "Done", "Replaced code block #%d with %d highlighted lines%s"
                 % (start, count, extra))

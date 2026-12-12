@@ -81,6 +81,7 @@ class EditorMixin:
             "last_code_dir": self._last_code_dir,
             "geometry": self.geometry(),
             "code_label_color": self.code_label_color_var.get(),
+            "batch_headers": self.batch_headers_var.get(),
             "recent_documents": getattr(self, "recent_documents", []),
         })
 
@@ -528,6 +529,7 @@ class EditorMixin:
         self.gutter_text.configure(state="disabled")
         self._gutter_line_count = None
         self.code_block_target = None
+        self._reset_code_batch()
         self._update_code_block_state()
         self._schedule_editor_refresh()   # clearing text must also clear/rebuild highlighting
         self._update_action_states()
@@ -1529,6 +1531,8 @@ class EditorMixin:
         ttk.Checkbutton(colour, text="Auto (theme)", variable=self.code_label_auto_var,
                         command=self._on_code_label_color).pack(side="left", padx=(6, 0))
         self._update_code_label_button()
+        ttk.Checkbutton(frame, text="Batch block headers", variable=self.batch_headers_var).grid(
+            row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
 
     def _on_code_edited(self, event=None):
