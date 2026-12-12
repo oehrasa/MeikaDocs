@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 from lxml import etree
 from PIL import Image, ImageTk
 
+from meikadocs import i18n
 from meikadocs.engine import document as engine
 from meikadocs.dialogs import PdfBlockDialog
 from meikadocs.languages import LANGUAGES
@@ -36,9 +37,9 @@ class PdfViewMixin:
         """Show a whole PDF (or Markdown file) in the preview: prose as paragraphs, every code block clickable."""
         if not path:
             path = filedialog.askopenfilename(
-                title="Choose a PDF or Markdown file", initialdir=self._last_code_dir,
-                filetypes=[("PDF or Markdown", "*.pdf *.md *.markdown"), ("PDF", "*.pdf"),
-                           ("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+                title=i18n._('Choose a PDF or Markdown file'), initialdir=self._last_code_dir,
+                filetypes=[(i18n._("PDF or Markdown"), "*.pdf *.md *.markdown"), (i18n._("PDF"), "*.pdf"),
+                           (i18n._("Markdown"), "*.md *.markdown"), (i18n._("All files"), "*.*")])
         if not path:
             return False
         if is_markdown_path(path):
@@ -47,16 +48,16 @@ class PdfViewMixin:
             from meikadocs.engine import pdf as pdf_code
             pdf_code._fitz()
         except Exception as exc:
-            messagebox.showerror("PDF source", str(exc) if "PyMuPDF" in str(exc)
+            messagebox.showerror(i18n._('PDF source'), str(exc) if "PyMuPDF" in str(exc)
                                  else "PyMuPDF is not installed; run `pip install PyMuPDF`.\n%s" % exc)
             return False
         try:
             items = pdf_code.extract_pdf_items(path)
         except Exception as exc:
-            messagebox.showerror("PDF source", "Could not read this PDF.\n%s" % exc)
+            messagebox.showerror(i18n._('PDF source'), i18n._('Could not read this PDF.\n%s') % exc)
             return False
         if not items:
-            messagebox.showinfo("PDF source", "No text found. Scanned pages have no text to read.")
+            messagebox.showinfo(i18n._('PDF source'), i18n._('No text found. Scanned pages have no text to read.'))
             return False
         n = sum(1 for i in items if i["kind"] == "code")
         return self._show_source_items(path, items, "PDF %s: %d code block(s). Click a block, then double-click "
@@ -68,10 +69,10 @@ class PdfViewMixin:
             from meikadocs.engine import markdown as md_code
             items = md_code.extract_markdown_items(path)
         except Exception as exc:
-            messagebox.showerror("Markdown source", "Could not read this Markdown file.\n%s" % exc)
+            messagebox.showerror(i18n._('Markdown source'), i18n._('Could not read this Markdown file.\n%s') % exc)
             return False
         if not items:
-            messagebox.showinfo("Markdown source", "This file is empty.")
+            messagebox.showinfo(i18n._('Markdown source'), i18n._('This file is empty.'))
             return False
         n = sum(1 for i in items if i["kind"] == "code")
         return self._show_source_items(path, items, "Markdown %s: %d code block(s). Click a block, then "
@@ -96,7 +97,7 @@ class PdfViewMixin:
         self.expanded_blocks.clear()
         self._last_code_dir = os.path.dirname(path) or self._last_code_dir
         self.rebuild_preview()
-        self.pdf_button.configure(text="Back to document", command=self.close_pdf_source)
+        self.pdf_button.configure(text=i18n._('Back to document'), command=self.close_pdf_source)
         self.status.set(message)
         return True
 
@@ -109,7 +110,7 @@ class PdfViewMixin:
         prev_info = self.para_info
         prev_flags = self.code_flags
         self.pdf_view = None
-        self.pdf_button.configure(text="PDF / MD source…", command=self.open_pdf_source)
+        self.pdf_button.configure(text=i18n._('PDF / MD source…'), command=self.open_pdf_source)
         self.selected = None
         path = self.doc_var.get().strip()
         try:
@@ -118,7 +119,7 @@ class PdfViewMixin:
             else:
                 self.rows, self.para_info, self.code_flags = [], {}, set()
                 self.rebuild_preview()
-                self.status.set("Back to the document view.")
+                self.status.set(i18n._('Back to the document view.'))
         except Exception:
             self.pdf_view = prev_view
             self.rows, self.para_info, self.code_flags = prev_rows, prev_info, prev_flags
@@ -133,14 +134,14 @@ class PdfViewMixin:
     def _load_pdf_block(self, idx):
         item = self._pdf_item_at(idx)
         if item is None:
-            messagebox.showinfo("PDF source", "Click a line inside a code block first.")
+            messagebox.showinfo(i18n._('PDF source'), i18n._('Click a line inside a code block first.'))
             return False
         text = item["text"].replace("\r\n", "\n").replace("\r", "\n")
         self.code_text.delete("1.0", "end")
         self.code_text.insert("1.0", text)
         if item["language"] in LANGUAGES:
             self.lang_var.set(item["language"])
-        self.status.set("Loaded %s block %s [%s]: %s" % (
+        self.status.set(i18n._('Loaded %s block %s [%s]: %s') % (
             "Markdown" if "line_start" in item else "PDF", _where(item), item["language"], item["first_line"][:60]))
         self.code_block_target = None
         self._normalize_noise = []
@@ -166,13 +167,16 @@ class PdfViewMixin:
     def save_pdf_blocks(self, folder=None):
         """Write every code block of the PDF in view to its own file (extension from the language)."""
         if not self.pdf_view:
-            messagebox.showinfo("Save blocks", "Open a PDF or Markdown file with \"PDF / MD source…\" first.")
+            messagebox.showinfo(
+                i18n._('Save blocks'),
+                i18n._('Open a PDF or Markdown file with "PDF / MD source…" first.'))
             return 0
         blocks = [i for i in self.pdf_view["items"] if i["kind"] == "code"]
         if not blocks:
-            messagebox.showinfo("Save blocks", "This PDF has no code blocks.")
+            messagebox.showinfo(i18n._('Save blocks'), i18n._('This PDF has no code blocks.'))
             return 0
-        folder = folder or filedialog.askdirectory(title="Save PDF code blocks to…", initialdir=self._last_code_dir)
+        folder = folder or filedialog.askdirectory(
+            title=i18n._('Save PDF code blocks to…'), initialdir=self._last_code_dir)
         if not folder:
             return 0
         ext = {"python": "py", "javascript": "js", "java": "java", "c": "c", "cpp": "cpp", "sql": "sql",
@@ -187,7 +191,7 @@ class PdfViewMixin:
                 dest = os.path.join(folder, "%s_%d.%s" % (root, k, e))
             with open(dest, "w", encoding="utf-8", newline="\n", errors="strict") as fh:
                 fh.write(item["text"].rstrip("\n") + "\n")
-        self.status.set("Saved %d block(s) to %s" % (len(blocks), folder))
+        self.status.set(i18n._('Saved %d block(s) to %s') % (len(blocks), folder))
         return len(blocks)
 
     def _block_is_certain(self, idx):
@@ -232,8 +236,8 @@ class PdfViewMixin:
         if old_text.rstrip("\n").splitlines() == code.rstrip("\n").splitlines():
             return True                        # only line endings differ
         return messagebox.askyesno(
-            "Replace code block #%d?" % start,
-            "This replaces code block #%d.\n\n%s" % (start, self._replace_diff(old_text, code)))
+            i18n._('Replace code block #%d?') % start,
+            i18n._('This replaces code block #%d.\n\n%s') % (start, self._replace_diff(old_text, code)))
 
     def _repair_language(self, text):
         """Language for Normalize: what the text actually looks like, not the dropdown."""
@@ -251,9 +255,9 @@ class PdfViewMixin:
         self._normalize_noise_occurrences = []
         if found and not self._block_is_certain(self.selected):
             if not messagebox.askyesno(
-                    "Likely code block",
-                    "This block was matched by content score, not by an explicit code "
-                    "style. Normalize it anyway?"):
+                    i18n._('Likely code block'),
+                    i18n._('This block was matched by content score, not by an explicit code style. '
+                           'Normalize it anyway?')):
                 return None
         if found:
             start, count, noise = found
@@ -270,7 +274,7 @@ class PdfViewMixin:
                             seg = engine.paragraph_lines_text(body[i]).split("\n")
                             noise_texts.extend(seg)
             except Exception as exc:
-                messagebox.showerror("Normalize", str(exc))
+                messagebox.showerror(i18n._('Normalize'), str(exc))
                 return None
             block_lines = text.split("\n")
             self._normalize_noise = [ln.strip() for ln in noise_texts if ln.strip()]
@@ -307,17 +311,21 @@ class PdfViewMixin:
     def replace_normalized_block(self):
         """Write the normalized block back over the original (one undo step, usual backup)."""
         if self.pdf_view:
-            messagebox.showinfo("Replace", "A PDF cannot be changed. Go back to the Word document to replace a block.")
+            messagebox.showinfo(
+                i18n._('Replace'),
+                i18n._('A PDF cannot be changed. Go back to the Word document to replace a block.'))
             return False
         if not self.code_block_target:
-            messagebox.showinfo("Replace", "Use \"Normalize this block…\" on a block in the preview first.")
+            messagebox.showinfo(
+                i18n._('Replace'),
+                i18n._('Use "Normalize this block…" on a block in the preview first.'))
             return False
         noise_text = list(getattr(self, "_normalize_noise", []) or [])
         noise = list(getattr(self, "_normalize_noise_occurrences", []) or [])
         if noise_text:
             # the noise paragraphs are part of the range Replace overwrites: ask before losing them
             if not messagebox.askyesno(
-                    "Remove noise", "Remove %d line(s) that look like pasted page noise?\n\n%s"
+                    i18n._('Remove noise'), i18n._('Remove %d line(s) that look like pasted page noise?\n\n%s')
                     % (len(noise_text), "\n".join(t.strip()[:70] for t in noise_text[:5]))):
                 return False                        # declining cancels the replace
             lines = self.code_text.get("1.0", "end-1c").split("\n")
@@ -343,18 +351,18 @@ class PdfViewMixin:
         """Read the fenced/indented code blocks of a Markdown file and load one into the code box."""
         if not path:
             path = filedialog.askopenfilename(
-                title="Choose a Markdown file with code", initialdir=self._last_code_dir,
-                filetypes=[("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+                title=i18n._('Choose a Markdown file with code'), initialdir=self._last_code_dir,
+                filetypes=[(i18n._("Markdown"), "*.md *.markdown"), (i18n._("All files"), "*.*")])
         if not path:
             return
         try:
             from meikadocs.engine import markdown as md_code
             blocks = md_code.extract_markdown_code(path)
         except Exception as exc:
-            messagebox.showerror("Import code from Markdown", "Could not read this file.\n%s" % exc)
+            messagebox.showerror(i18n._('Import code from Markdown'), i18n._('Could not read this file.\n%s') % exc)
             return
         if not blocks:
-            messagebox.showinfo("Import code from Markdown", "No code blocks found in this file.")
+            messagebox.showinfo(i18n._('Import code from Markdown'), i18n._('No code blocks found in this file.'))
             return
         index = 0 if len(blocks) == 1 else self._choose_pdf_block(blocks, path)
         if index is None:
@@ -365,7 +373,7 @@ class PdfViewMixin:
         if block["language"] in LANGUAGES:
             self.lang_var.set(block["language"])
         self._last_code_dir = os.path.dirname(path) or self._last_code_dir
-        self.status.set("Imported Markdown block %s [%s]: %s" % (
+        self.status.set(i18n._('Imported Markdown block %s [%s]: %s') % (
             _where(block), block["language"], block["first_line"][:60]))
         self._schedule_editor_refresh()
 
@@ -377,14 +385,14 @@ class PdfViewMixin:
             from meikadocs.engine import pdf as pdf_code
             pdf_code._fitz()
         except Exception as exc:
-            messagebox.showerror("Import code from PDF", str(exc) if "PyMuPDF" in str(exc)
+            messagebox.showerror(i18n._('Import code from PDF'), str(exc) if "PyMuPDF" in str(exc)
                                  else "PyMuPDF is not installed; run `pip install PyMuPDF`.\n%s" % exc)
             return
         if not path:
             path = filedialog.askopenfilename(
-                title="Choose a PDF or Markdown file with code", initialdir=self._last_code_dir,
-                filetypes=[("PDF or Markdown", "*.pdf *.md *.markdown"), ("PDF", "*.pdf"),
-                           ("Markdown", "*.md *.markdown"), ("All files", "*.*")])
+                title=i18n._('Choose a PDF or Markdown file with code'), initialdir=self._last_code_dir,
+                filetypes=[(i18n._("PDF or Markdown"), "*.pdf *.md *.markdown"), (i18n._("PDF"), "*.pdf"),
+                           (i18n._("Markdown"), "*.md *.markdown"), (i18n._("All files"), "*.*")])
         if not path:
             return
         if is_markdown_path(path):
@@ -392,11 +400,11 @@ class PdfViewMixin:
         try:
             blocks = pdf_code.extract_pdf_code(path)
         except Exception as exc:
-            messagebox.showerror("Import code from PDF", "Could not read this PDF.\n%s" % exc)
+            messagebox.showerror(i18n._('Import code from PDF'), i18n._('Could not read this PDF.\n%s') % exc)
             return
         if not blocks:
-            messagebox.showinfo("Import code from PDF",
-                                "No code blocks detected. Scanned pages have no text to read.")
+            messagebox.showinfo(i18n._('Import code from PDF'),
+                                i18n._('No code blocks detected. Scanned pages have no text to read.'))
             return
         index = 0 if len(blocks) == 1 else self._choose_pdf_block(blocks, path)
         if index is None:
@@ -408,7 +416,7 @@ class PdfViewMixin:
         if block["language"] in LANGUAGES:
             self.lang_var.set(block["language"])
         self._last_code_dir = os.path.dirname(path) or self._last_code_dir
-        self.status.set("Imported PDF block %s [%s]: %s" % (
+        self.status.set(i18n._('Imported PDF block %s [%s]: %s') % (
             _where(block), block["language"], block["first_line"][:60]))
         self._schedule_editor_refresh()
 
@@ -427,21 +435,21 @@ class PdfViewMixin:
         """Show the picture embedded in body child `idx` in a scaled popup (read-only)."""
         path = self._current_document_path()
         if not path or not os.path.isfile(path):
-            messagebox.showerror("Image preview", "Choose a valid Word document first.")
+            messagebox.showerror(i18n._('Image preview'), i18n._('Choose a valid Word document first.'))
             return None
         try:
             _, data = engine.load(path)
             images = engine.image_info(data, idx)
         except Exception as exc:
-            messagebox.showerror("Image preview", str(exc))
+            messagebox.showerror(i18n._('Image preview'), str(exc))
             return None
         if not images:
-            messagebox.showinfo("Image preview", "No embedded image found in this paragraph.")
+            messagebox.showinfo(i18n._('Image preview'), i18n._('No embedded image found in this paragraph.'))
             return None
         info = images[0]
         if info.get("data") is None:
-            messagebox.showerror("Image preview",
-                                 "The image part is missing from the document: %s" % info.get("part"))
+            messagebox.showerror(i18n._('Image preview'),
+                                 i18n._('The image part is missing from the document: %s') % info.get("part"))
             return None
         try:
             from io import BytesIO
@@ -453,17 +461,17 @@ class PdfViewMixin:
             image.thumbnail((max_w, max_h), Image.LANCZOS)
             photo = ImageTk.PhotoImage(image, master=self)
         except Exception as exc:
-            messagebox.showerror("Image preview", "Cannot display this image.\n%s" % exc)
+            messagebox.showerror(i18n._('Image preview'), i18n._('Cannot display this image.\n%s') % exc)
             return None
         top = tk.Toplevel(self)
-        top.title("Image preview")
+        top.title(i18n._('Image preview'))
         top.transient(self)
         top._photo = photo                     # Tk drops the image without a live reference
         tk.Label(top, image=photo, bd=1, relief="solid").pack(padx=10, pady=(10, 4))
         tk.Label(top, text="%s · %dx%d px · %s" % (
             info.get("name") or "image", source_size[0], source_size[1], info.get("target")),
             foreground="#666666").pack(padx=10)
-        ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
+        ttk.Button(top, text=i18n._('Close'), command=top.destroy).pack(pady=8)
         self._bind_escape(top)
         return top
 
@@ -491,7 +499,7 @@ class PdfViewMixin:
     def _open_document(self, path, keep_history=None):
         path = path.strip()
         if not path or not os.path.isfile(path):
-            self.status.set("Document not found: " + path)
+            self.status.set(i18n._('Document not found: %s') % path)
             return
         self._last_doc_dir = os.path.dirname(path)
         if keep_history is None:

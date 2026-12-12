@@ -1,7 +1,66 @@
-"""UI localization: catalog lookup, the first wrapped slice, persistence."""
+"""UI localization: catalog lookup, wrapped slices, persistence, coverage."""
+import ast
+import glob
+import os
+
 from meikadocs import i18n
 from meikadocs.settings import load_settings
 from test_gui_editor_undo import ready_app
+from test_preview_ux import _docx_with_code
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SYMBOLS = {"+", "-", "×", "▶", "◀"}
+
+
+def _wrapped_sources():
+    sources = set()
+    for path in glob.glob(os.path.join(ROOT, "meikadocs", "**", "*.py"), recursive=True):
+        for node in ast.walk(ast.parse(open(path).read())):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                    and node.func.attr == "_" and isinstance(node.func.value, ast.Name) \
+                    and node.func.value.id == "i18n" and node.args \
+                    and isinstance(node.args[0], ast.Constant) \
+                    and isinstance(node.args[0].value, str):
+                sources.add(node.args[0].value)
+    return sources
+
+
+def test_every_wrapped_source_has_both_translations():
+    sources = _wrapped_sources()
+    assert sources, "no wrapped strings found"
+    for code in ("id", "zh_CN"):
+        missing = sorted(s for s in sources if s not in i18n.CATALOGS[code])
+        assert not missing, (code, missing[:5])
+    unused = sorted(set(i18n.CATALOGS["id"]) - sources)
+    assert not unused, unused[:5]
+
+
+def test_no_unwrapped_user_visible_literals():
+    """A new text=/title=/label=, tooltip, status or messagebox literal must be wrapped."""
+    offenders = []
+    for path in glob.glob(os.path.join(ROOT, "meikadocs", "**", "*.py"), recursive=True):
+        for node in ast.walk(ast.parse(open(path).read())):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else \
+                (fn.id if isinstance(fn, ast.Name) else "?")
+            values = []
+            for kw in node.keywords:
+                if kw.arg in ("text", "title", "label") \
+                        and isinstance(kw.value, ast.Constant) \
+                        and isinstance(kw.value.value, str):
+                    values.append(kw.value.value)
+            if name == "title" and isinstance(fn, ast.Attribute) and node.args \
+                    and isinstance(node.args[0], ast.Constant):
+                values.append(node.args[0].value)
+            if name == "_tip" and len(node.args) >= 2 \
+                    and isinstance(node.args[1], ast.Constant):
+                values.append(node.args[1].value)
+            for value in values:
+                if value.strip() and value not in SYMBOLS:
+                    offenders.append((path, node.lineno, value))
+    assert not offenders, offenders[:5]
 
 
 def test_catalog_lookup_and_english_fallback():
@@ -28,6 +87,57 @@ def test_language_setting_changes_the_main_actions_and_persists(tmp_path):
         assert app.quit_btn.cget("text") == "Keluar"
         assert load_settings().get("ui_language") == "id"
     finally:
+        app.destroy()
+
+
+def test_language_switch_retranslates_toolbar_menus_and_settings(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        app.show_editor_settings()
+        app.update()
+        app.ui_language_name_var.set("Bahasa Indonesia")
+        app._on_ui_language()
+        app.update()
+        assert app.fold_check.cget("text") == "Lipat kode"
+        assert app.preview_menu.entrycget(0, "label") == "Salin"
+        assert app.more_menu.entrycget(app.menu_index["editor"], "label") == "Pengaturan editor…"
+        texts = set()
+
+        def collect(widget):
+            try:
+                texts.add(widget.cget("text"))
+            except Exception:
+                pass
+            for child in widget.winfo_children():
+                collect(child)
+
+        collect(app)
+        assert "Label blok terlipat tebal" in texts, sorted(t for t in texts if t)
+        app.ui_language_name_var.set("English")
+        app._on_ui_language()
+        app.update()
+        assert app.fold_check.cget("text") == "Fold code"
+        assert app.preview_menu.entrycget(0, "label") == "Copy"
+    finally:
+        i18n.set_language("en")
+        app.destroy()
+
+
+def test_folded_label_is_translated_in_the_preview(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        assert "CODE BLOCK" in app.preview.get("1.0", "end")
+        app.ui_language_name_var.set("Bahasa Indonesia")
+        app._on_ui_language()
+        app.update()
+        app.rebuild_preview()
+        app.update()
+        assert "BLOK KODE" in app.preview.get("1.0", "end")
+    finally:
+        i18n.set_language("en")
         app.destroy()
 
 

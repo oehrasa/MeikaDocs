@@ -3,6 +3,7 @@ import ast
 import os
 from tkinter import messagebox
 
+from meikadocs import i18n
 from meikadocs.engine import document as engine
 from meikadocs.dialogs import BackupDialog, PagePreviewWindow, ReplaceDialog, TableCellDialog
 from meikadocs.text_utils import display_text
@@ -14,10 +15,10 @@ class PreviewMixin:
     def refresh(self):
         if self.pdf_view:
             self.pdf_view = None
-            self.pdf_button.configure(text="PDF / MD source…", command=self.open_pdf_source)
+            self.pdf_button.configure(text=i18n._('PDF / MD source…'), command=self.open_pdf_source)
         path = self.doc_var.get().strip()
         if not path or not os.path.isfile(path):
-            self.status.set("Document not found: " + path)
+            self.status.set(i18n._('Document not found: %s') % path)
             return
         try:
             # 6.1: one load + one parse per GUI action
@@ -32,13 +33,13 @@ class PreviewMixin:
             # NOTE: undo history is kept in memory in change order; it is never
             # rebuilt from the backups folder (and redo points stay out of it).
         except Exception as exc:
-            messagebox.showerror("Cannot read document", str(exc))
+            messagebox.showerror(i18n._('Cannot read document'), str(exc))
             return
         self.selected = None
         self.hit_pos = -1
         self.code_block_target = None
         self.rebuild_preview()
-        self.status.set("Loaded %d elements from %s" % (len(self.rows), os.path.basename(path)))
+        self.status.set(i18n._('Loaded %d elements from %s') % (len(self.rows), os.path.basename(path)))
 
     def _block_at(self, idx):
         """Return (start, count) of the code block containing idx, or None."""
@@ -57,14 +58,14 @@ class PreviewMixin:
         if self.pdf_view:
             return self._load_pdf_block(self.selected)
         if self.selected is None:
-            messagebox.showwarning("Edit code block",
-                                   "Click a line inside a code block first.")
+            messagebox.showwarning(i18n._('Edit code block'),
+                                   i18n._('Click a line inside a code block first.'))
             return
         # 8.5/singular edit: contiguous single code block; do NOT bridge noise or merge next listing
         block = self._block_at(self.selected)
         if not block:
-            messagebox.showwarning("Edit code block",
-                                   "The selected paragraph is not part of an inserted code block.")
+            messagebox.showwarning(i18n._('Edit code block'),
+                                   i18n._('The selected paragraph is not part of an inserted code block.'))
             return
         start, count = block
         source = self._current_document_path()
@@ -72,7 +73,7 @@ class PreviewMixin:
             _, data = engine.load(source)
             text = engine.code_block_text(data, start, count)
         except Exception as exc:
-            messagebox.showerror("Edit code block", str(exc))
+            messagebox.showerror(i18n._('Edit code block'), str(exc))
             return
         # extracted code for a programming language must be syntactically indented; preserve spaces/tabs otherwise
         try:
@@ -102,7 +103,7 @@ class PreviewMixin:
             self.code_source.set("Source: %d code blocks" % len(previous))
             self._update_code_block_state()
             self._schedule_editor_refresh()
-            self.status.set("Added block #%d to the batch (%d blocks)." % (start, len(previous)))
+            self.status.set(i18n._('Added block #%d to the batch (%d blocks).') % (start, len(previous)))
             return
         if batch and previous and (start, count) == (previous[-1]["start"], previous[-1]["count"]):
             previous.pop()                    # re-selecting the last block reloads it alone
@@ -112,16 +113,16 @@ class PreviewMixin:
         self.code_block_target = (start, count)
         self._update_code_block_state()
         self._schedule_editor_refresh()   # programmatic load: syntax + left-pane highlighting
-        self.status.set("Editing code block #%d — Insert will replace it." % start)
+        self.status.set(i18n._('Editing code block #%d — Insert will replace it.') % start)
 
     def match_previous_heading(self):
         """Re-point the selected heading at the previous heading's list."""
         if self.selected is None:
-            messagebox.showwarning("Match heading", "Select a heading in the preview first.")
+            messagebox.showwarning(i18n._('Match heading'), i18n._('Select a heading in the preview first.'))
             return
         info = self.para_info.get(self.selected)
         if not info or not (info.get("style") or "").startswith("Heading"):
-            messagebox.showwarning("Match heading", "The selected paragraph is not a heading.")
+            messagebox.showwarning(i18n._('Match heading'), i18n._('The selected paragraph is not a heading.'))
             return
         previous = None
         for j in range(self.selected - 1, -1, -1):
@@ -132,7 +133,7 @@ class PreviewMixin:
                 previous = (j, candidate)
                 break
         if previous is None:
-            messagebox.showwarning("Match heading", "No earlier numbered heading found.")
+            messagebox.showwarning(i18n._('Match heading'), i18n._('No earlier numbered heading found.'))
             return
         idx = self.selected
         source = self._current_document_path()
@@ -142,11 +143,11 @@ class PreviewMixin:
                 source, idx, previous[1]["num_id"], previous[1]["ilvl"],
                 out=self._output_target(), backup=self.backup_var.get())
         except Exception as exc:
-            messagebox.showerror("Match heading", str(exc))
+            messagebox.showerror(i18n._('Match heading'), str(exc))
             return
         self.last_output = self._output_target() or source
         extra = "\nBackup: " + backup_path if backup_path else ""
-        self.status.set("Heading #%d now follows heading #%d%s" % (idx, previous[0], extra))
+        self.status.set(i18n._('Heading #%d now follows heading #%d%s') % (idx, previous[0], extra))
         self.refresh()
         self.select_row(idx)
         self.preview.see("%d.0" % (self.display_rows.index(idx) + 1)
@@ -156,13 +157,13 @@ class PreviewMixin:
         """Detect headings of one style on different lists and unify them."""
         source = self._current_document_path()
         if not source or not os.path.isfile(source):
-            messagebox.showwarning("Fix headings", "No document loaded.")
+            messagebox.showwarning(i18n._('Fix headings'), i18n._('No document loaded.'))
             return
         try:
             _, data = engine.load(source)
             rows = engine.describe_paragraphs(data)
         except Exception as exc:
-            messagebox.showerror("Fix headings", str(exc))
+            messagebox.showerror(i18n._('Fix headings'), str(exc))
             return
         groups = {}
         for info in rows.values():
@@ -172,14 +173,14 @@ class PreviewMixin:
         mismatched = {s: ids for s, ids in groups.items()
                       if len({x for x in ids if x and x != "0"}) > 1}
         if not mismatched:
-            messagebox.showinfo("Fix headings",
-                                "Each heading style already uses a single list.")
+            messagebox.showinfo(i18n._('Fix headings'),
+                                i18n._('Each heading style already uses a single list.'))
             return
         detail = "\n".join(
             "%s: %s" % (style, ", ".join(str(x) for x in ids))
             for style, ids in sorted(mismatched.items()))
         if not messagebox.askyesno(
-                "Fix headings",
+                i18n._('Fix headings'),
                 "These heading styles use several lists:\n\n" + detail
                 + "\n\nUnify them onto one list per style?"):
             return
@@ -188,18 +189,18 @@ class PreviewMixin:
             fixed, master = engine.fix_heading_numbering(
                 source, out=self._output_target(), backup=self.backup_var.get())
         except Exception as exc:
-            messagebox.showerror("Fix headings", str(exc))
+            messagebox.showerror(i18n._('Fix headings'), str(exc))
             return
         self.last_output = self._output_target() or source
         self.refresh()
-        self.status.set("Fixed %d headings (list N%s)" % (len(fixed), master))
+        self.status.set(i18n._('Fixed %d headings (list N%s)') % (len(fixed), master))
 
     def copy_style_to_selected(self):
         """Apply the active paragraph's style/numbering to Ctrl-selected lines."""
         targets = [i for i in self.multi_selection if i != self.selected]
         if self.selected is None or not targets:
             messagebox.showwarning(
-                "Copy style", "Ctrl+click other paragraphs first, then click Copy style.")
+                i18n._('Copy style'), i18n._('Ctrl+click other paragraphs first, then click Copy style.'))
             return
         source = self._current_document_path()
         self._record_history(source, "copy style to selection")
@@ -208,28 +209,28 @@ class PreviewMixin:
                 source, self.selected, targets,
                 out=self._output_target(), backup=self.backup_var.get())
         except Exception as exc:
-            messagebox.showerror("Copy style", str(exc))
+            messagebox.showerror(i18n._('Copy style'), str(exc))
             return
         self.last_output = self._output_target() or source
         self.refresh()
-        self.status.set("Copied style to %d paragraph(s)" % changed)
+        self.status.set(i18n._('Copied style to %d paragraph(s)') % changed)
 
     def open_backups(self):
         source = self._current_document_path()
         backups = engine.list_backups(source)
         if not backups:
-            messagebox.showwarning("Backups", "No backups found for this document.")
+            messagebox.showwarning(i18n._('Backups'), i18n._('No backups found for this document.'))
             return
         BackupDialog(self, source, backups)
 
     def open_table_cell(self):
         source = self._current_document_path()
         if not source or not os.path.isfile(source):
-            messagebox.showwarning("Table cell", "Choose a valid Word document first.")
+            messagebox.showwarning(i18n._('Table cell'), i18n._('Choose a valid Word document first.'))
             return
         cells = engine.list_table_paragraphs(source)
         if not cells:
-            messagebox.showinfo("Table cell", "This document has no table paragraphs.")
+            messagebox.showinfo(i18n._('Table cell'), i18n._('This document has no table paragraphs.'))
             return
         TableCellDialog(self, source, cells)
 
@@ -240,15 +241,15 @@ class PreviewMixin:
         """Opt-in: render the actual document pages through LibreOffice."""
         source = self._current_document_path()
         if not source or not os.path.isfile(source):
-            messagebox.showwarning("Page preview", "Choose a valid Word document first.")
+            messagebox.showwarning(i18n._('Page preview'), i18n._('Choose a valid Word document first.'))
             return
-        self.status.set("Rendering pages with LibreOffice…")
+        self.status.set(i18n._('Rendering pages with LibreOffice…'))
         self.update_idletasks()
         try:
             pdf = engine.render_pdf(source)
             images = engine.render_preview_images(pdf)
         except Exception as exc:
-            messagebox.showerror("Page preview", str(exc))
+            messagebox.showerror(i18n._('Page preview'), str(exc))
             return
         PagePreviewWindow(self, images)
 
@@ -316,8 +317,8 @@ class PreviewMixin:
         self.preview.tag_configure(tag, foreground=self._language_label_color(raw),
                                    font=self._fold_label_font())
         self.preview.insert(
-            "end", "[%s] CODE BLOCK · %d lines (%sclick to expand)\n"
-            % (lang or "text", line_count, "likely, " if idx in likely_start else ""), tag)
+            "end", i18n._("[%s] CODE BLOCK · %d lines (%sclick to expand)\n")
+            % (lang or "text", line_count, i18n._("likely, ") if idx in likely_start else ""), tag)
         self.preview.tag_add("codeband", band_start, "end-1c")
         self.preview.tag_raise(tag)   # label font/colour win over the band on this range
 
@@ -351,9 +352,11 @@ class PreviewMixin:
         band_start = self.preview.index("end-1c") if idx in self.code_flags else None
         style = info.get("style") or ""
         if image:
-            label, tag = "[IMAGE]", "image"
+            label, tag = i18n._("[IMAGE]"), "image"
         elif not text.strip():
-            label, tag = "(blank paragraph)", "blank"
+            label, tag = i18n._("(blank paragraph)"), "blank"
+        elif text == "[TABLE]":
+            label, tag = i18n._("[TABLE]"), None
         else:
             label, tag = " ".join(text.split()), None
         badge = None
@@ -495,7 +498,7 @@ class PreviewMixin:
         if self.code_block_target:
             self.code_block_target = None
             self._update_code_block_state()
-            self.status.set("Code block edit cancelled.")
+            self.status.set(i18n._('Code block edit cancelled.'))
         self._apply_multi()
         self._apply_current()
         self._update_context()
@@ -506,7 +509,7 @@ class PreviewMixin:
         if self.code_block_target and idx not in self.code_flags:
             self.code_block_target = None
             self._update_code_block_state()
-            self.status.set("Code block edit cancelled.")
+            self.status.set(i18n._('Code block edit cancelled.'))
         self._apply_current()
         if idx in self.display_rows:
             line = self.display_rows.index(idx) + 1
@@ -583,7 +586,7 @@ class PreviewMixin:
             return False
         self.clipboard_clear()
         self.clipboard_append(text)
-        self.status.set("Copied %s (%d characters)." % (what, len(text)))
+        self.status.set(i18n._('Copied %s (%d characters).') % (what, len(text)))
         return True
 
     def _copy_preview_selection(self, event=None):

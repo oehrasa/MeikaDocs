@@ -5,6 +5,7 @@ from tkinter import messagebox, ttk
 
 from PIL import Image, ImageTk
 
+from meikadocs import i18n
 from meikadocs.engine import document as engine
 from meikadocs.settings import default_font
 from meikadocs.text_utils import _where
@@ -45,7 +46,7 @@ class StructuredDialog(tk.Toplevel):
         self.style_info = style_info or {}
         self.row_frames = []
         self.tooltips = {}
-        self.title("Structured text — headings and lists")
+        self.title(i18n._('Structured text — headings and lists'))
         self.geometry("740x560")
         self.minsize(640, 430)
         self.transient(parent)
@@ -59,71 +60,72 @@ class StructuredDialog(tk.Toplevel):
         return widget
 
     def _build(self):
-        ttk.Label(self, text="Edit the paragraph you selected, or insert new paragraphs "
-                  "after it. Rows are applied in order.",
+        ttk.Label(self, text=i18n._('Edit the paragraph you selected, or insert new paragraphs after it. '
+                                    'Rows are applied in order.'),
                   wraplength=700).pack(anchor="w", padx=12, pady=(10, 4))
 
         mode_bar = ttk.Frame(self)
         mode_bar.pack(fill="x", padx=12)
         self.mode_var = tk.StringVar(value="edit")
-        self._tip(ttk.Radiobutton(mode_bar, text="Edit selected paragraph",
+        self._tip(ttk.Radiobutton(mode_bar, text=i18n._('Edit selected paragraph'),
                                   variable=self.mode_var, value="edit",
                                   command=self._apply_mode),
-                  "Restyle or rewrite the paragraph you clicked in the preview"
+                  i18n._('Restyle or rewrite the paragraph you clicked in the preview')
                   ).pack(side="left")
-        self._tip(ttk.Radiobutton(mode_bar, text="Insert new paragraphs",
+        self._tip(ttk.Radiobutton(mode_bar, text=i18n._('Insert new paragraphs'),
                                   variable=self.mode_var, value="insert",
                                   command=self._apply_mode),
-                  "Add rows as new paragraphs at the chosen insertion point"
+                  i18n._('Add rows as new paragraphs at the chosen insertion point')
                   ).pack(side="left", padx=12)
 
-        style_bar = ttk.LabelFrame(self, text=" Text style ", padding=6)
+        style_bar = ttk.LabelFrame(self, text=i18n._(' Text style '), padding=6)
         style_bar.pack(fill="x", padx=12)
         font_list = ["Consolas", "Courier New", "DejaVu Sans Mono",
                      "Liberation Mono", "Menlo", "Times New Roman",
                      "Calibri", "Arial"]
-        ttk.Label(style_bar, text="Body font:").grid(row=0, column=0, sticky="w", padx=(0, 5))
+        ttk.Label(style_bar, text=i18n._('Body font:')).grid(row=0, column=0, sticky="w", padx=(0, 5))
         self.font_var = tk.StringVar(value=self.parent_app.font_var.get() or default_font())
         self._tip(ttk.Combobox(style_bar, textvariable=self.font_var, width=20,
                                values=font_list),
-                  "Font used for body/list rows").grid(row=0, column=1)
-        ttk.Label(style_bar, text="Size (pt):").grid(row=0, column=2, sticky="w", padx=(14, 5))
+                  i18n._('Font used for body/list rows')).grid(row=0, column=1)
+        ttk.Label(style_bar, text=i18n._('Size (pt):')).grid(row=0, column=2, sticky="w", padx=(14, 5))
         self.size_var = tk.StringVar(value=self.parent_app.size_var.get())
         self._tip(ttk.Spinbox(style_bar, from_=8, to=24, textvariable=self.size_var, width=5),
-                  "Font size in points for body/list rows").grid(row=0, column=3)
+                  i18n._('Font size in points for body/list rows')).grid(row=0, column=3)
         self.bold_var = tk.BooleanVar(value=True)
-        self._tip(ttk.Checkbutton(style_bar, text="Bold headings", variable=self.bold_var),
-                  "Make heading rows bold").grid(row=0, column=4, sticky="w", padx=(14, 0))
+        self._tip(ttk.Checkbutton(style_bar, text=i18n._('Bold headings'), variable=self.bold_var),
+                  i18n._('Make heading rows bold')).grid(row=0, column=4, sticky="w", padx=(14, 0))
 
-        ttk.Label(style_bar, text="Heading font:").grid(row=1, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
+        ttk.Label(style_bar, text=i18n._('Heading font:')).grid(row=1, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
         self.heading_font_var = tk.StringVar(value="")
         self._tip(ttk.Combobox(style_bar, textvariable=self.heading_font_var, width=20,
                                values=font_list),
-                  "Fallback font for headings when not matching the document style"
+                  i18n._('Fallback font for headings when not matching the document style')
                   ).grid(row=1, column=1, pady=(6, 0))
-        ttk.Label(style_bar, text="Size (pt):").grid(row=1, column=2, sticky="w", padx=(14, 5), pady=(6, 0))
+        ttk.Label(style_bar, text=i18n._('Size (pt):')).grid(row=1, column=2, sticky="w", padx=(14, 5), pady=(6, 0))
         self.heading_size_var = tk.StringVar(value="")
         self._tip(ttk.Spinbox(style_bar, from_=8, to=24,
                               textvariable=self.heading_size_var, width=5),
-                  "Fallback heading size in points"
+                  i18n._('Fallback heading size in points')
                   ).grid(row=1, column=3, pady=(6, 0))
         self.use_style_var = tk.BooleanVar(value=True)
-        self._tip(ttk.Checkbutton(style_bar, text="Match heading style",
+        self._tip(ttk.Checkbutton(style_bar, text=i18n._('Match heading style'),
                                   variable=self.use_style_var),
-                  "Use the document's Heading style font and size (e.g. Heading 4 = 13 pt)"
+                  i18n._("Use the document's Heading style font and size (e.g. Heading 4 = 13 pt)")
                   ).grid(row=1, column=4, sticky="w", padx=(14, 0), pady=(6, 0))
 
-        ttk.Label(style_bar, text="Color:").grid(row=2, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
+        ttk.Label(style_bar, text=i18n._('Color:')).grid(row=2, column=0, sticky="w", padx=(0, 5), pady=(6, 0))
         self.color_var = tk.StringVar(value="")
         self._tip(ttk.Entry(style_bar, textvariable=self.color_var, width=12),
-                  "Optional text colour as six hex digits, without #"
+                  i18n._('Optional text colour as six hex digits, without #')
                   ).grid(row=2, column=1, sticky="w", pady=(6, 0))
-        ttk.Label(style_bar, text="optional hex, no #", foreground="#666666"
+        ttk.Label(style_bar, text=i18n._('optional hex, no #'), foreground="#666666"
                   ).grid(row=2, column=2, columnspan=3, sticky="w", padx=(10, 0), pady=(6, 0))
 
         head = ttk.Frame(self)
         head.pack(fill="x", padx=12, pady=(10, 2))
-        for label, width in (("Text", 36), ("Style", 14), ("Numbering", 16), ("Level", 5)):
+        for label, width in ((i18n._("Text"), 36), (i18n._("Style"), 14),
+                             (i18n._("Numbering"), 16), (i18n._("Level"), 5)):
             ttk.Label(head, text=label, width=width, anchor="w").pack(side="left", padx=4)
         ttk.Label(head, text="", width=3).pack(side="left")
 
@@ -144,15 +146,15 @@ class StructuredDialog(tk.Toplevel):
 
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", padx=12, pady=(4, 10))
-        self.add_btn = self._tip(ttk.Button(buttons, text="Add row",
+        self.add_btn = self._tip(ttk.Button(buttons, text=i18n._('Add row'),
                                             command=self.add_row),
-                                 "Add another paragraph row")
+                                 i18n._('Add another paragraph row'))
         self.add_btn.pack(side="left")
-        self._tip(ttk.Button(buttons, text="Apply", command=self.insert),
-                  "Apply this edit or these insertions; save from the main window"
+        self._tip(ttk.Button(buttons, text=i18n._('Apply'), command=self.insert),
+                  i18n._('Apply this edit or these insertions; save from the main window')
                   ).pack(side="left", padx=8)
-        self._tip(ttk.Button(buttons, text="Cancel", command=self.destroy),
-                  "Close without applying").pack(side="left")
+        self._tip(ttk.Button(buttons, text=i18n._('Cancel'), command=self.destroy),
+                  i18n._('Close without applying')).pack(side="left")
 
     def _apply_mode(self):
         editing = self.mode_var.get() == "edit"
@@ -191,22 +193,22 @@ class StructuredDialog(tk.Toplevel):
         text.pack(side="left", padx=4)
         style = self._tip(ttk.Combobox(f, values=self.styles, width=14,
                                        state="readonly"),
-                          "Paragraph style: Normal or a heading style from the document")
+                          i18n._('Paragraph style: Normal or a heading style from the document'))
         style.set(values.get("style", "Normal"))
         style.pack(side="left", padx=4)
         numbering = self._tip(
             ttk.Combobox(f, values=[label for label, _ in NUMBERING_LABELS],
                          width=16, state="readonly"),
-            "Numbering format: None, Keep existing, Continue previous, or a list style")
+            i18n._('Numbering format: None, Keep existing, Continue previous, or a list style'))
         numbering.set(values.get("numbering", "None"))
         numbering.pack(side="left", padx=4)
         level = self._tip(ttk.Spinbox(f, from_=1, to=4, width=4),
-                          "List level 1–4")
+                          i18n._('List level 1–4'))
         level.set(values.get("level", "1"))
         level.pack(side="left", padx=4)
-        ttk.Label(f, text="Start").pack(side="left", padx=(4, 0))
+        ttk.Label(f, text=i18n._('Start')).pack(side="left", padx=(4, 0))
         start = self._tip(ttk.Spinbox(f, from_=1, to=999, width=4),
-                          "Start number for a new list (default 1)")
+                          i18n._('Start number for a new list (default 1)'))
         start.set(str(values.get("start", 1)))
         start.pack(side="left", padx=2)
         ttk.Button(f, text="×", width=3, command=lambda: self.remove_row(f)).pack(side="left")
@@ -262,7 +264,7 @@ class StructuredDialog(tk.Toplevel):
         """Apply the chosen edit or insertions."""
         blocks = self._gather()
         if not blocks:
-            messagebox.showwarning("Structured text", "Add at least one non-empty row.")
+            messagebox.showwarning(i18n._('Structured text'), i18n._('Add at least one non-empty row.'))
             return
         editing = self.mode_var.get() == "edit"
         try:
@@ -296,7 +298,7 @@ class StructuredDialog(tk.Toplevel):
                     position=self.parent_app.place_var.get())
                 summary = "Inserted %d structured paragraph(s)" % count
         except Exception as exc:
-            messagebox.showerror("Structured text", str(exc))
+            messagebox.showerror(i18n._('Structured text'), str(exc))
             return
 
         self.parent_app.last_output = self.parent_app._output_target() or self.doc
@@ -345,8 +347,8 @@ class PdfBlockDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.destroy())
         bar = ttk.Frame(self, padding=12)
         bar.pack(fill="x")
-        ttk.Button(bar, text="Load", command=self.accept).pack(side="left")
-        ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=8)
+        ttk.Button(bar, text=i18n._('Load'), command=self.accept).pack(side="left")
+        ttk.Button(bar, text=i18n._('Cancel'), command=self.destroy).pack(side="left", padx=8)
         self.grab_set()
 
     def accept(self):
@@ -369,7 +371,7 @@ class BackupDialog(tk.Toplevel):
         self.geometry("660x360")
         self.transient(parent)
 
-        ttk.Label(self, text="Newest first. Restoring keeps a snapshot of the current file.",
+        ttk.Label(self, text=i18n._('Newest first. Restoring keeps a snapshot of the current file.'),
                   padding=(12, 10, 12, 4)).pack(anchor="w")
         frame = ttk.Frame(self, padding=(12, 0))
         frame.pack(fill="both", expand=True)
@@ -391,27 +393,27 @@ class BackupDialog(tk.Toplevel):
 
         bar = ttk.Frame(self, padding=12)
         bar.pack(fill="x")
-        ttk.Button(bar, text="Restore selected", command=self.restore).pack(side="left")
-        ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=8)
+        ttk.Button(bar, text=i18n._('Restore selected'), command=self.restore).pack(side="left")
+        ttk.Button(bar, text=i18n._('Cancel'), command=self.destroy).pack(side="left", padx=8)
 
     def restore(self):
         sel = self.tree.selection()
         if not sel:
-            messagebox.showwarning("Backups", "Choose a backup first.")
+            messagebox.showwarning(i18n._('Backups'), i18n._('Choose a backup first.'))
             return
         item = self.backups[int(sel[0])]
         if not messagebox.askyesno(
-                "Restore", "Replace the current document with\n" + item["name"] + "?"):
+                i18n._('Restore'), "Replace the current document with\n" + item["name"] + "?"):
             return
         self.parent_app._record_history(self.target, "restore backup")
         try:
             engine.copy_document(item["path"], self.target)
         except Exception as exc:
-            messagebox.showerror("Restore", str(exc))
+            messagebox.showerror(i18n._('Restore'), str(exc))
             return
         self.parent_app.last_output = self.target
         self.parent_app.refresh()
-        self.parent_app.status.set("Restored " + item["name"])
+        self.parent_app.status.set(i18n._('Restored %s') % item["name"])
         self.destroy()
 
 
@@ -422,29 +424,29 @@ class ReplaceDialog(tk.Toplevel):
         super().__init__(parent)
         self.bind("<Escape>", lambda _e: self.destroy())
         self.parent_app = parent
-        self.title("Replace text")
+        self.title(i18n._('Replace text'))
         self.geometry("420x190")
         self.transient(parent)
         f = ttk.Frame(self, padding=14)
         f.pack(fill="both", expand=True)
-        ttk.Label(f, text="Find:").grid(row=0, column=0, sticky="w")
+        ttk.Label(f, text=i18n._('Find:')).grid(row=0, column=0, sticky="w")
         self.find_var = tk.StringVar()
         ttk.Entry(f, textvariable=self.find_var, width=36).grid(row=0, column=1, pady=3)
-        ttk.Label(f, text="Replace with:").grid(row=1, column=0, sticky="w")
+        ttk.Label(f, text=i18n._('Replace with:')).grid(row=1, column=0, sticky="w")
         self.replace_var = tk.StringVar()
         ttk.Entry(f, textvariable=self.replace_var, width=36).grid(row=1, column=1, pady=3)
         self.case_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(f, text="Match case", variable=self.case_var
+        ttk.Checkbutton(f, text=i18n._('Match case'), variable=self.case_var
                         ).grid(row=2, column=1, sticky="w", pady=4)
         bar = ttk.Frame(f)
         bar.grid(row=3, column=0, columnspan=2, pady=(10, 0))
-        ttk.Button(bar, text="Replace all", command=self.apply).pack(side="left")
-        ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="left", padx=8)
+        ttk.Button(bar, text=i18n._('Replace all'), command=self.apply).pack(side="left")
+        ttk.Button(bar, text=i18n._('Cancel'), command=self.destroy).pack(side="left", padx=8)
 
     def apply(self):
         old = self.find_var.get()
         if not old:
-            messagebox.showwarning("Replace", "Enter text to find.")
+            messagebox.showwarning(i18n._('Replace'), i18n._('Enter text to find.'))
             return
         parent = self.parent_app
         source = parent.last_output or parent.doc_var.get().strip()
@@ -455,11 +457,11 @@ class ReplaceDialog(tk.Toplevel):
                 out=parent._output_target(), backup=parent.backup_var.get(),
                 match_case=self.case_var.get())
         except Exception as exc:
-            messagebox.showerror("Replace", str(exc))
+            messagebox.showerror(i18n._('Replace'), str(exc))
             return
         parent.last_output = parent._output_target() or source
         parent.refresh()
-        parent.status.set("Replaced %d text node(s)" % changed)
+        parent.status.set(i18n._('Replaced %d text node(s)') % changed)
         self.destroy()
 
 
@@ -478,8 +480,8 @@ class TableCellDialog(tk.Toplevel):
         f = ttk.Frame(self, padding=12)
         f.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(f, columns=("cell", "text"), show="headings", height=10)
-        self.tree.heading("cell", text="Table / row / cell / para")
-        self.tree.heading("text", text="Text")
+        self.tree.heading("cell", text=i18n._('Table / row / cell / para'))
+        self.tree.heading("text", text=i18n._('Text'))
         self.tree.column("cell", width=150, anchor="w")
         self.tree.column("text", anchor="w")
         sb = ttk.Scrollbar(f, orient="vertical", command=self.tree.yview)
@@ -492,7 +494,7 @@ class TableCellDialog(tk.Toplevel):
                              values=("%d / %d / %d / %d" % loc, cell["text"][:80]))
         self.tree.selection_set("0")
 
-        form = ttk.LabelFrame(self, text=" Replace selected cell paragraph ", padding=8)
+        form = ttk.LabelFrame(self, text=i18n._(' Replace selected cell paragraph '), padding=8)
         form.pack(fill="x", padx=12, pady=8)
         self.text_var = tk.StringVar()
         ttk.Entry(form, textvariable=self.text_var, width=52).pack(side="left", padx=(0, 8))
@@ -502,14 +504,14 @@ class TableCellDialog(tk.Toplevel):
 
         bar = ttk.Frame(self, padding=12)
         bar.pack(fill="x")
-        ttk.Button(bar, text="Insert code here", command=self.insert_code).pack(side="left")
-        ttk.Button(bar, text="Replace text", command=self.replace_text).pack(side="left", padx=8)
-        ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="left")
+        ttk.Button(bar, text=i18n._('Insert code here'), command=self.insert_code).pack(side="left")
+        ttk.Button(bar, text=i18n._('Replace text'), command=self.replace_text).pack(side="left", padx=8)
+        ttk.Button(bar, text=i18n._('Cancel'), command=self.destroy).pack(side="left")
 
     def selected(self):
         sel = self.tree.selection()
         if not sel:
-            messagebox.showwarning("Table cell", "Select a cell paragraph first.")
+            messagebox.showwarning(i18n._('Table cell'), i18n._('Select a cell paragraph first.'))
             return None
         return self.cells[int(sel[0])]["location"]
 
@@ -527,11 +529,11 @@ class TableCellDialog(tk.Toplevel):
                 theme=theme, font=font, size=size, fill=fill,
                 backup=parent.backup_var.get(), language=parent.lang_var.get())
         except Exception as exc:
-            messagebox.showerror("Table cell", str(exc))
+            messagebox.showerror(i18n._('Table cell'), str(exc))
             return
         parent.last_output = parent._output_target() or self.source
         parent.refresh()
-        parent.status.set("Inserted %d line(s) in table cell" % count)
+        parent.status.set(i18n._('Inserted %d line(s) in table cell') % count)
         self.destroy()
 
     def replace_text(self):
@@ -549,13 +551,13 @@ class TableCellDialog(tk.Toplevel):
                 size=int(parent.size_var.get()) * 2, backup=parent.backup_var.get(),
                 out=out)
         except Exception as exc:
-            messagebox.showerror("Table cell", str(exc))
+            messagebox.showerror(i18n._('Table cell'), str(exc))
             return
         parent.last_output = out or self.source
         if out:
             parent._activate_document(out, keep_history=True)
         parent.refresh()
-        parent.status.set("Replaced table cell paragraph")
+        parent.status.set(i18n._('Replaced table cell paragraph'))
         self.destroy()
 
 

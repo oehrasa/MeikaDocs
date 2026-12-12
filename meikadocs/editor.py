@@ -121,7 +121,7 @@ class EditorMixin:
             except Exception as exc:
                 messages.append("error: %s (%s)" % (os.path.basename(path), exc))
         if messages:
-            self.status.set("Dropped " + ", ".join(messages))
+            self.status.set(i18n._('Dropped %s') % ", ".join(messages))
             self.save_settings()
 
     def _load_code(self, path):
@@ -142,12 +142,12 @@ class EditorMixin:
         self.code_block_target = None
         self._update_code_block_state()
         self._schedule_syntax_check()
-        self.status.set("Loaded %s (encoding %s)" % (os.path.basename(path), used_encoding))
+        self.status.set(i18n._('Loaded %s (encoding %s)') % (os.path.basename(path), used_encoding))
 
     def browse_doc(self):
         path = filedialog.askopenfilename(
-            title="Choose a Word document", initialdir=self._last_doc_dir,
-            filetypes=[("Word document", "*.docx")])
+            title=i18n._('Choose a Word document'), initialdir=self._last_doc_dir,
+            filetypes=[(i18n._("Word document"), "*.docx")])
         if path:
             self._open_document(path)
             self._last_doc_dir = os.path.dirname(path)
@@ -155,9 +155,9 @@ class EditorMixin:
 
     def browse_out(self):
         path = filedialog.asksaveasfilename(
-            title="Save result as", defaultextension=".docx",
+            title=i18n._('Save result as'), defaultextension=".docx",
             initialdir=self._doc_dir(),
-            filetypes=[("Word document", "*.docx")])
+            filetypes=[(i18n._("Word document"), "*.docx")])
         if path:
             self.out_var.set(path)
             self.mode_var.set("saveas")
@@ -177,21 +177,21 @@ class EditorMixin:
 
     def export_preset(self, path=None):
         path = path or filedialog.asksaveasfilename(
-            title="Export style preset", defaultextension=".json",
-            filetypes=[("JSON preset", "*.json")])
+            title=i18n._('Export style preset'), defaultextension=".json",
+            filetypes=[(i18n._("JSON preset"), "*.json")])
         if not path:
             return
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(self._preset_data(), f, indent=2)
         except Exception as exc:
-            messagebox.showerror("Export preset", str(exc))
+            messagebox.showerror(i18n._('Export preset'), str(exc))
             return
-        self.status.set("Exported preset to " + path)
+        self.status.set(i18n._('Exported preset to %s') % path)
 
     def import_preset(self, path=None):
         path = path or filedialog.askopenfilename(
-            title="Import style preset", filetypes=[("JSON preset", "*.json")])
+            title=i18n._('Import style preset'), filetypes=[(i18n._("JSON preset"), "*.json")])
         if not path:
             return
         try:
@@ -214,14 +214,14 @@ class EditorMixin:
             if "backup" in data:
                 self.backup_var.set(bool(data["backup"]))
         except Exception as exc:
-            messagebox.showerror("Import preset", str(exc))
+            messagebox.showerror(i18n._('Import preset'), str(exc))
             return
-        self.status.set("Imported preset from " + path)
+        self.status.set(i18n._('Imported preset from %s') % path)
 
     def reset_settings(self):
         if not messagebox.askyesno(
-                "Reset settings",
-                "Delete saved preferences and return to defaults?"):
+                i18n._('Reset settings'),
+                i18n._('Delete saved preferences and return to defaults?')):
             return
         self._settings_ready = False
         erase_settings()
@@ -252,13 +252,14 @@ class EditorMixin:
         self.code_label_color_var.set("auto")
         self.code_label_auto_var.set(True)
         self.ui_language_name_var.set("English")
+        previous_language = i18n.get_language()
         i18n.set_language("en")
         self._update_code_label_button()
         self._apply_preview_palette()
-        self._retranslate_static_ui()
+        self._retranslate_static_ui(previous_language)
         self._apply_preview_zoom()
         self._update_action_states()
-        self.status.set("Settings reset to defaults")
+        self.status.set(i18n._('Settings reset to defaults'))
         self._settings_ready = True
 
     def _record_history(self, source, description):
@@ -275,7 +276,7 @@ class EditorMixin:
     def undo(self):
         """Restore the most recent pre-change snapshot."""
         if not self.history:
-            messagebox.showwarning("Undo", "Nothing to undo in this session.")
+            messagebox.showwarning(i18n._('Undo'), i18n._('Nothing to undo in this session.'))
             return
         path, description = self.history.pop()
         target = self._current_document_path()
@@ -284,15 +285,15 @@ class EditorMixin:
             self.redo_stack.append((redo_path, "redo point"))
             engine.copy_document(path, target)
         except Exception as exc:
-            messagebox.showerror("Undo", str(exc))
+            messagebox.showerror(i18n._('Undo'), str(exc))
             return
         self.refresh()
-        self.status.set("Undid: " + description)
+        self.status.set(i18n._('Undid: %s') % description)
 
     def redo(self):
         """Re-apply the most recent undone change."""
         if not self.redo_stack:
-            messagebox.showwarning("Redo", "Nothing to redo.")
+            messagebox.showwarning(i18n._('Redo'), i18n._('Nothing to redo.'))
             return
         path, _ = self.redo_stack.pop()
         target = self._current_document_path()
@@ -301,130 +302,130 @@ class EditorMixin:
             self.history.append((snapshot, "before redo"))
             engine.copy_document(path, target)
         except Exception as exc:
-            messagebox.showerror("Redo", str(exc))
+            messagebox.showerror(i18n._('Redo'), str(exc))
             return
         self.refresh()
-        self.status.set("Redone last change")
+        self.status.set(i18n._('Redone last change'))
 
     def open_result_action(self):
         """Open the last written document in the OS default application."""
         target = self._current_document_path()
         if not target or not os.path.isfile(target):
-            messagebox.showwarning("Open result", "No saved document to open.")
+            messagebox.showwarning(i18n._('Open result'), i18n._('No saved document to open.'))
             return
         try:
             engine.open_document(target)
         except Exception as exc:
-            messagebox.showerror("Open result", str(exc))
+            messagebox.showerror(i18n._('Open result'), str(exc))
             return
-        self.status.set("Opened " + os.path.basename(target))
+        self.status.set(i18n._('Opened %s') % os.path.basename(target))
 
     def show_help(self):
         """One-page help for buttons, badges and shortcuts."""
         top = tk.Toplevel(self)
         self._bind_escape(top)
-        top.title("Help — buttons and shortcuts")
+        top.title(i18n._('Help — buttons and shortcuts'))
         top.geometry("560x420")
         text = (
-            "Insertion point\n"
-            "  Click a paragraph in the preview. New content goes after it by\n"
-            "  default; choose 'before' in the Insert dropdown if needed.\n\n"
-            "Headings\n"
-            "  [H4 · N7] = Heading 4 on numbering list 7. Same colour and N\n"
-            "  means the headings share one list. Use Match heading or Fix headings.\n\n"
-            "Keyboard\n"
-            "  Ctrl+S  Save        Ctrl+Shift+S  Save As\n"
-            "  Ctrl+R  Refresh      Ctrl+F  Find\n"
-            "  Esc     Deselect the paragraph (or click the empty area under the list)\n\n"
-            "Buttons\n"
-            "  Insert code       add highlighted code at the chosen location\n"
-            "  Structured text   add headings/lists or edit the selected paragraph\n"
-            "  More…             preview colours, undo/redo, open result, help\n\n"
-            "Everything is written atomically; backups are kept in backups/."
+            i18n._(
+                'Insertion point\n  Click a paragraph in the preview. New'
+                " content goes after it by\n  default; choose 'before' in"
+                ' the Insert dropdown if needed.\n\nHeadings\n  [H4 · N7] ='
+                ' Heading 4 on numbering list 7. Same colour and N\n  mea'
+                'ns the headings share one list. Use Match heading or Fi'
+                'x headings.\n\nKeyboard\n  Ctrl+S  Save        Ctrl+Shift+'
+                'S  Save As\n  Ctrl+R  Refresh      Ctrl+F  Find\n  Esc   '
+                '  Deselect the paragraph (or click the empty area under'
+                ' the list)\n\nButtons\n  Insert code       add highlighted'
+                ' code at the chosen location\n  Structured text   add he'
+                'adings/lists or edit the selected paragraph\n  More…    '
+                '         preview colours, undo/redo, open result, help\n'
+                '\nEverything is written atomically; backups are kept in '
+                'backups/.')
         )
         widget = tk.Text(top, wrap="word", padx=12, pady=12,
                          font=("TkDefaultFont", 10))
         widget.insert("1.0", text)
         widget.configure(state="disabled")
         widget.pack(fill="both", expand=True)
-        ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
+        ttk.Button(top, text=i18n._('Close'), command=top.destroy).pack(pady=8)
 
     def restore_backup(self):
         """Replace the current document with its .bak copy."""
         target = self._current_document_path()
         backup = target + ".bak" if target else ""
         if not backup or not os.path.isfile(backup):
-            messagebox.showwarning("Restore", "No .bak file for this document.")
+            messagebox.showwarning(i18n._('Restore'), i18n._('No .bak file for this document.'))
             return
         if not messagebox.askyesno(
-                "Restore", "Replace the current document with its .bak backup?"):
+                i18n._('Restore'), i18n._('Replace the current document with its .bak backup?')):
             return
         self._record_history(target, "before restore")
         try:
             engine.copy_document(backup, target)
         except Exception as exc:
-            messagebox.showerror("Restore", str(exc))
+            messagebox.showerror(i18n._('Restore'), str(exc))
             return
         self.refresh()
-        self.status.set("Restored from " + os.path.basename(backup))
+        self.status.set(i18n._('Restored from %s') % os.path.basename(backup))
 
     def reload_document(self):
         """Re-read the current document from disk (picks up external edits)."""
         path = self._current_document_path()
         if not path or not os.path.isfile(path):
-            messagebox.showwarning("Refresh", "No document on disk to reload.")
+            messagebox.showwarning(i18n._('Refresh'), i18n._('No document on disk to reload.'))
             return
         self._activate_document(path, keep_history=True)
-        self.status.set("Reloaded " + os.path.basename(path))
+        self.status.set(i18n._('Reloaded %s') % os.path.basename(path))
 
     def save(self):
         """Atomically re-save the current document to its own path."""
         path = self._current_document_path()
         if not path or not os.path.isfile(path):
-            messagebox.showerror("Save", "No saved document to write to.")
+            messagebox.showerror(i18n._('Save'), i18n._('No saved document to write to.'))
             return
         try:
             engine.save_current(path)
         except Exception as exc:
-            messagebox.showerror("Save", str(exc))
+            messagebox.showerror(i18n._('Save'), str(exc))
             return
-        self.status.set("Saved " + path)
+        self.status.set(i18n._('Saved %s') % path)
 
     def save_as(self):
         """Copy the current document to a new file without changing it."""
         doc = self._current_document_path()
         if not doc or not os.path.isfile(doc):
-            messagebox.showerror("Save As", "Choose a valid Word document first.")
+            messagebox.showerror(i18n._('Save As'), i18n._('Choose a valid Word document first.'))
             return
         path = filedialog.asksaveasfilename(
-            title="Save a copy of the current document", defaultextension=".docx",
+            title=i18n._('Save a copy of the current document'), defaultextension=".docx",
             initialdir=self._doc_dir(),
-            filetypes=[("Word document", "*.docx")])
+            filetypes=[(i18n._("Word document"), "*.docx")])
         if not path:
             return
         try:
             engine.copy_document(doc, path)
         except Exception as exc:
-            messagebox.showerror("Save As", str(exc))
+            messagebox.showerror(i18n._('Save As'), str(exc))
             return
         self._activate_document(path, keep_history=True)
         self.mode_var.set("backup")
         self.out_var.set("")
-        self.status.set("Saved copy to %s; active document is now %s"
+        self.status.set(i18n._('Saved copy to %s; active document is now %s')
                         % (path, path))
 
     def load_code_file(self):
         path = filedialog.askopenfilename(
-            title="Choose a Python file", initialdir=self._last_code_dir,
-            filetypes=[("Python source", "*.py"), ("All files", "*.*")])
+            title=i18n._('Choose a Python file'), initialdir=self._last_code_dir,
+            filetypes=[(i18n._("Python source"), "*.py"), (i18n._("All files"), "*.*")])
         if not path:
             return
         try:
             self._load_code(path)
-            self.status.set("Loaded code from " + path)
+            self.status.set(i18n._('Loaded code from %s') % path)
             self.save_settings()
         except Exception as exc:
-            messagebox.showerror("Load code", str(exc))
+            messagebox.showerror(i18n._('Load code'), str(exc))
 
     def _select_all_code(self, event=None):
         """Select the whole code box (Ctrl+A; on X11 Tk defaults to line start)."""
@@ -437,11 +438,11 @@ class EditorMixin:
     def _copy_all_code(self):
         code = self.code_text.get("1.0", "end-1c")
         if not code:
-            self.status.set("The code box is empty.")
+            self.status.set(i18n._('The code box is empty.'))
             return False
         self.clipboard_clear()
         self.clipboard_append(code)
-        self.status.set("Copied all %d characters from the code box." % len(code))
+        self.status.set(i18n._('Copied all %d characters from the code box.') % len(code))
         return True
 
     # ---------- rectangular (column) selection ----------
@@ -480,7 +481,7 @@ class EditorMixin:
             return ""
         self.clipboard_clear()
         self.clipboard_append(text)
-        self.status.set("Copied %d characters (column selection)." % len(text))
+        self.status.set(i18n._('Copied %d characters (column selection).') % len(text))
         return text
 
     def _rect_delete(self):
@@ -1341,8 +1342,8 @@ class EditorMixin:
 
     def run_code(self):
         if not getattr(self, "editor_run_var", tk.BooleanVar(value=True)).get():
-            messagebox.showwarning("Run code",
-                                   "Enable Run code in Editor settings first.")
+            messagebox.showwarning(i18n._('Run code'),
+                                   i18n._('Enable Run code in Editor settings first.'))
             return
         try:
             code = self._code()
@@ -1353,10 +1354,10 @@ class EditorMixin:
             self.run_output_text.delete("1.0", "end")
             self.run_output_text.insert("1.0", "No code to run.")
             self.run_output_text.configure(state="disabled")
-            self.status.set("No code to run")
+            self.status.set(i18n._('No code to run'))
             return
         self.run_btn.configure(state="disabled")
-        self.status.set("Running code...")
+        self.status.set(i18n._('Running code...'))
         self.run_output_text.configure(state="normal")
         self.run_output_text.delete("1.0", "end")
         self.run_output_text.insert("1.0", "Running...")
@@ -1396,7 +1397,7 @@ class EditorMixin:
         self.run_output_text.delete("1.0", "end")
         self.run_output_text.insert("1.0", output)
         self.run_output_text.configure(state="disabled")
-        self.status.set("Run finished")
+        self.status.set(i18n._('Run finished'))
         if getattr(self, "editor_run_var", None) and self.editor_run_var.get():
             self.run_btn.configure(state="normal")
         self._apply_editor_settings()
@@ -1506,55 +1507,55 @@ class EditorMixin:
     def show_editor_settings(self):
         top = tk.Toplevel(self)
         self._bind_escape(top)
-        top.title("Editor settings")
+        top.title(i18n._('Editor settings'))
         top.transient(self)
-        frame = ttk.LabelFrame(top, text=" Editor ", padding=10)
+        frame = ttk.LabelFrame(top, text=i18n._(' Editor '), padding=10)
         frame.pack(fill="x", padx=10, pady=10)
         for row, (label, var) in enumerate((
-                ("Live syntax highlighting", self.editor_highlight_var),
-                ("Line numbers + current line", self.editor_lines_var),
-                ("Auto-indent and pairing", self.editor_autopair_var),
-                ("Inline ghost suggestions (Tab to accept)", self.editor_ghost_var),
-                ("Highlight code blocks in preview", self.preview_highlight_var),
-                ("Enable Run code", self.editor_run_var),
+                (i18n._("Live syntax highlighting"), self.editor_highlight_var),
+                (i18n._("Line numbers + current line"), self.editor_lines_var),
+                (i18n._("Auto-indent and pairing"), self.editor_autopair_var),
+                (i18n._("Inline ghost suggestions (Tab to accept)"), self.editor_ghost_var),
+                (i18n._("Highlight code blocks in preview"), self.preview_highlight_var),
+                (i18n._("Enable Run code"), self.editor_run_var),
         )):
             ttk.Checkbutton(frame, text=label, variable=var,
                             command=self._apply_editor_settings
                             ).grid(row=row, column=0, sticky="w")
-        ttk.Label(frame, text="Indent size:").grid(row=6, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(frame, text=i18n._('Indent size:')).grid(row=6, column=0, sticky="w", pady=(8, 0))
         ttk.Spinbox(frame, from_=2, to=8, width=4,
                     textvariable=self.editor_indent_var
                     ).grid(row=6, column=1, sticky="w", pady=(8, 0))
-        ttk.Label(frame, text="Context lines:").grid(row=7, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(frame, text=i18n._('Context lines:')).grid(row=7, column=0, sticky="w", pady=(8, 0))
         ttk.Spinbox(frame, from_=0, to=4, width=4,
                     textvariable=self.context_lines_var,
                     command=lambda: (self._refresh_context_width(), self.rebuild_preview())
                     ).grid(row=7, column=1, sticky="w", pady=(8, 0))
-        ttk.Label(frame, text="Code block label:").grid(row=8, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(frame, text=i18n._('Code block label:')).grid(row=8, column=0, sticky="w", pady=(8, 0))
         colour = ttk.Frame(frame)
         colour.grid(row=8, column=1, sticky="w", pady=(8, 0))
-        self.code_label_button = tk.Button(colour, text="Colour…",
+        self.code_label_button = tk.Button(colour, text=i18n._('Colour…'),
                                            command=self._pick_code_label_color)
         self.code_label_button.pack(side="left")
-        ttk.Checkbutton(colour, text="Auto (theme)", variable=self.code_label_auto_var,
+        ttk.Checkbutton(colour, text=i18n._('Auto (theme)'), variable=self.code_label_auto_var,
                         command=self._on_code_label_color).pack(side="left", padx=(6, 0))
         self._update_code_label_button()
-        ttk.Checkbutton(frame, text="Batch block headers", variable=self.batch_headers_var,
+        ttk.Checkbutton(frame, text=i18n._('Batch block headers'), variable=self.batch_headers_var,
                         command=self._on_batch_setting).grid(
             row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Checkbutton(frame, text="Enable batch code-block editing", variable=self.batch_insert_var,
+        ttk.Checkbutton(frame, text=i18n._('Enable batch code-block editing'), variable=self.batch_insert_var,
                         command=self._on_batch_setting).grid(
             row=10, column=0, columnspan=2, sticky="w")
-        ttk.Checkbutton(frame, text="Bold code blocks", variable=self.bold_code_var,
+        ttk.Checkbutton(frame, text=i18n._('Bold code blocks'), variable=self.bold_code_var,
                         command=self._apply_bold_settings).grid(row=11, column=0, columnspan=2, sticky="w")
-        ttk.Checkbutton(frame, text="Bold folded-block label", variable=self.bold_fold_label_var,
+        ttk.Checkbutton(frame, text=i18n._('Bold folded-block label'), variable=self.bold_fold_label_var,
                         command=self._apply_bold_settings).grid(row=12, column=0, columnspan=2, sticky="w")
-        ttk.Label(frame, text="UI language:").grid(row=13, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(frame, text=i18n._('UI language:')).grid(row=13, column=0, sticky="w", pady=(8, 0))
         language_box = ttk.Combobox(frame, textvariable=self.ui_language_name_var,
                                     values=list(i18n.LANGUAGES), state="readonly", width=18)
         language_box.grid(row=13, column=1, sticky="w", pady=(8, 0))
         language_box.bind("<<ComboboxSelected>>", lambda _e: self._on_ui_language())
-        ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
+        ttk.Button(top, text=i18n._('Close'), command=top.destroy).pack(pady=8)
 
     def _on_code_edited(self, event=None):
         if self.code_source.get().startswith("Source: none"):

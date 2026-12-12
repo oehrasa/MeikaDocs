@@ -103,7 +103,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
     def __init__(self):
         _enable_windows_dpi_awareness()          # must run before Tk starts
         super().__init__()
-        self.title("MeikaDocs")
+        self.title(i18n._('MeikaDocs'))
         try:
             self._icon_image = tk.PhotoImage(file=_resource_path("icon.png"))
             self.iconphoto(True, self._icon_image)
@@ -138,6 +138,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.redo_stack = []          # snapshots for Redo
         self.log_history = []         # timestamped status messages
         self.tooltips = {}            # widget -> help text
+        self._tooltip_objs = []       # Tooltip instances (for retranslation)
         self._settings_ready = False
         self._syntax_after = None
 
@@ -301,7 +302,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def _tip(self, widget, text):
         self.tooltips[widget] = text
-        Tooltip(widget, text)
+        self._tooltip_objs.append(Tooltip(widget, text))
         return widget
 
     def _on_status_changed(self):
@@ -320,7 +321,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
     def show_log(self):
         top = tk.Toplevel(self)
         self._bind_escape(top)
-        top.title("Session log")
+        top.title(i18n._('Session log'))
         top.geometry("700x360")
         top.transient(self)
         frame = ttk.Frame(top, padding=10)
@@ -338,7 +339,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
         def clear():
             self.log_history.clear()
-            self.status.set("Log cleared")
+            self.status.set(i18n._('Log cleared'))
             top.log_text.configure(state="normal")
             top.log_text.delete("1.0", "end")
             top.log_text.insert("1.0", "\n".join(self.log_history))
@@ -350,9 +351,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
         top.clear_log = clear
         top.copy_log = copy
-        ttk.Button(bar, text="Clear", command=clear).pack(side="left")
-        ttk.Button(bar, text="Copy", command=copy).pack(side="left", padx=8)
-        ttk.Button(bar, text="Close", command=top.destroy).pack(side="left")
+        ttk.Button(bar, text=i18n._('Clear'), command=clear).pack(side="left")
+        ttk.Button(bar, text=i18n._('Copy'), command=copy).pack(side="left", padx=8)
+        ttk.Button(bar, text=i18n._('Close'), command=top.destroy).pack(side="left")
 
     def change_preview_zoom(self, delta):
         value = max(7, min(14, self.preview_zoom_var.get() + delta))
@@ -401,33 +402,33 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         menu.delete(0, "end")
         recent = getattr(self, "recent_documents", [])
         if not recent:
-            menu.add_command(label="No recent documents", state="disabled")
+            menu.add_command(label=i18n._('No recent documents'), state="disabled")
             return
         for path in recent:
             menu.add_command(
                 label="%s  (%s)" % (os.path.basename(path), os.path.dirname(path) or "."),
                 command=lambda p=path: self._open_document(p))
         menu.add_separator()
-        menu.add_command(label="Clear recent documents", command=self._clear_recent)
+        menu.add_command(label=i18n._('Clear recent documents'), command=self._clear_recent)
 
     def show_about(self):
         top = tk.Toplevel(self)
         self._bind_escape(top)
-        top.title("About MeikaDocs")
+        top.title(i18n._('About MeikaDocs'))
         top.geometry("420x220")
         top.transient(self)
         top.about_text = tk.Text(top, wrap="word", padx=14, pady=14,
                                  font=("TkDefaultFont", 10))
         top.about_text.insert(
             "1.0",
-            "MeikaDocs\n"
-            "Version %s\n\n"
-            "Cross-platform editor for lab reports: highlighted code blocks,\n"
-            "headings and lists, table cells, backups and undo/redo.\n\n"
-            "MIT License — see LICENSE." % VERSION)
+            i18n._(
+                'MeikaDocs\nVersion %s\n\nCross-platform editor for lab rep'
+                'orts: highlighted code blocks,\nheadings and lists, tabl'
+                'e cells, backups and undo/redo.\n\nMIT License — see LICE'
+                'NSE.') % VERSION)
         top.about_text.configure(state="disabled")
         top.about_text.pack(fill="both", expand=True)
-        ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
+        ttk.Button(top, text=i18n._('Close'), command=top.destroy).pack(pady=8)
 
     def _update_code_block_state(self):
         if getattr(self, "code_batch", None):
@@ -438,18 +439,96 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.insert_btn.configure(text=i18n._("Insert code"))
 
     def _on_ui_language(self):
-        """Switch the UI language: wrapped labels update immediately, the rest on restart."""
+        """Switch the UI language: static labels, menus and tooltips update live."""
+        previous = i18n.get_language()
         i18n.set_language(i18n.language_code(self.ui_language_name_var.get()))
-        self._retranslate_static_ui()
+        self._retranslate_static_ui(previous)
         self.save_settings()
 
-    def _retranslate_static_ui(self):
+    def _retranslate_static_ui(self, previous_code=None):
+        """Re-apply the current language to every visible static text.
+
+        Widgets store only their current text, so the English source is
+        recovered by reverse catalog lookup (unambiguous entries only);
+        dynamic texts (paths, counts) are left alone. The state-dependent
+        Insert button is refreshed first by _update_code_block_state().
+        """
         self._update_code_block_state()
-        self.structured_btn.configure(text=i18n._("Structured text…"))
-        self.save_btn.configure(text=i18n._("Save"))
-        self.saveas_btn.configure(text=i18n._("Save As…"))
-        self.more_btn.configure(text=i18n._("More…"))
-        self.quit_btn.configure(text=i18n._("Quit"))
+        catalog = i18n.CATALOGS.get(previous_code or i18n.get_language(), {})
+        known_sources = set()
+        for entries in i18n.CATALOGS.values():
+            known_sources.update(entries)
+        reverse = {}
+        ambiguous = set()
+        for source, translated in catalog.items():
+            if translated in reverse and reverse[translated] != source:
+                ambiguous.add(translated)
+            reverse[translated] = source
+        for translated in ambiguous:
+            reverse.pop(translated, None)
+
+        def source_of(current):
+            if current in reverse:
+                return reverse[current]
+            return current if current in known_sources else None
+
+        def walk(widget):
+            try:
+                children = widget.winfo_children()
+            except Exception:
+                return
+            for child in children:
+                try:
+                    if not child.winfo_exists():
+                        continue
+                except Exception:
+                    continue
+                if child.winfo_class() == "Menu":
+                    self._retranslate_menu(child, source_of)
+                else:
+                    try:
+                        bound = child.cget("textvariable")
+                    except Exception:
+                        bound = ""
+                    if not bound:
+                        try:
+                            current = child.cget("text")
+                        except Exception:
+                            current = ""
+                        source = source_of(current) if current else None
+                        if source is not None:
+                            try:
+                                child.configure(text=i18n._(source))
+                            except Exception:
+                                pass
+                walk(child)
+
+        walk(self)
+        for tooltip in getattr(self, "_tooltip_objs", []):
+            source = source_of(tooltip.text)
+            if source is not None:
+                tooltip.text = i18n._(source)
+                self.tooltips[tooltip.widget] = tooltip.text
+        self._rebuild_recent_menu()
+
+    def _retranslate_menu(self, menu, source_of):
+        try:
+            last = menu.index("end")
+        except Exception:
+            return
+        if last is None:
+            return
+        for index in range(last + 1):
+            try:
+                current = menu.entrycget(index, "label")
+            except Exception:
+                continue
+            source = source_of(current)
+            if source is not None:
+                try:
+                    menu.entryconfigure(index, label=i18n._(source))
+                except Exception:
+                    pass
 
     def _update_action_states(self):
         doc = self.doc_var.get().strip()
@@ -521,23 +600,24 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._build_output_frame(main)
 
     def _build_doc_frame(self, parent):
-        f = ttk.LabelFrame(parent, text=" 1 · Word document ", padding=6)
+        f = ttk.LabelFrame(parent, text=i18n._(' 1 · Word document '), padding=6)
         f.pack(fill="x")
         self.doc_var = tk.StringVar()
         self.doc_entry = ttk.Entry(f, textvariable=self.doc_var, width=28)
         self.doc_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.doc_entry.bind("<Return>", self._open_document_from_entry)
         self.doc_entry.bind("<FocusOut>", self._open_document_from_entry)
-        ttk.Button(f, text="Browse…", command=self.browse_doc).pack(side="left")
+        ttk.Button(f, text=i18n._('Browse…'), command=self.browse_doc).pack(side="left")
         self.pdf_view = None
-        self.pdf_button = ttk.Button(f, text="PDF / MD source…", command=self.open_pdf_source)
+        self.pdf_button = ttk.Button(f, text=i18n._('PDF / MD source…'), command=self.open_pdf_source)
         self.pdf_button.pack(side="left", padx=(6, 0))
         self._tip(self.pdf_button,
-                  "Show a PDF or Markdown (README.md) file in the preview: its code blocks become clickable, "
-                  "double-click one to load it into the code box. The PDF is never changed.")
+                  i18n._('Show a PDF or Markdown (README.md) file in the preview: its code blocks '
+                         'become clickable, double-click one to load it into the code box. '
+                         'The PDF is never changed.'))
 
     def _build_code_frame(self, parent):
-        f = ttk.LabelFrame(parent, text=" 2 · Python code — paste here or load a .py file ",
+        f = ttk.LabelFrame(parent, text=i18n._(' 2 · Python code — paste here or load a .py file '),
                            padding=6)
         f.pack(fill="both", expand=True, pady=(8, 0))
 
@@ -549,22 +629,24 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.lang_combo = self._tip(
             ttk.Combobox(bar, textvariable=self.lang_var, values=LANGUAGES,
                          width=11, state="readonly"),
-            "Language of the code in the box")
+            i18n._('Language of the code in the box'))
         self.lang_combo.grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self.load_btn = self._tip(ttk.Button(bar, text="Load…", width=5, command=self.load_code_file),
-                                  "Load a source file into the code box; language is detected from its extension")
+        self.load_btn = self._tip(
+            ttk.Button(bar, text=i18n._('Load…'), width=5, command=self.load_code_file),
+            i18n._('Load a source file into the code box; language is detected from its extension'))
         self.load_btn.grid(row=0, column=1, padx=(0, 4))
-        self.pdf_code_btn = self._tip(ttk.Button(bar, text="PDF/MD…", width=7, command=self.import_code_from_pdf),
-                                      "Find the code blocks in a PDF or Markdown file and load one into the code box "
-                                      "(source files are only read)")
+        self.pdf_code_btn = self._tip(
+            ttk.Button(bar, text=i18n._('PDF/MD…'), width=7, command=self.import_code_from_pdf),
+            i18n._('Find the code blocks in a PDF or Markdown file and load one '
+                   'into the code box (source files are only read)'))
         self.pdf_code_btn.grid(row=0, column=2, padx=(0, 4))
-        self.clear_btn = self._tip(ttk.Button(bar, text="Clear", width=5, command=self.clear_code),
-                                   "Empty the code box (also in the right-click menu)")
+        self.clear_btn = self._tip(ttk.Button(bar, text=i18n._('Clear'), width=5, command=self.clear_code),
+                                   i18n._('Empty the code box (also in the right-click menu)'))
         self.clear_btn.grid(row=0, column=3, padx=(0, 4))
-        self.run_btn = self._tip(ttk.Button(bar, text="Run", width=3, command=self.run_code),
-                                 "Run the current Python code in a temporary directory")
+        self.run_btn = self._tip(ttk.Button(bar, text=i18n._('Run'), width=3, command=self.run_code),
+                                 i18n._('Run the current Python code in a temporary directory'))
         self.run_btn.grid(row=0, column=4)
-        self.run_output_frame = ttk.LabelFrame(f, text="Run output", padding=4)
+        self.run_output_frame = ttk.LabelFrame(f, text=i18n._('Run output'), padding=4)
         self.run_output_text = tk.Text(self.run_output_frame, height=4, wrap="none",
                                        font=(default_font(), 9), padx=6, pady=4,
                                        state="disabled")
@@ -613,12 +695,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.code_text.bind("<<Paste>>", self._paste_code)
         self.code_text.bind("<Button-3>", self._show_code_menu)
         self.code_menu = tk.Menu(self.code_text, tearoff=0)
-        self.code_menu.add_command(label="Import code from PDF…", command=self.import_code_from_pdf)
-        self.code_menu.add_command(label="Import code from Markdown…", command=self.import_code_from_markdown)
+        self.code_menu.add_command(label=i18n._('Import code from PDF…'), command=self.import_code_from_pdf)
+        self.code_menu.add_command(label=i18n._('Import code from Markdown…'), command=self.import_code_from_markdown)
         self.code_menu.add_separator()
-        self.code_menu.add_command(label="Select all (Ctrl+A)", command=self._select_all_code)
-        self.code_menu.add_command(label="Copy all code", command=self._copy_all_code)
-        self.code_menu.add_command(label="Clear code box", command=self.clear_code)
+        self.code_menu.add_command(label=i18n._('Select all (Ctrl+A)'), command=self._select_all_code)
+        self.code_menu.add_command(label=i18n._('Copy all code'), command=self._copy_all_code)
+        self.code_menu.add_command(label=i18n._('Clear code box'), command=self.clear_code)
         self.lang_var.trace_add("write", lambda *_: self._on_language_changed())
 
         info = ttk.Frame(f)
@@ -627,18 +709,18 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.syntax_var = tk.StringVar(value="Syntax: empty")
         self.code_position_var = tk.StringVar(value="Ln 1, Col 1")
         self._tip(ttk.Label(info, textvariable=self.code_source, foreground="#666666"),
-                  "Where the code in the box came from").pack(side="left")
+                  i18n._('Where the code in the box came from')).pack(side="left")
         self._tip(ttk.Label(info, textvariable=self.code_position_var,
                             foreground="#666666"),
-                  "Current cursor position").pack(side="left", padx=(12, 0))
+                  i18n._('Current cursor position')).pack(side="left", padx=(12, 0))
         self.syntax_label = ttk.Label(info, textvariable=self.syntax_var)
         self._tip(self.syntax_label,
-                  "Python syntax is checked live; other languages are not checked"
+                  i18n._('Python syntax is checked live; other languages are not checked')
                   ).pack(side="right")
         self.syntax_label.bind("<Button-1>", self._syntax_clicked)
 
     def _build_preview_frame(self, parent):
-        f = ttk.LabelFrame(parent, text=" 3 · Insertion point — click a paragraph ",
+        f = ttk.LabelFrame(parent, text=i18n._(' 3 · Insertion point — click a paragraph '),
                            padding=6)
         f.pack(fill="both", expand=True)
 
@@ -650,7 +732,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.search_count_var = tk.StringVar(value="")
         self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=18)
         self._tip(self.search_entry,
-                  "Search paragraph text or type a paragraph number").grid(
+                  i18n._('Search paragraph text or type a paragraph number')).grid(
                       row=0, column=0, sticky="ew", padx=(0, 4))
         self.search_entry.bind("<Return>", lambda *_: self.find_next(1))
         self.search_entry.bind("<Shift-Return>", lambda *_: self.find_next(-1))
@@ -659,57 +741,57 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.search_count_label.grid_remove()      # no space until there is a search
         self._tip(ttk.Button(bar, text="◀", width=2,
                              command=lambda: self.find_next(-1)),
-                  "Previous match (or Shift+Enter in Find)").grid(row=0, column=2)
+                  i18n._('Previous match (or Shift+Enter in Find)')).grid(row=0, column=2)
         self._tip(ttk.Button(bar, text="▶", width=2,
                              command=lambda: self.find_next(1)),
-                  "Next match (or Enter in Find)").grid(row=0, column=3)
+                  i18n._('Next match (or Enter in Find)')).grid(row=0, column=3)
 
         self.preview_zoom_var = tk.IntVar(value=9)
         self.zoom_out_btn = self._tip(
             ttk.Button(bar, text="-", width=2,
                        command=lambda: self.change_preview_zoom(-1)),
-            "Make the preview text smaller")
+            i18n._('Make the preview text smaller'))
         self.zoom_out_btn.grid(row=0, column=4, padx=(12, 2))
         self.zoom_in_btn = self._tip(
             ttk.Button(bar, text="+", width=2,
                        command=lambda: self.change_preview_zoom(1)),
-            "Make the preview text larger")
+            i18n._('Make the preview text larger'))
         self.zoom_in_btn.grid(row=0, column=5)
 
         self.place_var = tk.StringVar(value="after")
         self.place_box = self._tip(
             ttk.Combobox(bar, textvariable=self.place_var,
                          values=("after", "before", "replace"), width=8, state="readonly"),
-            "Insert new content after or before the clicked paragraph; choose Replace to overwrite the "
-            "clicked paragraph")
+            i18n._('Insert new content after or before the clicked paragraph; '
+                   'choose Replace to overwrite the clicked paragraph'))
         self.place_box.grid(row=0, column=6, padx=(12, 8))
         self.fold_var = tk.BooleanVar(value=False)
         self.fold_check = self._tip(
-            ttk.Checkbutton(bar, text="Fold code", variable=self.fold_var,
+            ttk.Checkbutton(bar, text=i18n._('Fold code'), variable=self.fold_var,
                             command=self._on_fold_changed),
-            "Collapse inserted code blocks in this preview only")
+            i18n._('Collapse inserted code blocks in this preview only'))
         self.fold_check.grid(row=0, column=7, padx=(0, 8))
         self.skip_var = tk.BooleanVar(value=False)
         self.skip_check = self._tip(
-            ttk.Checkbutton(bar, text="Hide blank", variable=self.skip_var,
+            ttk.Checkbutton(bar, text=i18n._('Hide blank'), variable=self.skip_var,
                             command=self.rebuild_preview),
-            "Hide empty paragraphs in this preview only")
+            i18n._('Hide empty paragraphs in this preview only'))
         self.skip_check.grid(row=0, column=8)
 
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))
         self.preview_action_btns = []
         specs = (
-                ("Edit block", 10, self.edit_code_block,
-                 "Load the clicked code block into the editor; Insert code then replaces it"),
-                ("Match head", 10, self.match_previous_heading,
-                 "Connect the selected heading to the previous heading's list"),
-                ("Fix heads", 9, self.fix_heading_lists,
-                 "Unify every heading style onto one numbering list"),
-                ("Copy style", 10, self.copy_style_to_selected,
-                 "Apply the selected paragraph's style to Ctrl+click selections"),
-                ("Table cell", 10, self.open_table_cell,
-                 "Edit or insert code next to a paragraph inside a table"),
+                (i18n._("Edit block"), 10, self.edit_code_block,
+                 i18n._("Load the clicked code block into the editor; Insert code then replaces it")),
+                (i18n._("Match head"), 10, self.match_previous_heading,
+                 i18n._("Connect the selected heading to the previous heading's list")),
+                (i18n._("Fix heads"), 9, self.fix_heading_lists,
+                 i18n._("Unify every heading style onto one numbering list")),
+                (i18n._("Copy style"), 10, self.copy_style_to_selected,
+                 i18n._("Apply the selected paragraph's style to Ctrl+click selections")),
+                (i18n._("Table cell"), 10, self.open_table_cell,
+                 i18n._("Edit or insert code next to a paragraph inside a table")),
         )
         for column, (label, width, command, tip) in enumerate(specs):
             button = self._tip(ttk.Button(options, text=label, width=width,
@@ -744,23 +826,23 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.preview.bind(sequence, self._preview_block_edit)
         self.search_entry.bind("<Escape>", lambda e: self.deselect(), add="+")
         self.preview_menu = tk.Menu(self.preview, tearoff=0)
-        self.preview_menu.add_command(label="Copy", command=self._copy_preview_selection)
-        self.preview_menu.add_command(label="Copy paragraph", command=self._copy_selected_paragraph)
-        self.preview_menu.add_command(label="Copy block", command=self._copy_selected_block)
+        self.preview_menu.add_command(label=i18n._('Copy'), command=self._copy_preview_selection)
+        self.preview_menu.add_command(label=i18n._('Copy paragraph'), command=self._copy_selected_paragraph)
+        self.preview_menu.add_command(label=i18n._('Copy block'), command=self._copy_selected_block)
         self.preview_menu.add_separator()
-        self.preview_menu.add_command(label="Mark selection as code", command=self._mark_preview_as_code)
-        self.preview_menu.add_command(label="Not code", command=self._mark_preview_not_code)
-        self.preview_menu.add_command(label="Deselect (Esc)", command=self.deselect)
+        self.preview_menu.add_command(label=i18n._('Mark selection as code'), command=self._mark_preview_as_code)
+        self.preview_menu.add_command(label=i18n._('Not code'), command=self._mark_preview_not_code)
+        self.preview_menu.add_command(label=i18n._('Deselect (Esc)'), command=self.deselect)
         self.preview_menu.add_separator()
-        self.preview_menu.add_command(label="Edit block (open in code box)", command=self.edit_code_block)
-        self.preview_menu.add_command(label="Normalize this block…", command=self.normalize_current_block)
-        self.preview_menu.add_command(label="Replace", command=self.replace_normalized_block)
+        self.preview_menu.add_command(label=i18n._('Edit block (open in code box)'), command=self.edit_code_block)
+        self.preview_menu.add_command(label=i18n._('Normalize this block…'), command=self.normalize_current_block)
+        self.preview_menu.add_command(label=i18n._('Replace'), command=self.replace_normalized_block)
         self.preview_menu.add_separator()
-        self.preview_menu.add_command(label="Load table text into code box", command=self.load_table_as_code)
+        self.preview_menu.add_command(label=i18n._('Load table text into code box'), command=self.load_table_as_code)
         self.preview_menu.add_separator()
-        self.preview_menu.add_command(label="Load this PDF block into code box", command=self.edit_code_block)
-        self.preview_menu.add_command(label="Save all PDF blocks as files…", command=self.save_pdf_blocks)
-        self.preview_menu.add_command(label="Back to the Word document", command=self.close_pdf_source)
+        self.preview_menu.add_command(label=i18n._('Load this PDF block into code box'), command=self.edit_code_block)
+        self.preview_menu.add_command(label=i18n._('Save all PDF blocks as files…'), command=self.save_pdf_blocks)
+        self.preview_menu.add_command(label=i18n._('Back to the Word document'), command=self.close_pdf_source)
         self._manual_code_idx = set()
         self._manual_not_code_idx = set()
 
@@ -783,57 +865,57 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         f.bind("<Configure>", lambda e: self._refresh_context_width(), add="+")
 
     def _build_style_frame(self, parent):
-        f = ttk.LabelFrame(parent, text=" 4 · Code style ", padding=(10, 4, 4, 4))
+        f = ttk.LabelFrame(parent, text=i18n._(' 4 · Code style '), padding=(10, 4, 4, 4))
         self.style_frame = f
         f.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
 
-        ttk.Label(f, text="Theme:").grid(row=0, column=0, sticky="w", padx=(0, 4))
+        ttk.Label(f, text=i18n._('Theme:')).grid(row=0, column=0, sticky="w", padx=(0, 4))
         self.theme_var = tk.StringVar()
         self._tip(ttk.Combobox(f, textvariable=self.theme_var,
                                values=list(engine.THEMES), state="readonly", width=17),
-                  "Colour palette for highlighted code").grid(row=0, column=1)
+                  i18n._('Colour palette for highlighted code')).grid(row=0, column=1)
         self.theme_var.trace_add("write", lambda *_: self._on_theme())
 
-        ttk.Label(f, text="Font:").grid(row=0, column=2, sticky="w", padx=(12, 4))
+        ttk.Label(f, text=i18n._('Font:')).grid(row=0, column=2, sticky="w", padx=(12, 4))
         self.font_var = tk.StringVar(value=default_font())
         self._tip(ttk.Combobox(f, textvariable=self.font_var, width=16,
                                values=FONT_CHOICES),
-                  "Font used for inserted code").grid(row=0, column=3)
+                  i18n._('Font used for inserted code')).grid(row=0, column=3)
 
-        ttk.Label(f, text="Size:").grid(row=0, column=4, sticky="w", padx=(12, 4))
+        ttk.Label(f, text=i18n._('Size:')).grid(row=0, column=4, sticky="w", padx=(12, 4))
         self.size_var = tk.StringVar(value="10")
         self._tip(ttk.Spinbox(f, from_=8, to=18, textvariable=self.size_var, width=5),
-                  "Font size in points; Word stores half-points").grid(row=0, column=5)
+                  i18n._('Font size in points; Word stores half-points')).grid(row=0, column=5)
 
-        ttk.Label(f, text="BG:").grid(row=0, column=6, sticky="w", padx=(12, 4))
+        ttk.Label(f, text=i18n._('BG:')).grid(row=0, column=6, sticky="w", padx=(12, 4))
         self.bg_var = tk.StringVar(value="F7F7F7")
         self._tip(ttk.Entry(f, textvariable=self.bg_var, width=12),
-                  "Background hex colour without #").grid(row=0, column=7, sticky="w")
-        self._tip(ttk.Button(f, text="Pick…", command=self.pick_color),
-                  "Choose the background colour").grid(row=0, column=8, sticky="w", padx=(4, 0))
+                  i18n._('Background hex colour without #')).grid(row=0, column=7, sticky="w")
+        self._tip(ttk.Button(f, text=i18n._('Pick…'), command=self.pick_color),
+                  i18n._('Choose the background colour')).grid(row=0, column=8, sticky="w", padx=(4, 0))
 
-        self._tip(ttk.Button(f, text="Export preset", command=self.export_preset),
-                  "Save this style as a JSON preset").grid(row=0, column=9, padx=(12, 0))
-        self._tip(ttk.Button(f, text="Import preset", command=self.import_preset),
-                  "Load a style preset").grid(row=0, column=10, padx=(6, 0))
+        self._tip(ttk.Button(f, text=i18n._('Export preset'), command=self.export_preset),
+                  i18n._('Save this style as a JSON preset')).grid(row=0, column=9, padx=(12, 0))
+        self._tip(ttk.Button(f, text=i18n._('Import preset'), command=self.import_preset),
+                  i18n._('Load a style preset')).grid(row=0, column=10, padx=(6, 0))
         self.reset_settings_btn = self._tip(
-            ttk.Button(f, text="Reset settings", command=self.reset_settings),
-            "Delete saved preferences")
+            ttk.Button(f, text=i18n._('Reset settings'), command=self.reset_settings),
+            i18n._('Delete saved preferences'))
         self.reset_settings_btn.grid(row=0, column=11, padx=(12, 0))
 
     def _build_output_frame(self, parent):
-        f = ttk.LabelFrame(parent, text=" 5 · Output ", padding=(10, 2, 10, 2))
+        f = ttk.LabelFrame(parent, text=i18n._(' 5 · Output '), padding=(10, 2, 10, 2))
         f.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
 
         self.mode_var = tk.StringVar(value="backup")
-        ttk.Radiobutton(f, text="Overwrite document",
+        ttk.Radiobutton(f, text=i18n._('Overwrite document'),
                         variable=self.mode_var, value="backup"
                         ).grid(row=0, column=0, sticky="w")
         self.backup_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(f, text="Create .bak backup", variable=self.backup_var
+        ttk.Checkbutton(f, text=i18n._('Create .bak backup'), variable=self.backup_var
                         ).grid(row=0, column=1, sticky="w", padx=(18, 0))
 
-        ttk.Radiobutton(f, text="Save as:",
+        ttk.Radiobutton(f, text=i18n._('Save as:'),
                         variable=self.mode_var, value="saveas"
                         ).grid(row=1, column=0, sticky="w", pady=(2, 0))
         self.out_var = tk.StringVar()
@@ -841,15 +923,15 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.out_entry.grid(row=1, column=1, sticky="ew", padx=(2, 0), pady=(2, 0))
 
         self.browse_out_btn = self._tip(
-            ttk.Button(f, text="Browse…", command=self.browse_out),
-            "Choose the Save As path")
+            ttk.Button(f, text=i18n._('Browse…'), command=self.browse_out),
+            i18n._('Choose the Save As path'))
         self.browse_out_btn.grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(2, 0))
         self.page_preview_btn = self._tip(
-            ttk.Button(f, text="Page preview", command=self.open_page_preview),
-            "Render the document pages through LibreOffice")
+            ttk.Button(f, text=i18n._('Page preview'), command=self.open_page_preview),
+            i18n._('Render the document pages through LibreOffice'))
         self.page_preview_btn.grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(2, 0))
-        self.log_btn = self._tip(ttk.Button(f, text="Log…", command=self.show_log),
-                                 "Open the full session log with Clear and Copy buttons")
+        self.log_btn = self._tip(ttk.Button(f, text=i18n._('Log…'), command=self.show_log),
+                                 i18n._('Open the full session log with Clear and Copy buttons'))
         self.log_btn.grid(row=1, column=4, sticky="w", padx=(10, 0), pady=(2, 0))
 
         self.status = tk.StringVar(value="Ready, choose a document and paste or load some code.")
@@ -858,7 +940,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    background="#f7f7f7", relief="sunken")
         self.status_text.configure(state="disabled")
         self._tip(self.status_text,
-                  "Latest status message — use Log… for the full session history"
+                  i18n._('Latest status message — use Log… for the full session history')
                   ).grid(row=1, column=5, sticky="ew", padx=(10, 0), pady=(6, 0))
         f.columnconfigure(1, weight=1)
 
@@ -867,48 +949,47 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         f.pack(side="bottom", fill="x")
         self.insert_btn = self._tip(
             ttk.Button(f, text=i18n._("Insert code"), command=self.insert),
-            "Insert the code box at the chosen paragraph (before or after)")
+            i18n._('Insert the code box at the chosen paragraph (before or after)'))
         self.insert_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self.structured_btn = self._tip(
             ttk.Button(f, text=i18n._("Structured text…"), command=self.open_structured),
-            "Add headings and numbered lists, or edit the selected paragraph")
+            i18n._('Add headings and numbered lists, or edit the selected paragraph'))
         self.structured_btn.grid(row=0, column=1, sticky="ew", padx=(0, 6))
         self.save_btn = self._tip(ttk.Button(f, text=i18n._("Save"), command=self.save),
-                                  "Save the current result to its output path (Ctrl+S)")
+                                  i18n._('Save the current result to its output path (Ctrl+S)'))
         self.save_btn.grid(row=0, column=2, sticky="ew", padx=(0, 6))
         self.saveas_btn = self._tip(
             ttk.Button(f, text=i18n._("Save As…"), command=self.save_as),
-            "Save a copy of the current document to a new file (Ctrl+Shift+S)")
+            i18n._('Save a copy of the current document to a new file (Ctrl+Shift+S)'))
         self.saveas_btn.grid(row=0, column=3, sticky="ew", padx=(0, 6))
 
         self.more_menu = tk.Menu(self, tearoff=0)
         self.menu_index = {}
         entries = (
-            ("Editor settings…", self.show_editor_settings, "editor"),
-            ("Preview colors", self.preview_colors, "preview"),
-            ("Refresh", self.reload_document, "refresh"),
-            ("Undo", self.undo, "undo"),
-            ("Redo", self.redo, "redo"),
-            ("Restore .bak", self.restore_backup, "restore"),
-            ("Replace…", self.open_replace, "replace"),
-            ("Open result", self.open_result_action, "open"),
-            ("Page preview", self.open_page_preview, "pages"),
-            ("Help / shortcuts", self.show_help, "help"),
-            ("About…", self.show_about, "about"),
+            (i18n._("Editor settings…"), self.show_editor_settings, "editor"),
+            (i18n._("Preview colors"), self.preview_colors, "preview"),
+            (i18n._("Refresh"), self.reload_document, "refresh"),
+            (i18n._("Undo"), self.undo, "undo"),
+            (i18n._("Redo"), self.redo, "redo"),
+            (i18n._("Restore .bak"), self.restore_backup, "restore"),
+            (i18n._("Replace…"), self.open_replace, "replace"),
+            (i18n._("Open result"), self.open_result_action, "open"),
+            (i18n._("Page preview"), self.open_page_preview, "pages"),
+            (i18n._("Help / shortcuts"), self.show_help, "help"),
+            (i18n._("About…"), self.show_about, "about"),
         )
         for label, command, key in entries:
             self.more_menu.add_command(label=label, command=command)
             self.menu_index[key] = self.more_menu.index("end")
         self.more_btn = self._tip(
             ttk.Menubutton(f, text=i18n._("More…"), menu=self.more_menu),
-            "More actions: Preview colors, Refresh, Undo/Redo, Open the result, "
-            "Restore, Replace, Help, About")
+            i18n._('More actions: Preview colors, Refresh, Undo/Redo, Open the result, Restore, Replace, Help, About'))
         self.more_btn.grid(row=0, column=4, sticky="ew", padx=(0, 6))
         self.more_menu.add_separator()
         self.recent_menu = tk.Menu(self.more_menu, tearoff=0)
-        self.more_menu.add_cascade(label="Recent documents", menu=self.recent_menu)
+        self.more_menu.add_cascade(label=i18n._('Recent documents'), menu=self.recent_menu)
         self.quit_btn = self._tip(ttk.Button(f, text=i18n._("Quit"), command=self.destroy),
-                                  "Close the tool")
+                                  i18n._('Close the tool'))
         self.quit_btn.grid(row=0, column=5, sticky="ew")
         for column in range(6):
             f.columnconfigure(column, weight=1)
@@ -938,7 +1019,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         drop.discard(i)
         keep.add(i)
         self.refresh()                      # detection runs again with the mark applied
-        self.status.set("Paragraph #%d marked as %s (until the document changes)"
+        self.status.set(i18n._('Paragraph #%d marked as %s (until the document changes)')
                         % (i, "code" if as_code else "not code"))
 
     def _mark_preview_as_code(self):
@@ -954,10 +1035,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             _, data = engine.load(self._current_document_path())
             text = engine.table_code_text(data, idx)
         except Exception as exc:
-            messagebox.showerror("Load table", str(exc))
+            messagebox.showerror(i18n._('Load table'), str(exc))
             return False
         if text is None:
-            messagebox.showinfo("Load table", "Select a row that is a one-column table first.")
+            messagebox.showinfo(i18n._('Load table'), i18n._('Select a row that is a one-column table first.'))
             return False
         self.code_text.delete("1.0", "end")
         self.code_text.insert("1.0", text)
@@ -968,7 +1049,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self._update_code_block_state()
         except Exception:
             pass
-        self.status.set("Loaded the table text into the code box (the table itself is unchanged).")
+        self.status.set(i18n._('Loaded the table text into the code box (the table itself is unchanged).'))
         self._schedule_editor_refresh()
         return True
 
@@ -1034,7 +1115,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.save_settings()
 
     def _pick_code_label_color(self):
-        chosen = colorchooser.askcolor(title="Code block label colour",
+        chosen = colorchooser.askcolor(title=i18n._('Code block label colour'),
                                        color=self._code_label_color())[1]
         if chosen:
             self.code_label_auto_var.set(False)
@@ -1146,7 +1227,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def pick_color(self):
         chosen = colorchooser.askcolor(
-            title="Code background color",
+            title=i18n._('Code background color'),
             initialcolor="#" + (self.bg_var.get() or "F7F7F7"))
         if chosen and chosen[1]:
             self.bg_var.set(chosen[1].lstrip("#").upper())
@@ -1164,16 +1245,16 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def open_structured(self):
         if self.pdf_view:
-            messagebox.showinfo("Structured text",
-                                "Structured editing of Word is unavailable while a PDF source is open.")
+            messagebox.showinfo(i18n._('Structured text'),
+                                i18n._('Structured editing of Word is unavailable while a PDF source is open.'))
             return
         doc = self._current_document_path()
         if not doc or not os.path.isfile(doc):
-            messagebox.showerror("Structured text", "Choose a valid Word document first.")
+            messagebox.showerror(i18n._('Structured text'), i18n._('Choose a valid Word document first.'))
             return
         if self.selected is None:
             messagebox.showerror(
-                "Structured text", "Click a line in the preview to choose where to insert.")
+                i18n._('Structured text'), i18n._('Click a line in the preview to choose where to insert.'))
             return
         try:
             _, data = engine.load(doc)
@@ -1181,7 +1262,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             info = engine.paragraph_info(data, self.selected)
             style_info = engine.read_style_fonts(data)
         except Exception as exc:
-            messagebox.showerror("Structured text", str(exc))
+            messagebox.showerror(i18n._('Structured text'), str(exc))
             return
         StructuredDialog(self, doc, self.selected, styles, info, style_info)
 
@@ -1190,7 +1271,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             code = self._code()
             theme, font_name, size, fill = self._style()
         except Exception as exc:
-            messagebox.showerror("Preview error", str(exc))
+            messagebox.showerror(i18n._('Preview error'), str(exc))
             return
 
         top = tk.Toplevel(self)
@@ -1223,7 +1304,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 text.insert("end", value, tag)
             text.insert("end", "\n")
         text.configure(state="disabled")
-        ttk.Button(top, text="Close", command=top.destroy).pack(pady=6)
+        ttk.Button(top, text=i18n._('Close'), command=top.destroy).pack(pady=6)
 
     BATCH_HEADER = "# >>> block %d · paragraph #%d"
     BATCH_FOOTER = "# <<< block %d"
@@ -1284,8 +1365,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             return True
         except SyntaxError as exc:
             return bool(messagebox.askyesno(
-                "Syntax warning",
-                "The code has a syntax error on line %s:\n%s\n\nInsert anyway?"
+                i18n._('Syntax warning'),
+                i18n._('The code has a syntax error on line %s:\n%s\n\nInsert anyway?')
                 % (exc.lineno, exc.msg)))
 
     def _write_replaced_block(self, source, start, old_count, code, out, theme, font_name, size, fill):
@@ -1313,9 +1394,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         segments = self._split_code_batch()
         if segments is None:
             messagebox.showerror(
-                "Batch insert",
-                "The blocks were edited across their boundaries. Keep the block headers "
-                "intact (Editor settings) or undo the edits.")
+                i18n._('Batch insert'),
+                i18n._('The blocks were edited across their boundaries. Keep the block headers intact '
+                       '(Editor settings) or undo the edits.'))
             return None
         self._record_history(source, "batch insert")
         self._manual_code_idx.clear()
@@ -1334,15 +1415,19 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def insert(self):
         if self.pdf_view:
-            messagebox.showinfo("Insert", "The preview shows a PDF (read-only). Use \"Back to the Word document\" "
-                                          "first, then choose where to insert.")
+            messagebox.showinfo(
+                i18n._('Insert'),
+                i18n._('The preview shows a PDF (read-only). Use "Back to the Word document" first, '
+                       'then choose where to insert.'))
             return
         doc = self._current_document_path()
         if not doc or not os.path.isfile(doc):
-            messagebox.showerror("Insert", "Choose a valid Word document first.")
+            messagebox.showerror(i18n._('Insert'), i18n._('Choose a valid Word document first.'))
             return
         if self.selected is None:
-            messagebox.showerror("Insert", "Click a line in the document preview to choose where to insert.")
+            messagebox.showerror(
+                i18n._('Insert'),
+                i18n._('Click a line in the document preview to choose where to insert.'))
             return
         inserted_at = self.selected
         replacing = self.code_block_target is not None
@@ -1381,7 +1466,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 count, backup_path = self._write_new_block(
                     doc, code, inserted_at, out, theme, font_name, size, fill)
         except Exception as exc:
-            messagebox.showerror("Insert failed", str(exc))
+            messagebox.showerror(i18n._('Insert failed'), str(exc))
             return
 
         target = out or source
@@ -1397,24 +1482,24 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.refresh()
         extra = "\nBackup saved as " + backup_path if backup_path else ""
         if batch_done:
-            messagebox.showinfo("Done", "Replaced %d code blocks%s" % (batch_blocks, extra))
-            self.status.set("Replaced %d code blocks" % batch_blocks)
+            messagebox.showinfo(i18n._('Done'), i18n._('Replaced %d code blocks%s') % (batch_blocks, extra))
+            self.status.set(i18n._('Replaced %d code blocks') % batch_blocks)
         elif replacing:
             messagebox.showinfo(
-                "Done", "Replaced code block #%d with %d highlighted lines%s"
+                i18n._('Done'), i18n._('Replaced code block #%d with %d highlighted lines%s')
                 % (start, count, extra))
-            self.status.set("Replaced code block #%d (%d lines)" % (start, count))
+            self.status.set(i18n._('Replaced code block #%d (%d lines)') % (start, count))
             self.select_row(min(start + 1, len(self.rows) - 1), scroll=True)
             return
         if self.place_var.get() == "replace":
-            messagebox.showinfo("Done", "Replaced paragraph #%d with inserted content%s"
+            messagebox.showinfo(i18n._('Done'), i18n._('Replaced paragraph #%d with inserted content%s')
                                 % (inserted_at, extra))
-            self.status.set("Replaced paragraph #%d" % inserted_at)
+            self.status.set(i18n._('Replaced paragraph #%d') % inserted_at)
             self.select_row(inserted_at, scroll=True)
             return
-        messagebox.showinfo("Done", "Inserted %d highlighted lines after paragraph #%d\ninto %s%s"
+        messagebox.showinfo(i18n._('Done'), i18n._('Inserted %d highlighted lines after paragraph #%d\ninto %s%s')
                             % (count, inserted_at, target, extra))
-        self.status.set("Inserted %d lines into %s" % (count, os.path.basename(target)))
+        self.status.set(i18n._('Inserted %d lines into %s') % (count, os.path.basename(target)))
         self.select_row(inserted_at + 1, scroll=True)
 
 
