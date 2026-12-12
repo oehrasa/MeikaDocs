@@ -388,3 +388,21 @@ def test_a_prose_paper_with_emails_math_and_numbers_is_not_code(tmp_path):
     path = tmp_path / "paper.pdf"
     doc.save(str(path)); doc.close()
     assert pdf_code.extract_pdf_code(str(path)) == []
+
+
+def _gapped_pdf(path, first, second, gap=80):
+    doc = fitz.open(); page = doc.new_page(width=595, height=842)
+    _prose(page, 80)
+    page.insert_text((72, 120), first, fontsize=8.5, fontname="Courier")
+    page.insert_text((72, 120 + gap), second, fontsize=8.5, fontname="Courier")
+    _prose(page, 700)
+    doc.save(str(path)); doc.close()
+    return str(path)
+
+
+def test_a_signature_and_its_indented_body_stay_one_block(tmp_path):
+    path = _gapped_pdf(tmp_path / "suite.pdf", "def f():", "    return 1")
+    blocks = pdf_code.extract_pdf_code(path)
+    assert len(blocks) == 1, [b["text"] for b in blocks]
+    assert blocks[0]["parses"] is True
+    assert blocks[0]["text"].split("\n")[0] == "def f():"

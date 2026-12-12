@@ -21,6 +21,7 @@ embedded subset with no usable name, e.g. ``___WRD_EMBED_SUB_47``):
 """
 import ast
 import re
+import textwrap
 from collections import Counter
 
 try:
@@ -287,14 +288,14 @@ def _looks_like_code(lines):
     if _SHELL_LIKE.search(text):
         return True
     try:
-        tree = ast.parse(text.strip())
+        tree = ast.parse(textwrap.dedent(text).strip())
         interesting = any(isinstance(node, (ast.Call, ast.Assign, ast.AugAssign, ast.AnnAssign,
                                            ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef,
                                            ast.If, ast.For, ast.While, ast.With, ast.Try, ast.Return,
                                            ast.Attribute, ast.BinOp, ast.Compare))
                           for node in ast.walk(tree))
         if interesting:
-            return len(text.strip().splitlines()) > 1 or bool(re.search(r"[=()\[\]{}:#]", text))
+            return True
     except SyntaxError:
         pass
     return bool(re.search(r"[=;{}()]|^\s*(//|#|/\*)", text, re.M))
@@ -439,14 +440,28 @@ def _chunks(path_pages, kept_out=None):
 def _merge_pages(chunks):
     blocks = []
     for c in chunks:
+        rows = list(c["rows"])
         prev = blocks[-1] if blocks else None
-        if prev and c["page"] == prev["page_end"] + 1 and c["first"] and prev["last"]:
-            prev["rows"] += c["rows"]
-            prev["page_end"] = c["page"]
-            prev["last"] = c["last"]
-        else:
-            blocks.append({"page_start": c["page"], "page_end": c["page"], "rows": list(c["rows"]),
-                           "last": c["last"]})
+        if prev is not None:
+            last_row = next((r for r in reversed(prev["rows"]) if r["text"].strip()), None)
+            last = last_row["text"].rstrip() if last_row is not None else ""
+            # a page break often repeats the last line at the top of the next page
+            while last.strip() and rows and rows[0]["text"].strip() == last.strip():
+                rows.pop(0)
+            first_row = next((r for r in rows if r["text"].strip()), None)
+            first = first_row["text"] if first_row is not None else ""
+            indented = (first[:1].isspace()
+                        or (last_row is not None and first_row is not None
+                            and first_row["x0"] > last_row["x0"] + 1.0))
+            suite = bool(last.endswith(":") and indented)
+            cross_page = (c["page"] == prev["page_end"] + 1 and c["first"] and prev["last"])
+            if rows and (suite or cross_page):
+                prev["rows"] += rows
+                prev["page_end"] = c["page"]
+                prev["last"] = c["last"]
+                continue
+        blocks.append({"page_start": c["page"], "page_end": c["page"], "rows": rows,
+                       "last": c["last"]})
     return blocks
 
 
