@@ -371,3 +371,20 @@ def test_code_in_both_columns_stays_separate(tmp_path):
     texts = [b["text"] for b in pdf_code.extract_pdf_code(str(path))]
     assert not any("def left" in t and "def right" in t for t in texts), texts
     assert any("def left" in t for t in texts) and any("def right" in t for t in texts), texts
+
+
+def test_a_prose_paper_with_emails_math_and_numbers_is_not_code(tmp_path):
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    for k in range(12):
+        page.insert_text((72, 80 + k * 14), "Body prose text at full size.", fontsize=BODY, fontname="Helvetica")
+    y = 300
+    noise = ["avaswani@google.com", "noam@google.com",
+             "Attention(Q, K, V ) = softmax(QKT", "√dk",
+             "O(n2 · d)", "O(1)", "12   34   56   78"]
+    for line in noise:
+        page.insert_text((72, y), line, fontsize=8, fontname="Courier")
+        y += 11
+    path = tmp_path / "paper.pdf"
+    doc.save(str(path)); doc.close()
+    assert pdf_code.extract_pdf_code(str(path)) == []

@@ -274,16 +274,72 @@ def _is_superscript(line):
 
 # ------------------------------------------------------------------ blocks
 
+_SHELL_LIKE = re.compile(
+    r"^\s*(?:\$|#|>)?\s*(pip3?|python3?|py|node|npm|npx|yarn|git|cd|ls|mkdir|rm|cp|mv|cat|grep|find|"
+    r"chmod|chown|echo|export|source|sudo|apt(?:-get)?|brew|conda|docker|curl|wget|make|gcc|go|cargo|"
+    r"rustc|javac|java|sqlite3|psql|mysql|flask|uv|poetry|pygubu-designer)\b", re.M)
+
+
 def _looks_like_code(lines):
     text = "\n".join(ln["text"] for ln in lines)
     if PYTHON_HINT.search(text):
         return True
+    if _SHELL_LIKE.search(text):
+        return True
     try:
-        ast.parse(text.strip())
-        return len(text.strip().splitlines()) > 1 or bool(re.search(r"[=()\[\]{}:#]", text))
+        tree = ast.parse(text.strip())
+        interesting = any(isinstance(node, (ast.Call, ast.Assign, ast.AugAssign, ast.AnnAssign,
+                                           ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef,
+                                           ast.If, ast.For, ast.While, ast.With, ast.Try, ast.Return,
+                                           ast.Attribute, ast.BinOp, ast.Compare))
+                          for node in ast.walk(tree))
+        if interesting:
+            return len(text.strip().splitlines()) > 1 or bool(re.search(r"[=()\[\]{}:#]", text))
     except SyntaxError:
         pass
     return bool(re.search(r"[=;{}()]|^\s*(//|#|/\*)", text, re.M))
+
+
+_MATH_SYMBOLS = set("√∑∏∫≈≠≤≥±×·÷∞∂∆∇Θθαβγδλμπσφψω")
+
+
+def _noise_text(text):
+    """A line that is contact data or a table of numbers, not code."""
+    s = text.strip()
+    if not s:
+        return True
+    if re.fullmatch(r"[\w.+-]+@[\w.-]+", s):
+        return True
+    if re.fullmatch(r"[\d\s.,:;()+\-–×·*/^%]+", s):
+        return True
+    return False
+
+
+_CODE_EVIDENCE = re.compile(
+    r"^\s*(?:\d{1,4}[.:|)]?\s+)?(def |class |import |from \w+ import |@\w+|#|//|/\*|if |elif |else\b|for |while |try\b|"
+    r"except\b|finally\b|with |return\b|print\(|puts |echo |cd |pip3? |sudo |git |npm |SELECT |FROM |"
+    r"WHERE |INSERT |UPDATE |CREATE |function |const |let |var |public |private |static |#include|"
+    r"<[a-zA-Z!/])", re.I | re.M)
+_CODE_ASSIGN = re.compile(r"^\s*[a-zA-Z_]\w*\s*=\s*[^=]", re.M)
+_CODE_CALL = re.compile(r"^\s*[a-zA-Z_][\w.]*\([^)]*\)\s*;?\s*$", re.M)
+_CODE_JSON = re.compile(r'^\s*[{\[]\s*("[^"]+"\s*:|\d|true|false|null|})', re.M)
+
+
+def _code_evidence(run):
+    """At least one line looks like a statement: keyword, comment, assignment or call."""
+    text = "\n".join(ln["text"] for ln in run)
+    return bool(_CODE_EVIDENCE.search(text) or _CODE_ASSIGN.search(text)
+                or _CODE_CALL.search(text) or _CODE_JSON.search(text))
+
+
+def _paper_like(run):
+    """Mostly e-mails, numeric rows or math symbols: prose/math from a paper, not code."""
+    texts = [ln["text"].strip() for ln in run if ln["text"].strip()]
+    if not texts:
+        return True
+    noise = sum(1 for t in texts if _noise_text(t))
+    math = sum(1 for t in texts if any(ch in _MATH_SYMBOLS for ch in t))
+    return (noise + math) * 2 > len(texts)
 
 
 def ln_strong(ln):
@@ -321,11 +377,19 @@ def _candidate_runs(lines, body):
         run = lines[i:j]
         kinds = set(flags[i:j])
         if "small" in kinds:
-            accepted = True
+            # small fixed-pitch text is everywhere in papers (e-mails, formulas, tables):
+            # require code evidence, and never accept paper-like noise
+            texts = [ln["text"].strip() for ln in run if ln["text"].strip()]
+            single_word = (len(texts) == 1 and re.fullmatch(r"[A-Za-z][\w.+-]{1,}", texts[0]) is not None
+                           and not _noise_text(texts[0]))
+            accepted = not _paper_like(run) and (
+                (_code_evidence(run) and _looks_like_code(run)) or single_word)
         elif "prop" in kinds:
-            accepted = len(run) >= 2 or ln_strong(run[0])
+            accepted = ((len(run) >= 2 or ln_strong(run[0])) and not _paper_like(run)
+                        and _code_evidence(run))
         else:  # code set at body size: two or more consecutive fixed-pitch lines that look like code
-            accepted = len(run) >= 2 and _looks_like_code(run)
+            accepted = (len(run) >= 2 and _looks_like_code(run)
+                        and _code_evidence(run) and not _paper_like(run))
         if accepted:
             runs.append({"rows": run, "first": i == 0, "last": j - 1 == len(lines) - 1})
         i = j
