@@ -99,6 +99,7 @@ THEMES = {
     "Plain black": {},
 }
 
+
 def color_for(ttype, colors=None):
     """Return the hex color for a token, preferring the most specific match."""
     if colors is None:
@@ -184,7 +185,9 @@ umount ping ip ifconfig systemctl service""".split())
 _SHELL_FIRST = re.compile(r"^\s*(?:\$\s+|>\s+|#\s+)?([A-Za-z0-9_.-]+)")
 _MARKUP_START = re.compile(r"^\s*<(?:!doctype|\?xml|html|head|body|div|span|p|table|ul|ol|script|style)\b",
                            re.I | re.M)
-_SQL_HINT = re.compile(r"^\s*(select\b.+|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(table|index|view)\b|alter\s+table\b|drop\s+(table|index|view)\b)", re.I | re.M)
+_SQL_HINT = re.compile(
+    r"^\s*(select\b.+|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(table|index|view)\b|"
+    r"alter\s+table\b|drop\s+(table|index|view)\b)", re.I | re.M)
 # A one-line snippet can make Pygments guess an obscure lexer; keep it only with real markers.
 _OBSCURE_MARKERS = {
     "objective-c": r"@interface|@implementation|@property|@end|#import|NSString|NSObject",
@@ -265,7 +268,6 @@ def tokenize_lines(code, language="python"):
     if lines and not lines[-1]:
         lines.pop()
     return lines
-
 
 
 def paragraph_text(p):
@@ -615,6 +617,8 @@ def read_style_fonts(data, root=None):
     return result
 
 
+MONO_FONT_HINTS = ("mono", "courier", "consol", "menlo", "monaco", "fira", "jetbrains",
+                   "cascadia", "liberation mono", "dejavu sans mono", "source code")
 CODE_FONTS = {
     "Consolas", "Courier New", "DejaVu Sans Mono", "Liberation Mono", "Menlo",
     "Monaco", "Monospace", "Courier", "Source Code", "SourceCode Pro",
@@ -735,7 +739,7 @@ def _monospace(p, context):
             f = context.style_fonts[pstyle.get(qn("w:val"))][0]
             if f:
                 fonts.add(f)
-    return any(f in CODE_FONTS or any(k in f.lower() for k in ("mono", "courier", "consol", "menlo", "monaco", "fira", "jetbrains", "cascadia", "liberation mono", "dejavu sans mono", "source code")) for f in fonts)
+    return any(f in CODE_FONTS or any(k in f.lower() for k in MONO_FONT_HINTS) for f in fonts)
 
 
 def _shaded(p):
@@ -922,8 +926,11 @@ def _is_superscript_run(run):
 
 
 def _noise_elements(p):
-    """Set of elements (held by reference: lxml proxies can be recycled, so id() is not safe) whose text is page furniture rather than content: superscript runs (footnote and
-    reference marks), footnote/endnote references, and the result of PAGE/NUMPAGES fields."""
+    """Set of elements whose text is page furniture rather than content.
+
+    Elements are held by reference (lxml proxies can be recycled, so id() is not
+    safe): superscript runs (footnote and reference marks), footnote/endnote
+    references, and the result of PAGE/NUMPAGES fields."""
     skip = set()
     for run in p.iter(qn("w:r")):
         if _is_superscript_run(run) or run.find(qn("w:footnoteReference")) is not None \
@@ -1083,7 +1090,9 @@ def _code_score(p, context):
     style_name = ""
     if pstyle_val:
         style_name = (context.style_names.get(pstyle_val, pstyle_val) or "").lower()
-    if any(h in style_name for h in CODE_STYLE_HINTS) or (pstyle_val and any(h in pstyle_val.lower() for h in CODE_STYLE_HINTS)):
+    style_hit = any(h in style_name for h in CODE_STYLE_HINTS)
+    id_hit = bool(pstyle_val) and any(h in pstyle_val.lower() for h in CODE_STYLE_HINTS)
+    if style_hit or id_hit:
         score += w["style"]
     if shaded:
         score += w["shading"]
@@ -1135,6 +1144,7 @@ def _look_alike(a, b, body_size):
     sa, sb = _para_size(a), _para_size(b)
     if sa is None or sa != sb:
         return False
+
     def style(p):
         ppr = p.find(qn("w:pPr"))
         ps = ppr.find(qn("w:pStyle")) if ppr is not None else None
@@ -1315,13 +1325,16 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
     strong = {i for i in order if scores[i] >= STRONG_CODE}
     body_size = ctx.body_font_size
     for pos, i in enumerate(order):
-        if scores[i] >= DETECTION_THRESHOLD or not _para_text(para_at[i], ctx.para_text_cache).strip() or para_at[i] in ctx.manual_not_code:
+        if (scores[i] >= DETECTION_THRESHOLD
+                or not _para_text(para_at[i], ctx.para_text_cache).strip()
+                or para_at[i] in ctx.manual_not_code):
             continue
         for step in (-1, 1):
             q = pos + step
             hops = 0
             while 0 <= q < len(order) and hops < 3 and not _para_text(para_at[order[q]], ctx.para_text_cache).strip():
-                q += step; hops += 1
+                q += step
+                hops += 1
             if not (0 <= q < len(order)) or order[q] not in strong:
                 continue
             a, b = para_at[i], para_at[order[q]]
@@ -1365,7 +1378,9 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
             nxt = idxs[j + 1]
             gap = nxt - end
             if gap == 0:
-                end = nxt + 1; j += 1; continue
+                end = nxt + 1
+                j += 1
+                continue
             if 1 <= gap <= 3:
                 between = list(range(end, nxt))
 
@@ -1390,7 +1405,9 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
                                                 for k in between):
                         break
                     extra.update(between)
-                    end = nxt + 1; j += 1; continue
+                    end = nxt + 1
+                    j += 1
+                    continue
             break
         blocks.append((start, end, extra))
         i = j + 1
@@ -2511,8 +2528,8 @@ def render_pdf(docx_path, out_dir=None):
     result = subprocess.run(command, capture_output=True, text=True, timeout=180)
     pdf = os.path.join(out_dir, os.path.splitext(os.path.basename(docx_path))[0] + ".pdf")
     if result.returncode != 0 or not os.path.isfile(pdf):
-        raise RuntimeError("LibreOffice could not render the document: " +
-                           (result.stderr or result.stdout or "unknown error"))
+        raise RuntimeError("LibreOffice could not render the document: "
+                           + (result.stderr or result.stdout or "unknown error"))
     return pdf
 
 

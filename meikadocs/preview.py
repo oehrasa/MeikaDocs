@@ -78,14 +78,16 @@ class PreviewMixin:
         try:
             from meikadocs.engine import repair as code_repair
             if (self.lang_var.get() or "").lower() in ("python", "py", "python3"):
-                text, _warnings, _removed = code_repair.normalize_block(text, language="python", apply_noise_removal=False)
+                text, _warnings, _removed = code_repair.normalize_block(
+                    text, language="python", apply_noise_removal=False)
         except Exception:
             pass
         # batch: selecting another block while one is loaded appends it (headers separate them)
-        if getattr(self, "code_block_target", None) is None:
+        batch = bool(getattr(self, "batch_insert_var", None) and self.batch_insert_var.get())
+        if not batch or getattr(self, "code_block_target", None) is None:
             self.code_batch = []
-        previous = getattr(self, "code_batch", None)
-        if (not previous and self.code_block_target
+        previous = self.code_batch if batch else None
+        if (batch and not previous and self.code_block_target
                 and (start, count) != self.code_block_target):
             current = self.code_text.get("1.0", "end-1c").rstrip("\n")
             self.code_batch = [{"start": self.code_block_target[0],
@@ -93,7 +95,7 @@ class PreviewMixin:
                                 "text": current,
                                 "lines": len(current.split("\n"))}]
             previous = self.code_batch
-        if previous and (start, count) != (previous[-1]["start"], previous[-1]["count"]):
+        if batch and previous and (start, count) != (previous[-1]["start"], previous[-1]["count"]):
             previous.append({"start": start, "count": count,
                              "text": text, "lines": len(text.split("\n"))})
             self._render_code_batch()
@@ -102,7 +104,7 @@ class PreviewMixin:
             self._schedule_editor_refresh()
             self.status.set("Added block #%d to the batch (%d blocks)." % (start, len(previous)))
             return
-        if previous and (start, count) == (previous[-1]["start"], previous[-1]["count"]):
+        if batch and previous and (start, count) == (previous[-1]["start"], previous[-1]["count"]):
             previous.pop()                    # re-selecting the last block reloads it alone
         self.code_text.delete("1.0", "end")
         self.code_text.insert("1.0", text)
@@ -178,8 +180,8 @@ class PreviewMixin:
             for style, ids in sorted(mismatched.items()))
         if not messagebox.askyesno(
                 "Fix headings",
-                "These heading styles use several lists:\n\n" + detail +
-                "\n\nUnify them onto one list per style?"):
+                "These heading styles use several lists:\n\n" + detail
+                + "\n\nUnify them onto one list per style?"):
             return
         self._record_history(source, "fix heading lists")
         try:
@@ -547,7 +549,7 @@ class PreviewMixin:
             return "break"
         if ctrl:
             return None                        # let app shortcuts (undo/redo/save/find) run;
-                                               # paste/cut are blocked via <<Paste>>/<<Cut>>
+            # paste/cut are blocked via <<Paste>>/<<Cut>>
         if key in self._PREVIEW_MOTION or key == "Escape":
             return None                        # normal motion, Shift selection included
         return "break"

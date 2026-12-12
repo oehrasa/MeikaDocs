@@ -14,7 +14,7 @@ def _where(item, short=False):
 
 def _normalize_newlines(text):
     """Normalize CRLF and CR to LF."""
-    return str(text).replace(chr(13)+chr(10), chr(10)).replace(chr(13), chr(10))
+    return str(text).replace(chr(13) + chr(10), chr(10)).replace(chr(13), chr(10))
 
 
 def display_text(text):

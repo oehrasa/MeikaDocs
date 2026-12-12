@@ -15,7 +15,7 @@ from pygments.token import Token
 from meikadocs.engine import document as engine
 from meikadocs.languages import EXT_LANG, LANGUAGES
 from meikadocs.settings import (LAYOUT_VERSION, default_font, erase_settings,
-                               is_markdown_path, write_settings)
+                                is_markdown_path, write_settings)
 from meikadocs.text_utils import _normalize_newlines
 
 
@@ -82,6 +82,9 @@ class EditorMixin:
             "geometry": self.geometry(),
             "code_label_color": self.code_label_color_var.get(),
             "batch_headers": self.batch_headers_var.get(),
+            "batch_insert": self.batch_insert_var.get(),
+            "bold_code": self.bold_code_var.get(),
+            "bold_fold_label": self.bold_fold_label_var.get(),
             "recent_documents": getattr(self, "recent_documents", []),
         })
 
@@ -805,7 +808,8 @@ class EditorMixin:
                     break
 
         all_done = next_untagged is None and done
-        visible_covered = all(tagged[i] for i in range(max(1, vis_start), min(end_limit, len(tagged) - 1) + 1)) if end_limit >= vis_start else True
+        visible_covered = all(tagged[i] for i in range(max(1, vis_start), min(
+            end_limit, len(tagged) - 1) + 1)) if end_limit >= vis_start else True
         if all_done:
             self._highlight_pending = False
             self._highlight_next_line = None
@@ -944,11 +948,11 @@ class EditorMixin:
                 return previous_indent + " " * size
             if stripped.endswith(":"):
                 return indent + " " * size
-            if (stripped.split(None, 1)[0:1] and
-                    stripped.split(None, 1)[0] in {"return", "pass", "break",
-                                                  "continue", "raise", "elif",
-                                                  "else", "except", "finally"} and
-                    len(indent) > len(previous_indent)):
+            if (stripped.split(None, 1)[0:1]
+                    and stripped.split(None, 1)[0] in {"return", "pass", "break",
+                                                       "continue", "raise", "elif",
+                                                       "else", "except", "finally"}
+                    and len(indent) > len(previous_indent)):
                 return previous_indent
             return indent
         result = indent
@@ -974,7 +978,7 @@ class EditorMixin:
             size = self._indent_size()
             previous, _previous_line = self._previous_nonempty_line(widget, line)
             indent = self._computed_indent(language, stripped, indent,
-                                          self._mask_code_line(previous), size)
+                                           self._mask_code_line(previous), size)
             widget.replace(start, end, "\n" + indent)
             widget.mark_set("insert", start)
             return "break"
@@ -987,7 +991,7 @@ class EditorMixin:
         size = self._indent_size()
         previous, _previous_line = self._previous_nonempty_line(widget, line)
         indent = self._computed_indent(language, stripped, indent,
-                                      self._mask_code_line(previous), size)
+                                       self._mask_code_line(previous), size)
         widget.insert("insert", "\n" + indent)
         return "break"
 
@@ -1121,13 +1125,13 @@ class EditorMixin:
         else:
             try:
                 pos = widget.search(needle, "%s-1c" % start, backwards=True,
-                                   stopindex="1.0")
+                                    stopindex="1.0")
             except Exception:
                 pos = None
             if not pos:
                 try:
                     pos = widget.search(needle, "end-1c", backwards=True,
-                                       stopindex=start)
+                                        stopindex=start)
                 except Exception:
                     pos = None
         if pos:
@@ -1334,7 +1338,7 @@ class EditorMixin:
     def run_code(self):
         if not getattr(self, "editor_run_var", tk.BooleanVar(value=True)).get():
             messagebox.showwarning("Run code",
-                                  "Enable Run code in Editor settings first.")
+                                   "Enable Run code in Editor settings first.")
             return
         try:
             code = self._code()
@@ -1533,6 +1537,12 @@ class EditorMixin:
         self._update_code_label_button()
         ttk.Checkbutton(frame, text="Batch block headers", variable=self.batch_headers_var).grid(
             row=9, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Checkbutton(frame, text="Enable batch code-block editing", variable=self.batch_insert_var).grid(
+            row=10, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(frame, text="Bold code blocks", variable=self.bold_code_var,
+                        command=self._apply_bold_settings).grid(row=11, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(frame, text="Bold folded-block label", variable=self.bold_fold_label_var,
+                        command=self._apply_bold_settings).grid(row=12, column=0, columnspan=2, sticky="w")
         ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
 
     def _on_code_edited(self, event=None):

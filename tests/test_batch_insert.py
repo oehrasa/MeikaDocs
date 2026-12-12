@@ -16,6 +16,7 @@ def _two_blocks(tmp_path):
 
 
 def _queue_both(app, ranges):
+    app.batch_insert_var.set(True)
     app.select_row(ranges[0][0])
     app.edit_code_block()
     app.select_row(ranges[1][0])
@@ -68,5 +69,20 @@ def test_batch_without_headers_splits_by_recorded_lines(tmp_path):
         listing = "\n".join(engine.code_block_text(data, s, c)
                            for s, c, _ in engine.detect_code_block_ranges(data)[0])
         assert "def a():" in listing and "def b():" in listing, listing
+    finally:
+        app.destroy()
+
+
+def test_batch_insert_is_off_by_default(tmp_path):
+    app, doc, ranges = _two_blocks(tmp_path)
+    try:
+        assert app.batch_insert_var.get() is False
+        app.select_row(ranges[0][0])
+        app.edit_code_block()
+        app.select_row(ranges[1][0])
+        app.edit_code_block()
+        assert not app.code_batch
+        box = app.code_text.get("1.0", "end-1c")
+        assert "def b():" in box and "def a():" not in box, box
     finally:
         app.destroy()

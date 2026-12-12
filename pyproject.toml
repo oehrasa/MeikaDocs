@@ -41,3 +41,7 @@ py-modules = [
     "code_repair",
     "md_code",
 ]
+
+[tool.pycodestyle]
+max-line-length = 120
+ignore = "E203,E402,E731,E741,W503"

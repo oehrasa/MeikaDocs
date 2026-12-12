@@ -142,14 +142,17 @@ def _assign_levels(statements, lines=None):
             opened.clear()
         if statement["decorator"]:
             while stack and stack[-1] != "class":  # align with the definition that follows
-                stack.pop(); opened.pop()
+                stack.pop()
+                opened.pop()
             levels.append(len(stack))
         elif kind in TOP_LEVEL:
             while stack and stack[-1] != "class":
-                stack.pop(); opened.pop()
+                stack.pop()
+                opened.pop()
             if kind == "class":
                 while stack and stack[-1] == "class":
-                    stack.pop(); opened.pop()
+                    stack.pop()
+                    opened.pop()
             levels.append(len(stack))
             if statement["opens"]:
                 stack.append("class" if kind == "class" else "block")
@@ -159,22 +162,28 @@ def _assign_levels(statements, lines=None):
             wanted = {"except": ("try",), "finally": ("try",),
                       "else": ("if", "for", "while", "try"), "elif": ("if",)}[first]
             while opened and opened[-1] not in wanted:
-                stack.pop(); opened.pop()
+                stack.pop()
+                opened.pop()
             if stack:
-                stack.pop(); opened.pop()
+                stack.pop()
+                opened.pop()
             levels.append(len(stack))
             if statement["opens"]:
-                stack.append("block"); opened.append(first)
+                stack.append("block")
+                opened.append(first)
         elif first == "case":
             while opened and opened[-1] != "match":   # back to the match that owns the case
-                stack.pop(); opened.pop()
+                stack.pop()
+                opened.pop()
             levels.append(len(stack))
             if statement["opens"]:
-                stack.append("block"); opened.append("case")
+                stack.append("block")
+                opened.append("case")
         else:
             levels.append(len(stack))
             if statement["opens"]:
-                stack.append("block"); opened.append(kind)
+                stack.append("block")
+                opened.append(kind)
         previous = statement
     return levels
 

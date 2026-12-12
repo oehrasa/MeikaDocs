@@ -214,8 +214,8 @@ class PdfViewMixin:
 
     def _replace_diff(self, old, new, context=1, limit=16):
         lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(),
-                                         fromfile="current", tofile="new",
-                                         lineterm="", n=context))
+                                          fromfile="current", tofile="new",
+                                          lineterm="", n=context))
         if len(lines) > limit:
             lines = lines[:limit] + ["… (%d more lines)" % (len(lines) - limit)]
         return "\n".join(lines)
@@ -299,7 +299,8 @@ class PdfViewMixin:
         self._schedule_editor_refresh()
         msg = "Normalized block." + ((" Warnings: " + "; ".join(warnings)) if warnings else "")
         if self._normalize_noise:
-            msg += " %d possible noise line(s) found; Replace will ask before removing them." % len(self._normalize_noise)
+            msg += (" %d possible noise line(s) found; Replace will ask before removing them."
+                    % len(self._normalize_noise))
         self.status.set(msg)
         return repaired, warnings, list(self._normalize_noise)
 

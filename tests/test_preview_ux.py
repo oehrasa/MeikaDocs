@@ -250,9 +250,18 @@ def test_editor_settings_dialog_shows_its_close_button(tmp_path):
         app.destroy()
 
 
-def test_code_blocks_are_bold_like_headings(tmp_path):
+def test_bold_settings_are_independent(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
+        app.bold_code_var.set(True)
+        app.bold_fold_label_var.set(False)
+        app._apply_bold_settings()
         assert "bold" in str(app.preview.tag_cget("codeband", "font")).lower()
+        assert "bold" not in str(app.preview.tag_cget("codelabel", "font")).lower()
+        app.bold_code_var.set(False)
+        app.bold_fold_label_var.set(True)
+        app._apply_bold_settings()
+        assert "bold" not in str(app.preview.tag_cget("codeband", "font")).lower()
+        assert "bold" in str(app.preview.tag_cget("codelabel", "font")).lower()
     finally:
         app.destroy()

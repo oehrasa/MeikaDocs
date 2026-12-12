@@ -52,9 +52,6 @@ except ImportError:  # drag & drop simply stays disabled
     DND_AVAILABLE = False
 
 
-
-
-
 # IDLE-like editor colours, applied through Pygments token types.
 
 
@@ -99,12 +96,6 @@ def _enable_windows_dpi_awareness():
         return True
     except Exception:
         return False
-
-
-
-
-
-
 
 
 class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABLE else tk.Tk):
@@ -156,6 +147,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         # Restore preferences (theme first, then any custom background).
         saved = load_settings()
         self.batch_headers_var = tk.BooleanVar(value=bool(saved.get("batch_headers", True)))
+        self.batch_insert_var = tk.BooleanVar(value=bool(saved.get("batch_insert", False)))
+        self.bold_code_var = tk.BooleanVar(value=bool(saved.get("bold_code", False)))
+        self.bold_fold_label_var = tk.BooleanVar(value=bool(saved.get("bold_fold_label", True)))
         self.code_label_color_var = tk.StringVar(value=saved.get("code_label_color", "auto"))
         self.code_label_auto_var = tk.BooleanVar(
             value=str(saved.get("code_label_color", "auto")).lower() == "auto")
@@ -513,8 +507,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.pdf_view = None
         self.pdf_button = ttk.Button(f, text="PDF / MD source…", command=self.open_pdf_source)
         self.pdf_button.pack(side="left", padx=(6, 0))
-        self._tip(self.pdf_button, "Show a PDF or Markdown (README.md) file in the preview: its code blocks become clickable, "
-                                   "double-click one to load it into the code box. The PDF is never changed.")
+        self._tip(self.pdf_button,
+                  "Show a PDF or Markdown (README.md) file in the preview: its code blocks become clickable, "
+                  "double-click one to load it into the code box. The PDF is never changed.")
 
     def _build_code_frame(self, parent):
         f = ttk.LabelFrame(parent, text=" 2 · Python code — paste here or load a .py file ",
@@ -535,7 +530,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                   "Load a source file into the code box; language is detected from its extension")
         self.load_btn.grid(row=0, column=1, padx=(0, 4))
         self.pdf_code_btn = self._tip(ttk.Button(bar, text="PDF/MD…", width=7, command=self.import_code_from_pdf),
-                                      "Find the code blocks in a PDF or Markdown file and load one into the code box (source files are only read)")
+                                      "Find the code blocks in a PDF or Markdown file and load one into the code box "
+                                      "(source files are only read)")
         self.pdf_code_btn.grid(row=0, column=2, padx=(0, 4))
         self.clear_btn = self._tip(ttk.Button(bar, text="Clear", width=5, command=self.clear_code),
                                    "Empty the code box (also in the right-click menu)")
@@ -545,8 +541,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.run_btn.grid(row=0, column=4)
         self.run_output_frame = ttk.LabelFrame(f, text="Run output", padding=4)
         self.run_output_text = tk.Text(self.run_output_frame, height=4, wrap="none",
-                                      font=(default_font(), 9), padx=6, pady=4,
-                                      state="disabled")
+                                       font=(default_font(), 9), padx=6, pady=4,
+                                       state="disabled")
         self.run_output_sb = ttk.Scrollbar(self.run_output_frame, orient="vertical",
                                            command=self.run_output_text.yview)
         self.run_output_text.configure(yscrollcommand=self.run_output_sb.set)
@@ -578,7 +574,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.code_text.bind("<KeyRelease>", self._on_code_editor_key)
         self.code_text.bind("<<Modified>>", self._on_text_modified)
         self.code_text.bind("<ButtonRelease>", lambda e: (self._update_current_line(),
-                                                         self._update_bracket_match()))
+                                                          self._update_bracket_match()))
         self.code_text.bind("<Return>", self._auto_indent)
         self.code_text.bind("<BackSpace>", self._smart_backspace)
         self.code_text.bind("<Key>", self._auto_pair)
@@ -659,7 +655,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.place_box = self._tip(
             ttk.Combobox(bar, textvariable=self.place_var,
                          values=("after", "before", "replace"), width=8, state="readonly"),
-            "Insert new content after or before the clicked paragraph; choose Replace to overwrite the clicked paragraph")
+            "Insert new content after or before the clicked paragraph; choose Replace to overwrite the "
+            "clicked paragraph")
         self.place_box.grid(row=0, column=6, padx=(12, 8))
         self.fold_var = tk.BooleanVar(value=False)
         self.fold_check = self._tip(
@@ -862,17 +859,17 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.more_menu = tk.Menu(self, tearoff=0)
         self.menu_index = {}
         entries = (
-                ("Editor settings…", self.show_editor_settings, "editor"),
-                ("Preview colors", self.preview_colors, "preview"),
-                ("Refresh", self.reload_document, "refresh"),
-                ("Undo", self.undo, "undo"),
-                ("Redo", self.redo, "redo"),
-                ("Restore .bak", self.restore_backup, "restore"),
-                ("Replace…", self.open_replace, "replace"),
-                ("Open result", self.open_result_action, "open"),
-                ("Page preview", self.open_page_preview, "pages"),
-                ("Help / shortcuts", self.show_help, "help"),
-                ("About…", self.show_about, "about"),
+            ("Editor settings…", self.show_editor_settings, "editor"),
+            ("Preview colors", self.preview_colors, "preview"),
+            ("Refresh", self.reload_document, "refresh"),
+            ("Undo", self.undo, "undo"),
+            ("Redo", self.redo, "redo"),
+            ("Restore .bak", self.restore_backup, "restore"),
+            ("Replace…", self.open_replace, "replace"),
+            ("Open result", self.open_result_action, "open"),
+            ("Page preview", self.open_page_preview, "pages"),
+            ("Help / shortcuts", self.show_help, "help"),
+            ("About…", self.show_about, "about"),
         )
         for label, command, key in entries:
             self.more_menu.add_command(label=label, command=command)
@@ -1013,7 +1010,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def _pick_code_label_color(self):
         chosen = colorchooser.askcolor(title="Code block label colour",
-                                      color=self._code_label_color())[1]
+                                       color=self._code_label_color())[1]
         if chosen:
             self.code_label_auto_var.set(False)
             self.code_label_color_var.set(chosen)
@@ -1063,12 +1060,16 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.tag_configure("code", foreground=pal["code"],
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
+        bold_code = bool(getattr(self, "bold_code_var", None) and self.bold_code_var.get())
+        bold_label = bool(getattr(self, "bold_fold_label_var", None) is None
+                          or self.bold_fold_label_var.get())
         self.preview.tag_configure("codeband", background=pal["code_band"],
-                                   font=("TkDefaultFont", 9, "bold"))
+                                   font=("TkDefaultFont", 9, "bold" if bold_code else "normal"))
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
         manual = self._manual_code_label_color()
-        self.preview.tag_configure("codelabel", foreground=manual or pal["lang"])
+        self.preview.tag_configure("codelabel", foreground=manual or pal["lang"],
+                                   font=("TkDefaultFont", 9, "bold" if bold_label else "normal"))
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],
                                highlightcolor=pal["focus_ring"])
@@ -1118,7 +1119,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def open_structured(self):
         if self.pdf_view:
-            messagebox.showinfo("Structured text", "Structured editing of Word is unavailable while a PDF source is open.")
+            messagebox.showinfo("Structured text",
+                                "Structured editing of Word is unavailable while a PDF source is open.")
             return
         doc = self._current_document_path()
         if not doc or not os.path.isfile(doc):
@@ -1180,6 +1182,11 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     BATCH_HEADER = "# >>> block %d · paragraph #%d"
     BATCH_FOOTER = "# <<< block %d"
+
+    def _apply_bold_settings(self):
+        """Apply the two bold toggles and remember them."""
+        self._apply_preview_palette()
+        self.save_settings()
 
     def _reset_code_batch(self):
         self.code_batch = []
@@ -1271,6 +1278,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                         return
             theme, font_name, size, fill = self._style()
             out = self._output_target()
+            if not self.batch_insert_var.get():
+                self.code_batch = []
             batch_done = bool(self.code_batch)
             batch_blocks = len(self.code_batch)
             if batch_done:

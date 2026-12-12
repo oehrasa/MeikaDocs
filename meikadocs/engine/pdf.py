@@ -47,8 +47,9 @@ MONO_NAMES = ("mono", "courier", "consolas", "menlo", "monaco", "lucida console"
 STATEMENT_STARTS = ("import ", "from ", "def ", "class ", "@", "#", "if ", "for ", "while ", "return",
                     "try", "except", "else", "elif", "with ", "print(")
 LANGUAGES = ("python", "javascript", "java", "c", "cpp", "sql", "bash", "html", "css", "json", "xml")
-PYTHON_HINT = re.compile(r"^\s*(def |class |import |from \w+ import |@\w+|elif |except\b|print\(|self\.)|\bself\b|:\s*$",
-                         re.M)
+PYTHON_HINT = re.compile(
+    r"^\s*(def |class |import |from \w+ import |@\w+|elif |except\b|print\(|self\.)|\bself\b|:\s*$",
+    re.M)
 
 
 def _fitz():
@@ -148,6 +149,7 @@ def _mark_proportional(lines, body, family, margin):
     for ln in lines:
         ln["prop_score"] = _prop_score(ln, body, family, margin)
         ln["prop"] = ln["prop_score"] >= PROP_THRESHOLD
+
     def same_look(a, b):
         return a["font"] == b["font"] and abs(a["size"] - b["size"]) < 0.3
 
@@ -262,7 +264,8 @@ def _is_page_number(line, page_h, pno):
     if line.get("fixed", 0.0) >= CODE_LINE_MIN_FIXED:
         return False  # fixed-pitch numeric line could be code
     margin = BOTTOM_FRACTION * page_h
-    y0 = line.get("y0", 0.0); y1 = line.get("y1", 0.0)
+    y0 = line.get("y0", 0.0)
+    y1 = line.get("y1", 0.0)
     in_margin = y0 > page_h - margin or y1 < margin
     if not in_margin:
         return False
@@ -290,9 +293,9 @@ def _looks_like_code(lines):
     try:
         tree = ast.parse(textwrap.dedent(text).strip())
         interesting = any(isinstance(node, (ast.Call, ast.Assign, ast.AugAssign, ast.AnnAssign,
-                                           ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef,
-                                           ast.If, ast.For, ast.While, ast.With, ast.Try, ast.Return,
-                                           ast.Attribute, ast.BinOp, ast.Compare))
+                                            ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef,
+                                            ast.If, ast.For, ast.While, ast.With, ast.Try, ast.Return,
+                                            ast.Attribute, ast.BinOp, ast.Compare))
                           for node in ast.walk(tree))
         if interesting:
             return True
@@ -540,7 +543,8 @@ LANGUAGE_MARKERS = (
     ("bash", re.compile(r"\A#!.*\b(ba)?sh\b")),
     ("c", re.compile(r"^\s*#include\s*[<\"]", re.M)),
     ("java", re.compile(r"\bpublic\s+(static\s+)?(class|void)\b|System\.out\.print")),
-    ("sql", re.compile(r"^\s*(select\b.+\bfrom\b|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+table\b)",
+    ("sql", re.compile(r"^\s*(select\b.+\bfrom\b|insert\s+into\b|update\s+\w+\s+set\b|"
+                       r"delete\s+from\b|create\s+table\b)",
                        re.I | re.M | re.S)),
     ("javascript", re.compile(r"\bfunction\s*\w*\s*\(|=>|\bconsole\.log\(|^\s*(const|let|var)\s+\w+\s*=", re.M)),
     ("json", re.compile(r"\A\s*[\[{]\s*\"[^\"]*\"\s*:")),

@@ -1,6 +1,7 @@
 """Small reusable Tk widgets for the MeikaDocs GUI."""
 import tkinter as tk
 
+
 class Tooltip:
     """Small hover help for a widget."""
 
