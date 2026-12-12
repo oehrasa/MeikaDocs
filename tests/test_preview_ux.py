@@ -257,6 +257,8 @@ def test_folded_label_follows_bold_fold_setting(tmp_path):
         app._on_fold_changed()
         app.update()
         assert app.preview.tag_ranges("lang_python"), "no folded python label"
+        # initial render (default: bold label ON) must already be bold
+        assert "bold" in str(app.preview.tag_cget("lang_python", "font")).lower()
         # bold code OFF, bold label ON (the reported combination): label must be bold
         app.bold_code_var.set(False)
         app.bold_fold_label_var.set(True)

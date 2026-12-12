@@ -269,7 +269,7 @@ class PreviewMixin:
             if key not in seen_lists:
                 seen_lists[key] = heading_colors[len(seen_lists) % len(heading_colors)]
             self.preview.tag_configure("h_" + key, foreground=seen_lists[key],
-                                       font=("TkDefaultFont", 9, "bold"))
+                                       font=("TkDefaultFont", self._preview_font_size(), "bold"))
 
     def _scan_code_blocks(self):
         """Per code block: tokens, language label, raw language and the likely marker."""
@@ -313,11 +313,13 @@ class PreviewMixin:
         lang = block_lang.get(idx)
         raw = block_language.get(idx, "")
         tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw or "text")
-        self.preview.tag_configure(tag, foreground=self._language_label_color(raw))
+        self.preview.tag_configure(tag, foreground=self._language_label_color(raw),
+                                   font=self._fold_label_font())
         self.preview.insert(
             "end", "[%s] CODE BLOCK · %d lines (%sclick to expand)\n"
             % (lang or "text", line_count, "likely, " if idx in likely_start else ""), tag)
         self.preview.tag_add("codeband", band_start, "end-1c")
+        self.preview.tag_raise(tag)   # label font/colour win over the band on this range
 
     def _render_table_lines(self, idx, table_lines):
         """A one-cell code table: every line maps back to the table's body index."""
