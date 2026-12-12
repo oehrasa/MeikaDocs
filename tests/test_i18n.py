@@ -15,7 +15,7 @@ SYMBOLS = {"+", "-", "×", "▶", "◀"}
 def _wrapped_sources():
     sources = set()
     for path in glob.glob(os.path.join(ROOT, "meikadocs", "**", "*.py"), recursive=True):
-        for node in ast.walk(ast.parse(open(path).read())):
+        for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
                     and node.func.attr == "_" and isinstance(node.func.value, ast.Name) \
                     and node.func.value.id == "i18n" and node.args \
@@ -39,7 +39,7 @@ def test_no_unwrapped_user_visible_literals():
     """A new text=/title=/label=, tooltip, status or messagebox literal must be wrapped."""
     offenders = []
     for path in glob.glob(os.path.join(ROOT, "meikadocs", "**", "*.py"), recursive=True):
-        for node in ast.walk(ast.parse(open(path).read())):
+        for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func
