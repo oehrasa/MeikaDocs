@@ -248,3 +248,11 @@ def test_editor_settings_dialog_shows_its_close_button(tmp_path):
         top.destroy()
     finally:
         app.destroy()
+
+
+def test_code_blocks_are_bold_like_headings(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        assert "bold" in str(app.preview.tag_cget("codeband", "font")).lower()
+    finally:
+        app.destroy()

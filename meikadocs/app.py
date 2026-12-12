@@ -1059,7 +1059,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.tag_configure("code", foreground=pal["code"],
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
-        self.preview.tag_configure("codeband", background=pal["code_band"])
+        self.preview.tag_configure("codeband", background=pal["code_band"],
+                                   font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
         manual = self._manual_code_label_color()
