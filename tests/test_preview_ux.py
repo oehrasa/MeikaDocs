@@ -250,6 +250,36 @@ def test_editor_settings_dialog_shows_its_close_button(tmp_path):
         app.destroy()
 
 
+def test_folded_label_follows_bold_fold_setting(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        assert app.preview.tag_ranges("lang_python"), "no folded python label"
+        # bold code OFF, bold label ON (the reported combination): label must be bold
+        app.bold_code_var.set(False)
+        app.bold_fold_label_var.set(True)
+        app._apply_bold_settings()
+        app.update()
+        font = str(app.preview.tag_cget("lang_python", "font")).lower()
+        assert "bold" in font, font
+        # live toggle, no rebuild: label un-bolds, code band unaffected
+        app.bold_fold_label_var.set(False)
+        app._apply_bold_settings()
+        app.update()
+        font = str(app.preview.tag_cget("lang_python", "font")).lower()
+        assert "bold" not in font, font
+        app.bold_fold_label_var.set(True)
+        app.bold_code_var.set(True)
+        app._apply_bold_settings()
+        app.update()
+        font = str(app.preview.tag_cget("lang_python", "font")).lower()
+        assert "bold" in font, font
+    finally:
+        app.destroy()
+
+
 def test_bold_settings_are_independent(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
@@ -257,11 +287,9 @@ def test_bold_settings_are_independent(tmp_path):
         app.bold_fold_label_var.set(False)
         app._apply_bold_settings()
         assert "bold" in str(app.preview.tag_cget("codeband", "font")).lower()
-        assert "bold" not in str(app.preview.tag_cget("codelabel", "font")).lower()
         app.bold_code_var.set(False)
         app.bold_fold_label_var.set(True)
         app._apply_bold_settings()
         assert "bold" not in str(app.preview.tag_cget("codeband", "font")).lower()
-        assert "bold" in str(app.preview.tag_cget("codelabel", "font")).lower()
     finally:
         app.destroy()

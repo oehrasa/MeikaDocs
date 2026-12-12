@@ -371,6 +371,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    font=("TkDefaultFont", size, "bold"))
         for tag in ("match", "current", "multi"):
             self.preview.tag_configure(tag, font=("TkDefaultFont", size))
+        self._restyle_folded_label_tags()
+        bold_code = bool(getattr(self, "bold_code_var", None) and self.bold_code_var.get())
+        self.preview.tag_configure("codeband", font=("TkDefaultFont", size,
+                                                     "bold" if bold_code else "normal"))
 
     RECENT_LIMIT = 5
 
@@ -1059,6 +1063,29 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
     def _preview_theme_colors(self):
         return engine.THEMES.get(self._preview_theme_name(), engine.THEMES["Editor (Geany-like)"])
 
+    def _preview_font_size(self):
+        var = getattr(self, "preview_zoom_var", None)
+        try:
+            size = int(var.get()) if var is not None else 9
+        except Exception:
+            size = 9
+        return max(7, min(14, size))
+
+    def _fold_label_font(self):
+        """Font for a folded-block label: bold follows its own setting."""
+        bold = bool(getattr(self, "bold_fold_label_var", None) is None
+                    or self.bold_fold_label_var.get())
+        return ("TkDefaultFont", self._preview_font_size(),
+                "bold" if bold else "normal")
+
+    def _restyle_folded_label_tags(self):
+        """Update fonts of existing per-language folded-label tags (live toggle)."""
+        if getattr(self, "preview", None) is None:
+            return
+        for tag in self.preview.tag_names():
+            if tag.startswith("lang_"):
+                self.preview.tag_configure(tag, font=self._fold_label_font())
+
     def _apply_preview_palette(self):
         if getattr(self, "preview", None) is None:
             return
@@ -1079,15 +1106,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    font=("TkDefaultFont", 9, "bold"))
         self.preview.tag_configure("lang", foreground=pal["lang"])
         bold_code = bool(getattr(self, "bold_code_var", None) and self.bold_code_var.get())
-        bold_label = bool(getattr(self, "bold_fold_label_var", None) is None
-                          or self.bold_fold_label_var.get())
         self.preview.tag_configure("codeband", background=pal["code_band"],
-                                   font=("TkDefaultFont", 9, "bold" if bold_code else "normal"))
+                                   font=("TkDefaultFont", self._preview_font_size(),
+                                         "bold" if bold_code else "normal"))
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
-        manual = self._manual_code_label_color()
-        self.preview.tag_configure("codelabel", foreground=manual or pal["lang"],
-                                   font=("TkDefaultFont", 9, "bold" if bold_label else "normal"))
+        self._restyle_folded_label_tags()
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],
                                highlightcolor=pal["focus_ring"])
