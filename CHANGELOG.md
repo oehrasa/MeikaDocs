@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.19.1
+
+- PDF extraction requires code evidence for small/proportional runs, so papers and
+  tables no longer produce dozens of false code blocks (Attention 45 -> 16,
+  BERT 36 -> 8) while real listings are kept.
+
 ## 1.19.0
 
 - Preview: heading badges are grey metadata, code lines have their own inset band,
