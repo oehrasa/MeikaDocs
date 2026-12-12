@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from pygments.token import Token
 
 from meikadocs.engine import document as engine
+from meikadocs import i18n
 from meikadocs.languages import EXT_LANG, LANGUAGES
 from meikadocs.settings import (LAYOUT_VERSION, default_font, erase_settings,
                                 is_markdown_path, write_settings)
@@ -85,6 +86,7 @@ class EditorMixin:
             "batch_insert": self.batch_insert_var.get(),
             "bold_code": self.bold_code_var.get(),
             "bold_fold_label": self.bold_fold_label_var.get(),
+            "ui_language": i18n.language_code(self.ui_language_name_var.get()),
             "recent_documents": getattr(self, "recent_documents", []),
         })
 
@@ -1543,6 +1545,11 @@ class EditorMixin:
                         command=self._apply_bold_settings).grid(row=11, column=0, columnspan=2, sticky="w")
         ttk.Checkbutton(frame, text="Bold folded-block label", variable=self.bold_fold_label_var,
                         command=self._apply_bold_settings).grid(row=12, column=0, columnspan=2, sticky="w")
+        ttk.Label(frame, text="UI language:").grid(row=13, column=0, sticky="w", pady=(8, 0))
+        language_box = ttk.Combobox(frame, textvariable=self.ui_language_name_var,
+                                    values=list(i18n.LANGUAGES), state="readonly", width=18)
+        language_box.grid(row=13, column=1, sticky="w", pady=(8, 0))
+        language_box.bind("<<ComboboxSelected>>", lambda _e: self._on_ui_language())
         ttk.Button(top, text="Close", command=top.destroy).pack(pady=8)
 
     def _on_code_edited(self, event=None):

@@ -34,6 +34,7 @@ from meikadocs.widgets import Tooltip  # noqa: E402
 from meikadocs.pdf_view import PdfViewMixin, _remove_noise_occurrences  # noqa: E402
 from meikadocs.preview import PreviewMixin  # noqa: E402
 from meikadocs.languages import LANGUAGES  # noqa: E402
+from meikadocs import i18n  # noqa: E402
 from meikadocs.language_colors import DEFAULT_LANGUAGE_COLOR, LANGUAGE_COLORS, ensure_contrast  # noqa: E402
 from meikadocs.editor import EditorMixin  # noqa: E402
 
@@ -141,6 +142,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._syntax_after = None
 
         # Dock the button bar first so it can never be clipped.
+        i18n.set_language(load_settings().get("ui_language", "en"))
         self._build_bottom()
         self._build_main()
 
@@ -148,6 +150,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         saved = load_settings()
         self.batch_headers_var = tk.BooleanVar(value=bool(saved.get("batch_headers", True)))
         self.batch_insert_var = tk.BooleanVar(value=bool(saved.get("batch_insert", False)))
+        self.ui_language_name_var = tk.StringVar(
+            value=i18n.language_name(saved.get("ui_language", "en")))
         self.bold_code_var = tk.BooleanVar(value=bool(saved.get("bold_code", False)))
         self.bold_fold_label_var = tk.BooleanVar(value=bool(saved.get("bold_fold_label", True)))
         self.code_label_color_var = tk.StringVar(value=saved.get("code_label_color", "auto"))
@@ -420,11 +424,25 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     def _update_code_block_state(self):
         if getattr(self, "code_batch", None):
-            self.insert_btn.configure(text="Replace %d blocks" % len(self.code_batch))
+            self.insert_btn.configure(text=i18n._("Replace %d blocks") % len(self.code_batch))
         elif getattr(self, "code_block_target", None):
-            self.insert_btn.configure(text="Replace block")
+            self.insert_btn.configure(text=i18n._("Replace block"))
         else:
-            self.insert_btn.configure(text="Insert code")
+            self.insert_btn.configure(text=i18n._("Insert code"))
+
+    def _on_ui_language(self):
+        """Switch the UI language: wrapped labels update immediately, the rest on restart."""
+        i18n.set_language(i18n.language_code(self.ui_language_name_var.get()))
+        self._retranslate_static_ui()
+        self.save_settings()
+
+    def _retranslate_static_ui(self):
+        self._update_code_block_state()
+        self.structured_btn.configure(text=i18n._("Structured text…"))
+        self.save_btn.configure(text=i18n._("Save"))
+        self.saveas_btn.configure(text=i18n._("Save As…"))
+        self.more_btn.configure(text=i18n._("More…"))
+        self.quit_btn.configure(text=i18n._("Quit"))
 
     def _update_action_states(self):
         doc = self.doc_var.get().strip()
@@ -841,18 +859,18 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         f = ttk.Frame(self, padding=(12, 4, 12, 6))
         f.pack(side="bottom", fill="x")
         self.insert_btn = self._tip(
-            ttk.Button(f, text="Insert code", command=self.insert),
+            ttk.Button(f, text=i18n._("Insert code"), command=self.insert),
             "Insert the code box at the chosen paragraph (before or after)")
         self.insert_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self.structured_btn = self._tip(
-            ttk.Button(f, text="Structured text…", command=self.open_structured),
+            ttk.Button(f, text=i18n._("Structured text…"), command=self.open_structured),
             "Add headings and numbered lists, or edit the selected paragraph")
         self.structured_btn.grid(row=0, column=1, sticky="ew", padx=(0, 6))
-        self.save_btn = self._tip(ttk.Button(f, text="Save", command=self.save),
+        self.save_btn = self._tip(ttk.Button(f, text=i18n._("Save"), command=self.save),
                                   "Save the current result to its output path (Ctrl+S)")
         self.save_btn.grid(row=0, column=2, sticky="ew", padx=(0, 6))
         self.saveas_btn = self._tip(
-            ttk.Button(f, text="Save As…", command=self.save_as),
+            ttk.Button(f, text=i18n._("Save As…"), command=self.save_as),
             "Save a copy of the current document to a new file (Ctrl+Shift+S)")
         self.saveas_btn.grid(row=0, column=3, sticky="ew", padx=(0, 6))
 
@@ -875,14 +893,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.more_menu.add_command(label=label, command=command)
             self.menu_index[key] = self.more_menu.index("end")
         self.more_btn = self._tip(
-            ttk.Menubutton(f, text="More…", menu=self.more_menu),
+            ttk.Menubutton(f, text=i18n._("More…"), menu=self.more_menu),
             "More actions: Preview colors, Refresh, Undo/Redo, Open the result, "
             "Restore, Replace, Help, About")
         self.more_btn.grid(row=0, column=4, sticky="ew", padx=(0, 6))
         self.more_menu.add_separator()
         self.recent_menu = tk.Menu(self.more_menu, tearoff=0)
         self.more_menu.add_cascade(label="Recent documents", menu=self.recent_menu)
-        self.quit_btn = self._tip(ttk.Button(f, text="Quit", command=self.destroy),
+        self.quit_btn = self._tip(ttk.Button(f, text=i18n._("Quit"), command=self.destroy),
                                   "Close the tool")
         self.quit_btn.grid(row=0, column=5, sticky="ew")
         for column in range(6):
