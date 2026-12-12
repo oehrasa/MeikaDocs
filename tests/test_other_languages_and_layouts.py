@@ -127,7 +127,7 @@ def test_gui_loads_a_table_listing_into_the_code_box(tmp_path):
     app = ready_app(tmp_path)
     app.doc_var.set(str(path))
     app.refresh()
-    table = next(i for i, r in enumerate(app.rows) if r[1] == "[TABLE]")
+    table = next(i for i, r in enumerate(app.rows) if "x = 1" in r[1] and "y = 2" in r[1])
     app.select_row(table)
     assert app.load_table_as_code() is True
     assert app.code_text.get("1.0", "end-1c") == "x = 1\ny = 2"

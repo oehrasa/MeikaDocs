@@ -1836,7 +1836,12 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
             para_info[i] = {"text": text, "image": image, "style": style,
                             "num_id": num_id, "ilvl": ilvl}
         elif el.tag == qn("w:tbl"):
-            rows.append((i, "[TABLE]", False))
+            listing = _table_listing(body, i)
+            if listing and guess_language(listing) != "text":
+                para_info[i] = {"text": listing, "table_lines": listing.split("\n")}
+                rows.append((i, " ".join(listing.split())[:80], False))
+            else:
+                rows.append((i, "[TABLE]", False))
         else:
             rows.append((i, "<%s>" % etree.QName(el).localname, False))
     ranges, noise, members, scores = detect_code_block_ranges(
@@ -1911,11 +1916,8 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
     return len(lines), backup_path
 
 
-def table_code_text(data, index):
-    """Text of a one-column table (Word's "code box": a 1x1 table holding the listing) as code lines,
-    or None when body[index] is not such a table. Read-only: tables are never rewritten."""
-    root = etree.fromstring(data["word/document.xml"])
-    body = root.find(qn("w:body"))
+def _table_listing(body, index):
+    """Text of a one-column table at body[index] as code lines, or None."""
     if body is None or not 0 <= index < len(body) or body[index].tag != qn("w:tbl"):
         return None
     lines = []
@@ -1926,6 +1928,13 @@ def table_code_text(data, index):
         for para in cells[0].iter(qn("w:p")):
             lines.append(paragraph_lines_text(para))
     return "\n".join(lines) if any(ln.strip() for ln in lines) else None
+
+
+def table_code_text(data, index):
+    """Text of a one-column table (Word's "code box": a 1x1 table holding the listing) as code lines,
+    or None when body[index] is not such a table. Read-only: tables are never rewritten."""
+    root = etree.fromstring(data["word/document.xml"])
+    return _table_listing(root.find(qn("w:body")), index)
 
 
 def code_block_text(data, start, count, skip_indexes=()):

@@ -317,9 +317,25 @@ class PreviewMixin:
             if text == "<sectPr>":
                 i += 1
                 continue
+            info = self.para_info.get(idx, {})
+            table_lines = info.get("table_lines")
+            if table_lines:
+                language = engine.guess_language("\n".join(table_lines))
+                token_lines = (self._tokens_for("\n".join(table_lines), language)
+                               if self.preview_highlight_var.get() else None)
+                for n, line in enumerate(table_lines):
+                    self.display_rows.append(idx)
+                    self.preview.insert("end", "%4d  " % idx if n == 0 else "      ", "gutter")
+                    if token_lines is not None and n < len(token_lines):
+                        for value, ttype in token_lines[n]:
+                            self.preview.insert("end", value, self._preview_token_tag(ttype))
+                    else:
+                        self.preview.insert("end", line)
+                    self.preview.insert("end", "\n")
+                i += 1
+                continue
             add_prefix(idx)
             band_start = self.preview.index("end-1c") if idx in self.code_flags else None
-            info = self.para_info.get(idx, {})
             style = info.get("style") or ""
             if image:
                 label, tag = "[IMAGE]", "image"
