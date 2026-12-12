@@ -1272,54 +1272,58 @@ def _promote_output_runs(children, scores, strong, noise, ctx):
         i += 1
 
 
-def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root):
-    if root is None:
-        root = etree.fromstring(data["word/document.xml"])
-    body = root.find(qn("w:body"))
-    children = list(body)
-    ctx = context or _build_detect_context(data, children)
-    # index-based marks (body child positions) survive re-parsing, unlike element marks
+def _apply_manual_marks(ctx, children, manual_code, manual_not_code):
+    """Body-index marks -> elements, and learn this document's signature from them."""
     ctx.manual_code = set(ctx.manual_code) | {children[i] for i in manual_code if 0 <= i < len(children)}
     ctx.manual_not_code = set(ctx.manual_not_code) | {children[i] for i in manual_not_code if 0 <= i < len(children)}
-    # 8.4: a manual mark teaches this document's own signature (size, colour set)
     marked = [children[i] for i in manual_code if 0 <= i < len(children) and children[i].tag == qn("w:p")]
-    if marked:
-        sizes = [s for s in (_para_size(p) for p in marked) if s]
-        colors = set()
-        for p in marked:
-            colors |= set(_para_colors(p))
-        if sizes:
-            ctx.learned_size = max(set(sizes), key=sizes.count)
-        ctx.learned_colors = colors
-    paras = [(i, ch) for i, ch in enumerate(children) if ch.tag == qn("w:p")]
-    # neighbour consistency: collect per-paragraph props
+    if not marked:
+        return
+    sizes = [size for size in (_para_size(p) for p in marked) if size]
+    colors = set()
+    for p in marked:
+        colors |= set(_para_colors(p))
+    if sizes:
+        ctx.learned_size = max(set(sizes), key=sizes.count)
+    ctx.learned_colors = colors
+
+
+def _collect_neighbour_props(ctx, paras):
+    """Per paragraph: the colours and size consistency of itself and its neighbours."""
     for k, (i, p) in enumerate(paras):
-        props = {}
         colors = set()
-        szs = []
-        sp = []
+        sizes = []
         for j in range(max(0, k - 1), min(len(paras), k + 2)):
-            c = _para_color(paras[j][1])
-            if c:
-                colors.add(c)
-            s = _para_size(paras[j][1])
-            if s is not None:
-                szs.append(s)
-        props["colors"] = colors
-        props["consistent"] = (len(szs) >= 2 and len(set(szs)) == 1 and len(colors) <= 1)
-        ctx.neighbor_props[id(p)] = props
+            color = _para_color(paras[j][1])
+            if color:
+                colors.add(color)
+            size = _para_size(paras[j][1])
+            if size is not None:
+                sizes.append(size)
+        ctx.neighbor_props[id(p)] = {
+            "colors": colors,
+            "consistent": len(sizes) >= 2 and len(set(sizes)) == 1 and len(colors) <= 1,
+        }
+
+
+def _score_paragraphs(paras, ctx):
+    """Score every non-noise paragraph; noise indexes are collected separately."""
     scores = {}
     noise = set()
-    members = set()
-    noise_before = set()
-    for k, (i, p) in enumerate(paras):
+    for i, p in paras:
         text = _para_text(p, ctx.para_text_cache)
         if _is_noise_paragraph(text, ctx):
             noise.add(i)
             continue
         scores[i] = _code_score(p, ctx)
-    # A paragraph that looks like its strong code neighbour (same size and style, e.g. `pass`, `}` or a
-    # line of program output) is part of that block even though its own text says little.
+    return scores, noise
+
+
+def _promote_neighbour_code(scores, paras, ctx):
+    """A paragraph shaped like a strong code neighbour joins that block.
+
+    Returns the strong indexes as they were *before* the promotion (the output-run
+    rule later uses that same snapshot)."""
     para_at = dict(paras)
     order = [i for i, _ in paras if i in scores]
     strong = {i for i in order if scores[i] >= STRONG_CODE}
@@ -1332,42 +1336,46 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
         for step in (-1, 1):
             q = pos + step
             hops = 0
-            while 0 <= q < len(order) and hops < 3 and not _para_text(para_at[order[q]], ctx.para_text_cache).strip():
+            while (0 <= q < len(order) and hops < 3
+                   and not _para_text(para_at[order[q]], ctx.para_text_cache).strip()):
                 q += step
                 hops += 1
             if not (0 <= q < len(order)) or order[q] not in strong:
                 continue
             a, b = para_at[i], para_at[order[q]]
-            a_text = _para_text(a, ctx.para_text_cache)
-            if _look_alike(a, b, body_size) and not _prose_line(a_text):
+            if (_look_alike(a, b, body_size)
+                    and not _prose_line(_para_text(a, ctx.para_text_cache))):
                 scores[i] = min(1.0, scores[i] + DETECTION_WEIGHTS["neighbour_code"])
                 break
-    _promote_output_runs(children, scores, strong, noise, ctx)
-    for i, sc in scores.items():
-        if sc >= DETECTION_THRESHOLD:
-            members.add(i)
-    # empty para with large spacing before immediately before a noise para
-    for k, (i, p) in enumerate(paras):
-        if i in noise:
-            # previous sibling empty with big spaceBefore
-            if k > 0:
-                prev_i, prev = paras[k - 1]
-                if not _para_text(prev, ctx.para_text_cache).strip():
-                    ppr = prev.find(qn("w:pPr"))
-                    big = False
-                    if ppr is not None:
-                        sp = ppr.find(qn("w:spacing"))
-                        if sp is not None and sp.get(qn("w:before")):
-                            try:
-                                big = int(sp.get(qn("w:before"))) >= 400
-                            except ValueError:
-                                big = False
-                    if big:
-                        noise_before.add(prev_i)
-    noise |= noise_before
-    # build blocks over body indices, bridging one gap (empty or noise)
-    idxs = sorted(members)
-    blocks = []  # (start, end_exclusive, extra_noise_set)
+    return strong
+
+
+def _noise_before_paragraphs(paras, noise, ctx):
+    """An empty spacer with a large spaceBefore right before a noise paragraph is noise too."""
+    extra = set()
+    for k, (i, _p) in enumerate(paras):
+        if i not in noise or k == 0:
+            continue
+        prev_i, prev = paras[k - 1]
+        if _para_text(prev, ctx.para_text_cache).strip():
+            continue
+        ppr = prev.find(qn("w:pPr"))
+        if ppr is None:
+            continue
+        spacing = ppr.find(qn("w:spacing"))
+        if spacing is None or not spacing.get(qn("w:before")):
+            continue
+        try:
+            if int(spacing.get(qn("w:before"))) >= 400:
+                extra.add(prev_i)
+        except ValueError:
+            pass
+    return extra
+
+
+def _assemble_blocks(idxs, children, ctx, members, noise):
+    """Merge members into blocks, bridging one gap (blank lines or one noise paragraph)."""
+    blocks = []
     i = 0
     while i < len(idxs):
         start = idxs[i]
@@ -1397,8 +1405,9 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
                     return (reference is not None and _clean_blank(k)
                             and _para_size(children[k]) == _para_size(children[reference])
                             and _para_style_id(children[k]) == _para_style_id(children[reference]))
-                # a listing interrupted by ONE pasted page noise paragraph (plus blanks) stays one block;
-                # a blank-only gap needs the blank to look like the code (not like body text)
+
+                # a listing interrupted by ONE pasted page noise paragraph (plus blanks) stays
+                # one block; a blank-only gap needs the blank to look like the code
                 nonblank = [k for k in between if not _blank(k)]
                 if all(k in noise or _blank(k) for k in between) and len(nonblank) <= 1:
                     if not nonblank and not all(_matches_code(k, end - 1) or _matches_code(k, nxt)
@@ -1411,8 +1420,11 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
             break
         blocks.append((start, end, extra))
         i = j + 1
-    # blanks bridged inside a listing (same size and style as the code) are members too,
-    # so the preview folds and the editor loads the listing as ONE block
+    return blocks
+
+
+def _promote_bridged_blanks(blocks, children, ctx, members, noise):
+    """Blanks bridged inside a listing become members, so folds/edits see one block."""
     for start, stop, _extra in blocks:
         for k in range(start, stop):
             if k in members or k in noise or k >= len(children):
@@ -1420,7 +1432,7 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
             if children[k].tag != qn("w:p") or _para_text(children[k], ctx.para_text_cache).strip():
                 continue
             if paragraph_lines_text(children[k]).strip() or _has_noise_ref(children[k]):
-                continue                            # page furniture, not a blank code line
+                continue                    # page furniture, not a blank code line
             previous = next((m for m in range(k - 1, start - 1, -1) if m in members), None)
             following = next((m for m in range(k + 1, stop) if m in members), None)
             reference = previous if previous is not None else following
@@ -1428,13 +1440,35 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
                     and _para_size(children[k]) == _para_size(children[reference])
                     and _para_style_id(children[k]) == _para_style_id(children[reference])):
                 members.add(k)
+
+
+def _ranges_from_blocks(blocks, noise):
     ranges = []
-    noise_indexes = sorted(noise)
     for start, end, extra in blocks:
         incl = set(range(start, end))
         incl |= (extra & noise)
         ranges.append((start, len(incl), sorted(incl)))
-    return ranges, noise_indexes, sorted(members), scores
+    return ranges
+
+
+def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root):
+    """One detection pass: marks, scoring, neighbour/output promotion, then block ranges."""
+    if root is None:
+        root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    children = list(body)
+    ctx = context or _build_detect_context(data, children)
+    _apply_manual_marks(ctx, children, manual_code, manual_not_code)
+    paras = [(i, ch) for i, ch in enumerate(children) if ch.tag == qn("w:p")]
+    _collect_neighbour_props(ctx, paras)
+    scores, noise = _score_paragraphs(paras, ctx)
+    strong = _promote_neighbour_code(scores, paras, ctx)
+    _promote_output_runs(children, scores, strong, noise, ctx)
+    members = {i for i, score in scores.items() if score >= DETECTION_THRESHOLD}
+    noise |= _noise_before_paragraphs(paras, noise, ctx)
+    blocks = _assemble_blocks(sorted(members), children, ctx, members, noise)
+    _promote_bridged_blanks(blocks, children, ctx, members, noise)
+    return _ranges_from_blocks(blocks, noise), sorted(noise), sorted(members), scores
 
 
 def detect_code_blocks(data):

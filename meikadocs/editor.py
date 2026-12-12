@@ -1164,6 +1164,8 @@ class EditorMixin:
         self._update_current_line()
         self._update_bracket_match()
 
+    _PAIR_CLOSERS = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'"}
+
     def _auto_pair(self, event=None):
         if getattr(self, "_rect", None) and getattr(event, "char", ""):
             self._rect_replace(event.char)
@@ -1172,91 +1174,80 @@ class EditorMixin:
         if not self.editor_autopair_var.get() or not getattr(event, "char", ""):
             return None
         char = event.char
-        pairs = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'"}
-        closers = {")", "]", "}"}
-        quotes = {'"', "'"}
         widget = event.widget if event is not None else self.code_text
         index = widget.index("insert")
+        if widget.tag_ranges("sel"):
+            return self._pair_selection(widget, char)
         before = widget.get("%s-1c" % index, index)
         after = widget.get(index, "%s+1c" % index)
-        has_selection = bool(widget.tag_ranges("sel"))
-
-        if has_selection:
-            # wrap selection in the pair
-            if char in pairs:
-                start, end = widget.tag_ranges("sel")
-                selected = widget.get(start, end)
-                widget.delete(start, end)
-                widget.insert(start, char + selected + pairs[char])
-                widget.tag_add("sel", "%s+%dc" % (start, 1),
-                               "%s+%dc" % (start, 1 + len(selected)))
-                return "break"
-            return None
-
-        # closing char with empty selection moves over instead of inserting
-        if after == char and (char in closers or char in quotes):
-            # 5.3: typing 3rd quote in ""| -> produce triple quote, not move-over
-            if char in quotes:
-                # check if this is 3rd quote: before is same quote and before-before is same quote
-                before2 = widget.get("%s-2c" % index, "%s-1c" % index)
-                if before == char and before2 == char:
-                    # already triple? """|""" - move over is right
-                    before3 = widget.get("%s-3c" % index, "%s-2c" % index)
-                    if before3 == char:
-                        widget.mark_set("insert", "insert+1c")
-                        return "break"
-                    # create triple: we have ""|"  -> become """|"""
-                    widget.insert(index, char + char + char)
-                    widget.mark_set("insert", "insert-2c")
-                    return "break"
-            widget.mark_set("insert", "insert+1c")
+        if after == char and char in {")", "]", "}", '"', "'"}:
+            return self._move_over_closer(widget, char, index, before)
+        if char in {'"', "'"}:
+            return self._quote_key(widget, char, index, before)
+        if char in {"(", "[", "{"}:
+            widget.insert(index, char + self._PAIR_CLOSERS[char])
+            widget.mark_set("insert", "insert-1c")
             return "break"
+        return None
 
-        if char in quotes:
-            # 5.3: triple quote creation when at ""| (2 before, none after in auto-close sense)
+    def _pair_selection(self, widget, char):
+        """Wrap the selection in the matching pair (nothing for other characters)."""
+        closer = self._PAIR_CLOSERS.get(char)
+        if closer is None:
+            return None
+        start, end = widget.tag_ranges("sel")
+        selected = widget.get(start, end)
+        widget.delete(start, end)
+        widget.insert(start, char + selected + closer)
+        widget.tag_add("sel", "%s+%dc" % (start, 1), "%s+%dc" % (start, 1 + len(selected)))
+        return "break"
+
+    def _move_over_closer(self, widget, char, index, before):
+        """Typing a closer that is already next moves over it; quotes keep triple-quote rules."""
+        if char in {'"', "'"}:
             before2 = widget.get("%s-2c" % index, "%s-1c" % index)
             if before == char and before2 == char:
-                # typing 3rd quote -> triple-quoted string
-                widget.insert(index, char * 4)
-                widget.mark_set("insert", "%s+1c" % index)
+                before3 = widget.get("%s-3c" % index, "%s-2c" % index)
+                if before3 == char:                     # """|""" -> move over
+                    widget.mark_set("insert", "insert+1c")
+                    return "break"
+                widget.insert(index, char * 3)           # ""|" -> """|"""
+                widget.mark_set("insert", "insert-2c")
                 return "break"
-            # no double-quote after quote
-            if before in quotes:
-                return "break"
-            # quote pairing after string prefix (r,b,f,u,rb,br,fr,rf) when prefix starts token
-            # 6.1: string-prefix pairing is a Python-only behaviour; in every other
-            # language a quote that follows an identifier character never pairs.
-            if before.isalnum() or before == "_":
-                prefix_ok = False
-                if (self.lang_var.get() or "").lower() == "python":
-                    b1 = before.lower()
-                    if b1 in "rbfu":
-                        b2 = widget.get("%s-2c" % index, "%s-1c" % index)
-                        if b2 == "" or not (b2.isalnum() or b2 == "_"):
-                            prefix_ok = True
-                        else:
-                            # check 2-char prefix like rb, br, fr, rf
-                            b2l = b2.lower()
-                            two = b2l + b1
-                            if two in ("rb", "br", "fr", "rf"):
-                                b3 = widget.get("%s-3c" % index, "%s-2c" % index)
-                                if b3 == "" or not (b3.isalnum() or b3 == "_"):
-                                    prefix_ok = True
-                if not prefix_ok:
-                    return None
-            # no quote inside a string
-            if self._in_string_before(widget, index):
-                return None
-            widget.insert(index, char + char)
-            widget.mark_set("insert", "insert-1c")
-            return "break"
+        widget.mark_set("insert", "insert+1c")
+        return "break"
 
-        if char in pairs:
-            widget.insert(index, char + pairs[char])
-            widget.mark_set("insert", "insert-1c")
+    def _quote_key(self, widget, char, index, before):
+        """Quote typing: triple quotes, never inside a string, prefixes only for Python."""
+        before2 = widget.get("%s-2c" % index, "%s-1c" % index)
+        if before == char and before2 == char:           # typing the 3rd quote
+            widget.insert(index, char * 4)
+            widget.mark_set("insert", "%s+1c" % index)
             return "break"
+        if before in {'"', "'"}:
+            return "break"
+        if (before.isalnum() or before == "_") and not self._quote_prefix_allowed(widget, index, before):
+            return None
+        if self._in_string_before(widget, index):
+            return None
+        widget.insert(index, char + char)
+        widget.mark_set("insert", "insert-1c")
+        return "break"
 
-        return None
+    def _quote_prefix_allowed(self, widget, index, before):
+        """True for a Python string prefix (r, b, f, u, rb, br, fr, rf) before a quote."""
+        if (self.lang_var.get() or "").lower() != "python":
+            return False
+        b1 = before.lower()
+        if b1 not in "rbfu":
+            return False
+        b2 = widget.get("%s-2c" % index, "%s-1c" % index)
+        if b2 == "" or not (b2.isalnum() or b2 == "_"):
+            return True
+        if (b2.lower() + b1) in ("rb", "br", "fr", "rf"):
+            b3 = widget.get("%s-3c" % index, "%s-2c" % index)
+            return b3 == "" or not (b3.isalnum() or b3 == "_")
+        return False
 
     def _in_string_before(self, widget, index):
         """True if `index` sits inside an open string (masked scan)."""

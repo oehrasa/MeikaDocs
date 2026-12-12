@@ -1243,6 +1243,40 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             position += size
         return segments
 
+    def _confirm_python_syntax(self, code):
+        """True to go on: not Python, it parses, or the user accepts the warning."""
+        if self.lang_var.get() != "python":
+            return True
+        try:
+            ast.parse(code)
+            return True
+        except SyntaxError as exc:
+            return bool(messagebox.askyesno(
+                "Syntax warning",
+                "The code has a syntax error on line %s:\n%s\n\nInsert anyway?"
+                % (exc.lineno, exc.msg)))
+
+    def _write_replaced_block(self, source, start, old_count, code, out, theme, font_name, size, fill):
+        return engine.replace_code_block(
+            source, start, old_count, code, out=out, theme=theme,
+            font=font_name, size=size, fill=fill,
+            backup=self.backup_var.get(), language=self.lang_var.get())
+
+    def _write_replaced_paragraph(self, source, inserted_at, code, out, font_name, size):
+        info = self.para_info.get(self.selected, {}) or {}
+        changed, backup_path = engine.edit_paragraph(
+            source, inserted_at, text=code, style=info.get("style") or None,
+            numbering="keep", level=int(info.get("ilvl") or 0),
+            font=font_name, size=size, bold=False, color=None, italic=False,
+            out=out, backup=self.backup_var.get())
+        return (1 if changed else 0), backup_path
+
+    def _write_new_block(self, doc, code, inserted_at, out, theme, font_name, size, fill):
+        return engine.insert_code(
+            doc, code, inserted_at, out=out, theme=theme, font=font_name,
+            size=size, fill=fill, backup=self.backup_var.get(),
+            language=self.lang_var.get(), position=self.place_var.get())
+
     def _insert_code_batch(self, source, out, theme, font_name, size, fill):
         segments = self._split_code_batch()
         if segments is None:
@@ -1285,15 +1319,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         source = doc
         try:
             code = self._code()
-            if self.lang_var.get() == "python":
-                try:
-                    ast.parse(code)
-                except SyntaxError as exc:
-                    if not messagebox.askyesno(
-                            "Syntax warning",
-                            "The code has a syntax error on line %s:\n%s\n\nInsert anyway?"
-                            % (exc.lineno, exc.msg)):
-                        return
+            if not self._confirm_python_syntax(code):
+                return
             theme, font_name, size, fill = self._style()
             out = self._output_target()
             if not self.batch_insert_var.get():
@@ -1313,26 +1340,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self._manual_code_idx.clear()           # body indexes shift after an edit
             self._manual_not_code_idx.clear()
             if replacing and not batch_done:
-                count, backup_path = engine.replace_code_block(
-                    source, start, old_count, code, out=out, theme=theme,
-                    font=font_name, size=size, fill=fill,
-                    backup=self.backup_var.get(), language=self.lang_var.get())
+                count, backup_path = self._write_replaced_block(
+                    source, start, old_count, code, out, theme, font_name, size, fill)
             elif self.place_var.get() == "replace":
-                info = self.para_info.get(self.selected, {}) or {}
-                style = info.get("style") or None
-                numbering = "keep"
-                level = int(info.get("ilvl") or 0)
-                changed, backup_path = engine.edit_paragraph(
-                    source, inserted_at, text=code, style=style, numbering=numbering,
-                    level=level, font=font_name, size=size, bold=False, color=None,
-                    italic=False, out=out, backup=self.backup_var.get())
-                count = 1 if changed else 0
+                count, backup_path = self._write_replaced_paragraph(
+                    source, inserted_at, code, out, font_name, size)
             else:
-                count, backup_path = engine.insert_code(
-                    doc, code, inserted_at, out=out, theme=theme,
-                    font=font_name, size=size, fill=fill,
-                    backup=self.backup_var.get(), language=self.lang_var.get(),
-                    position=self.place_var.get())
+                count, backup_path = self._write_new_block(
+                    doc, code, inserted_at, out, theme, font_name, size, fill)
         except Exception as exc:
             messagebox.showerror("Insert failed", str(exc))
             return

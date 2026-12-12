@@ -257,12 +257,8 @@ class PreviewMixin:
         self.expanded_blocks.clear()
         self._rebuild_preview_keeping_view()
 
-    def rebuild_preview(self):
-        self.preview.configure(state="normal")
-        self.preview.delete("1.0", "end")
-        self.display_rows = []
-        self.folded_rows = {}
-
+    def _configure_heading_tags(self):
+        """One colour per heading list (same list -> same colour)."""
         heading_colors = self._heading_palette()
         seen_lists = {}
         for info in self.para_info.values():
@@ -272,12 +268,12 @@ class PreviewMixin:
             key = info.get("num_id") or "none"
             if key not in seen_lists:
                 seen_lists[key] = heading_colors[len(seen_lists) % len(heading_colors)]
-            self.preview.tag_configure(
-                "h_" + key, foreground=seen_lists[key],
-                font=("TkDefaultFont", 9, "bold"))
+            self.preview.tag_configure("h_" + key, foreground=seen_lists[key],
+                                       font=("TkDefaultFont", 9, "bold"))
 
+    def _scan_code_blocks(self):
+        """Per code block: tokens, language label, raw language and the likely marker."""
         scores = (getattr(self, "_detection", None) or {}).get("scores") or {}
-        # one pass per code block: its language label and whether it is "likely" (not certain)
         code_tokens = {}
         block_lang = {}
         block_language = {}
@@ -307,6 +303,78 @@ class PreviewMixin:
                 for offset, index in enumerate(range(start, i)):
                     if offset < len(lines):
                         code_tokens[index] = lines[offset]
+        return code_tokens, block_lang, block_language, likely_start
+
+    def _render_folded_block(self, idx, line_count, block_lang, block_language, likely_start,
+                             add_prefix):
+        add_prefix(idx)
+        band_start = self.preview.index("end-1c")
+        self.folded_rows[len(self.display_rows)] = idx
+        lang = block_lang.get(idx)
+        raw = block_language.get(idx, "")
+        tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw or "text")
+        self.preview.tag_configure(tag, foreground=self._language_label_color(raw))
+        self.preview.insert(
+            "end", "[%s] CODE BLOCK · %d lines (%sclick to expand)\n"
+            % (lang or "text", line_count, "likely, " if idx in likely_start else ""), tag)
+        self.preview.tag_add("codeband", band_start, "end-1c")
+
+    def _render_table_lines(self, idx, table_lines):
+        """A one-cell code table: every line maps back to the table's body index."""
+        language = engine.guess_language("\n".join(table_lines))
+        token_lines = (self._tokens_for("\n".join(table_lines), language)
+                       if self.preview_highlight_var.get() else None)
+        for n, line in enumerate(table_lines):
+            self.display_rows.append(idx)
+            self.preview.insert("end", "%4d  " % idx if n == 0 else "      ", "gutter")
+            if token_lines is not None and n < len(token_lines):
+                for value, ttype in token_lines[n]:
+                    self.preview.insert("end", value, self._preview_token_tag(ttype))
+            else:
+                self.preview.insert("end", line)
+            self.preview.insert("end", "\n")
+
+    def _render_code_line(self, idx, code_tokens, block_lang):
+        band_start = self.preview.index("end-1c")
+        for value, ttype in code_tokens[idx]:
+            value = display_text(value)
+            if value:
+                self.preview.insert("end", value, self._preview_token_tag(ttype))
+        if idx in block_lang:
+            self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
+        self.preview.insert("end", "\n")
+        self.preview.tag_add("codeband", band_start, "end-1c")
+
+    def _render_plain_row(self, idx, text, image, info, block_lang):
+        band_start = self.preview.index("end-1c") if idx in self.code_flags else None
+        style = info.get("style") or ""
+        if image:
+            label, tag = "[IMAGE]", "image"
+        elif not text.strip():
+            label, tag = "(blank paragraph)", "blank"
+        else:
+            label, tag = " ".join(text.split()), None
+        badge = None
+        if style.startswith("Heading"):
+            level = style[len("Heading"):] or "?"
+            badge = "[H%s · N%s]" % (level, info.get("num_id") or "none")
+            tag = "h_" + (info.get("num_id") or "none")
+        if idx in block_lang:
+            label += "  [%s]" % block_lang[idx]
+        self.preview.insert("end", display_text(label), tag)
+        if badge:
+            self.preview.insert("end", "  " + badge, "hbadge")
+        self.preview.insert("end", "\n")
+        if band_start is not None:
+            self.preview.tag_add("codeband", band_start, "end-1c")
+
+    def rebuild_preview(self):
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", "end")
+        self.display_rows = []
+        self.folded_rows = {}
+        self._configure_heading_tags()
+        code_tokens, block_lang, block_language, likely_start = self._scan_code_blocks()
 
         def add_prefix(idx):
             self.display_rows.append(idx)
@@ -317,23 +385,13 @@ class PreviewMixin:
         while i < len(self.rows):
             idx, text, image = self.rows[i]
             starts_block = (i == 0 or self.rows[i - 1][0] not in self.code_flags)
-            if (self.fold_var.get() and idx in self.code_flags and starts_block):
+            if self.fold_var.get() and idx in self.code_flags and starts_block:
                 j = i
                 while j < len(self.rows) and self.rows[j][0] in self.code_flags:
                     j += 1
                 if idx not in self.expanded_blocks:
-                    add_prefix(idx)
-                    band_start = self.preview.index("end-1c") if idx in self.code_flags else None
-                    self.folded_rows[len(self.display_rows)] = idx
-                    lang = block_lang.get(idx)
-                    raw = block_language.get(idx, "")
-                    tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw or "text")
-                    self.preview.tag_configure(tag, foreground=self._language_label_color(raw))
-                    self.preview.insert(
-                        "end", "[%s] CODE BLOCK · %d lines (%sclick to expand)\n"
-                        % (lang or "text", j - i, "likely, " if idx in likely_start else ""), tag)
-                    if band_start is not None:
-                        self.preview.tag_add("codeband", band_start, "end-1c")
+                    self._render_folded_block(idx, j - i, block_lang, block_language,
+                                              likely_start, add_prefix)
                     i = j
                     continue
             if self.skip_var.get() and not image and not text.strip():
@@ -345,54 +403,15 @@ class PreviewMixin:
             info = self.para_info.get(idx, {})
             table_lines = info.get("table_lines")
             if table_lines:
-                language = engine.guess_language("\n".join(table_lines))
-                token_lines = (self._tokens_for("\n".join(table_lines), language)
-                               if self.preview_highlight_var.get() else None)
-                for n, line in enumerate(table_lines):
-                    self.display_rows.append(idx)
-                    self.preview.insert("end", "%4d  " % idx if n == 0 else "      ", "gutter")
-                    if token_lines is not None and n < len(token_lines):
-                        for value, ttype in token_lines[n]:
-                            self.preview.insert("end", value, self._preview_token_tag(ttype))
-                    else:
-                        self.preview.insert("end", line)
-                    self.preview.insert("end", "\n")
+                self._render_table_lines(idx, table_lines)
                 i += 1
                 continue
             add_prefix(idx)
-            band_start = self.preview.index("end-1c") if idx in self.code_flags else None
-            style = info.get("style") or ""
-            if image:
-                label, tag = "[IMAGE]", "image"
-            elif not text.strip():
-                label, tag = "(blank paragraph)", "blank"
-            else:
-                label, tag = " ".join(text.split()), None
             if idx in code_tokens:
-                for value, ttype in code_tokens[idx]:
-                    value = display_text(value)
-                    if value:
-                        self.preview.insert("end", value, self._preview_token_tag(ttype))
-                if idx in block_lang:
-                    self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
-                self.preview.insert("end", "\n")
-                if band_start is not None:
-                    self.preview.tag_add("codeband", band_start, "end-1c")
+                self._render_code_line(idx, code_tokens, block_lang)
                 i += 1
                 continue
-            badge = None
-            if style.startswith("Heading"):
-                level = style[len("Heading"):] or "?"
-                badge = "[H%s · N%s]" % (level, info.get("num_id") or "none")
-                tag = "h_" + (info.get("num_id") or "none")
-            if idx in block_lang:
-                label += "  [%s]" % block_lang[idx]
-            self.preview.insert("end", display_text(label), tag)
-            if badge:
-                self.preview.insert("end", "  " + badge, "hbadge")
-            self.preview.insert("end", "\n")
-            if band_start is not None:
-                self.preview.tag_add("codeband", band_start, "end-1c")
+            self._render_plain_row(idx, text, image, info, block_lang)
             i += 1
         self.refresh_matches()
         self._apply_current()
