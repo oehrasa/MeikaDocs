@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.19.0
+
+- Preview: heading badges are grey metadata, code lines have their own inset band,
+  folded labels read `[language] CODE BLOCK · N lines` in the language's GitHub
+  Linguist colour (overridable in Editor settings), paragraph numbers stay aligned,
+  tables read `[TABLE]` (no XML element names), search shows a match count
+  (Shift+Enter = previous), Enter toggles a folded block, and folding keeps the
+  clicked block in place.
+- Recent documents are restored on launch (the menu used to be rebuilt too early).
+- Repair: icon-font prefixes are removed with a warning, except/else/elif align
+  inside nested suites, and comments no longer block a valid repair.
+- Chinese/Japanese/Korean: CJK monospace font choices, a UTF-8 round-trip test and
+  README notes.
+- `docs/coderabbit.md`; the Editor settings dialog sizes itself to its content.
+
 ## 1.18.0
 
 - 45 curated languages in the dropdown (validated Pygments lexers) with extension mappings.
