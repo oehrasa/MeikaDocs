@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.0
+
+- Bug fix: folded-block labels now follow the **Bold folded-block label**
+  setting (the bold configuration previously sat on an unused tag, so the
+  label stayed normal weight); the toggle applies live.
+- Settings: batch toggles persist immediately, and **Reset settings** now
+  also restores bold, batch, label-colour and UI-language defaults.
+- UI localization completed: the whole interface (chrome, menus, dialogs,
+  status messages, preview labels) is available in English, Bahasa
+  Indonesia and Simplified Chinese, switchable live in Editor settings.
+  A coverage test guards against unwrapped or untranslated strings.
+
 ## 1.19.1
 
 - PDF extraction requires code evidence for small/proportional runs, so papers and
