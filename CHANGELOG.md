@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.21.0
+
+- Search & go to: one popup (Go to… button, Ctrl+Shift+F, or Ctrl+F in the
+  code box) searches both the document and the code box, groups the
+  results, and jumps live as you arrow through them; an empty query lists
+  the document outline (headings and code blocks).
+- Keyboard navigation: Ctrl+Up/Down jumps between headings and
+  Ctrl+Shift+Up/Down between code blocks in the preview.
+- Per-document view memory: scroll position, selected paragraph and
+  expanded blocks are restored when a document is reopened.
+- Optional page numbers: a quiet [p.N] badge on the first paragraph of
+  each page, from the page breaks stored in the file.
+- Insert image: inline pictures in their own paragraph, fitted to the
+  text width - including SVG with a PNG fallback - so text above and
+  below behaves the same in Word and LibreOffice.
+- The placement combobox shows localized labels while storing the same
+  tokens as before.
+- Fixed nested-blockquote fenced code losing its closing fence, and the
+  flaky real-key editor tests (focus race in the test helper).
+- Readability refactors with no behaviour change (detector output on the
+  sample corpus is unchanged); README screenshots refreshed.
+
 ## 1.20.1
 
 - Fixes from the CodeRabbit review of 1.20.0: the Chinese inserted-lines
