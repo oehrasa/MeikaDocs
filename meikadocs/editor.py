@@ -343,12 +343,13 @@ class EditorMixin:
                 ' the list)\n\nSearch & jump\n  Go to… / Ctrl+Shift+F  sear'
                 'ch both panes; arrows jump live\n  Ctrl+Up/Down  previou'
                 's/next heading\n  Ctrl+Shift+Up/Down  previous/next code'
-                ' block\n  Ctrl+[ / Ctrl+]  promote/demote heading\n\nButto'
-                'ns\n  Insert code       add highlighted code at the chos'
-                'en location\n  Structured text   add headings/lists or e'
-                'dit the selected paragraph\n  More…             preview '
-                'colours, undo/redo, open result, help\n\nEverything is wr'
-                'itten atomically; backups are kept in backups/.')
+                ' block\n  Ctrl+[ / Ctrl+]  promote/demote heading\n  Alt+'
+                'Up/Down  move paragraph\n\nButtons\n  Insert code       ad'
+                'd highlighted code at the chosen location\n  Structured '
+                'text   add headings/lists or edit the selected paragrap'
+                'h\n  More…             preview colours, undo/redo, open '
+                'result, help\n\nEverything is written atomically; backups'
+                ' are kept in backups/.')
         )
         widget = tk.Text(top, wrap="word", padx=12, pady=12,
                          font=("TkDefaultFont", 10))
