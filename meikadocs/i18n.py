@@ -625,6 +625,14 @@ _ID = {
     'Insert blank paragraph': 'Sisipkan paragraf kosong',
     'Plain text cannot be run.': 'Teks biasa tidak dapat dijalankan.',
     'Batch insert works with code blocks only.': 'Sisipan batch hanya untuk blok kode.',
+    'Edit preview': 'Edit pratinjau',
+        'Edit the preview text directly; toggle off to ap'
+    'ply (Ctrl+Z undoes the applied edit)':     'Edit teks pratinjau secara langsung; matikan unt'
+    'uk menerapkan (Ctrl+Z membatalkan edit yang dite'
+    'rapkan)',
+    'Editing preview: toggle off to apply changes.': 'Mengedit pratinjau: matikan untuk menerapkan perubahan.',
+    'Preview edit cancelled: the line count changed.': 'Edit pratinjau dibatalkan: jumlah baris berubah.',
+    'The PDF source is read-only in the preview.': 'Sumber PDF hanya-baca di pratinjau.',
 }
 
 _ZH = {
@@ -1123,6 +1131,12 @@ _ZH = {
     'Insert blank paragraph': '插入空段落',
     'Plain text cannot be run.': '纯文本无法运行。',
     'Batch insert works with code blocks only.': '批量插入仅适用于代码块。',
+    'Edit preview': '编辑预览',
+        'Edit the preview text directly; toggle off to ap'
+    'ply (Ctrl+Z undoes the applied edit)': '直接编辑预览文本；关闭后应用（Ctrl+Z 可撤销已应用的编辑）',
+    'Editing preview: toggle off to apply changes.': '正在编辑预览：关闭后应用更改。',
+    'Preview edit cancelled: the line count changed.': '预览编辑已取消：行数已更改。',
+    'The PDF source is read-only in the preview.': 'PDF 源文件在预览中为只读。',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

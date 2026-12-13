@@ -277,13 +277,27 @@ class EditorMixin:
         self.history.append((path, description))
         self.redo_stack.clear()
 
+    def _undo_target(self):
+        """File an undo/redo restore applies to (Markdown edit sessions included)."""
+        edit_source = getattr(self, "_edit_source_path", None)
+        if edit_source and getattr(self, "pdf_view", None) \
+                and os.path.abspath(self.pdf_view["path"]) == os.path.abspath(edit_source):
+            return edit_source
+        return self._current_document_path()
+
+    def _after_history_restore(self):
+        if getattr(self, "pdf_view", None):
+            self.open_pdf_source(self.pdf_view["path"])
+        else:
+            self.refresh()
+
     def undo(self):
         """Restore the most recent pre-change snapshot."""
         if not self.history:
             messagebox.showwarning(i18n._('Undo'), i18n._('Nothing to undo in this session.'))
             return
         path, description = self.history.pop()
-        target = self._current_document_path()
+        target = self._undo_target()
         try:
             redo_path = engine.create_backup(target, "before-redo")
             self.redo_stack.append((redo_path, "redo point"))
@@ -291,7 +305,7 @@ class EditorMixin:
         except Exception as exc:
             messagebox.showerror(i18n._('Undo'), str(exc))
             return
-        self.refresh()
+        self._after_history_restore()
         self.status.set(i18n._('Undid: %s') % description)
 
     def redo(self):
@@ -300,7 +314,7 @@ class EditorMixin:
             messagebox.showwarning(i18n._('Redo'), i18n._('Nothing to redo.'))
             return
         path, _ = self.redo_stack.pop()
-        target = self._current_document_path()
+        target = self._undo_target()
         try:
             snapshot = engine.create_backup(target, "before-redo-restore")
             self.history.append((snapshot, "before redo"))
@@ -308,7 +322,7 @@ class EditorMixin:
         except Exception as exc:
             messagebox.showerror(i18n._('Redo'), str(exc))
             return
-        self.refresh()
+        self._after_history_restore()
         self.status.set(i18n._('Redone last change'))
 
     def open_result_action(self):

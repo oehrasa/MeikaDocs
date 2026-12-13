@@ -2185,22 +2185,29 @@ def _rewrite_runs_text(text_runs, original, new_text, pre, end):
         bounds.append((run, pos, pos + len(txt), txt))
         pos += len(txt)
 
-    keep_pre = [b for b in bounds if b[2] <= pre]
     keep_suf = [b for b in bounds if b[1] >= end]
-    changed = [b for b in bounds if b not in keep_pre and b not in keep_suf]
 
-    # set changed runs to empty (removed later); put changed text in first changed/new run
+    # Changed runs keep their unchanged prefix/suffix portions; the changed
+    # middle goes into the first run overlapping [pre, end). (A single run
+    # spanning the whole paragraph must keep both parts around the middle.)
     changed_text = new_text[pre:len(new_text) - (len(original) - end) if (len(original) - end) else len(new_text)]
-    for run, a, b, txt in changed:
-        for node in run.findall(qn("w:t")):
-            node.text = ""
-    if changed_text:
-        if changed:
-            node = changed[0][0].find(qn("w:t"))
-            if node is None:
-                node = etree.SubElement(changed[0][0], qn("w:t"))
-            node.text = changed_text
+    placed = False
+    for run, a, b, txt in bounds:
+        pre_part = txt[:pre - a] if a < pre else ""
+        suf_part = txt[end - a:] if b > end else ""
+        middle = ""
+        if a < end and b > pre and not placed:
+            middle = changed_text
+            placed = True
+        nodes = run.findall(qn("w:t"))
+        if not nodes and (pre_part or middle or suf_part):
+            nodes = [etree.SubElement(run, qn("w:t"))]
+        for i, node in enumerate(nodes):
+            node.text = (pre_part + middle + suf_part) if i == 0 else ""
             node.set(XML_SPACE, "preserve")
+    if changed_text:
+        if placed:
+            pass
         else:
             # insert a new run before suffix runs
             run = etree.Element(qn("w:r"))
@@ -2813,6 +2820,25 @@ def duplicate_paragraph(docx_path, index, out=None, backup=True):
     clone = copy.deepcopy(body[index])
     _fresh_copy_identities(clone, root)
     body.insert(at, clone)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
+def rewrite_paragraphs(docx_path, edits, out=None, backup=True):
+    """Apply {body_index: new_text} paragraph rewrites in one write.
+
+    Styles, numbering and unchanged run formatting are preserved
+    (minimal-diff text application per paragraph)."""
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    for index, text in edits.items():
+        if not 0 <= index < len(body) or body[index].tag != qn("w:p"):
+            raise ValueError("Selected element is not a text paragraph")
+        _apply_text_keep_runs(body[index], text)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     return _finish_write(docx_path, out or docx_path, infos, data, backup)

@@ -855,6 +855,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                    '(from the stored page breaks)'))
         self.page_check.grid(row=0, column=10, padx=(12, 0))
         self._page_break_var = tk.BooleanVar(value=False)
+        self.preview_edit_var = tk.BooleanVar(value=False)
+        self.edit_check = self._tip(
+            ttk.Checkbutton(bar, text=i18n._('Edit preview'),
+                            variable=self.preview_edit_var,
+                            command=lambda: self.set_preview_edit(self.preview_edit_var.get())),
+            i18n._('Edit the preview text directly; toggle off to apply '
+                   '(Ctrl+Z undoes the applied edit)'))
+        self.edit_check.grid(row=0, column=11, padx=(12, 0))
 
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))
@@ -885,7 +893,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         wrap = ttk.Frame(f)
         wrap.pack(fill="both", expand=True)
         self.preview = tk.Text(wrap, wrap="word", font=("TkDefaultFont", 9),
-                               height=10, padx=6, pady=4, cursor="xterm")
+                               height=10, padx=6, pady=4, cursor="xterm",
+                               undo=True, autoseparators=True)
         sb = ttk.Scrollbar(wrap, orient="vertical", command=self.preview.yview)
         self.preview_scrollbar = sb
         self.preview.configure(yscrollcommand=sb.set)

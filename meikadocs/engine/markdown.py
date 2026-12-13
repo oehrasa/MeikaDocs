@@ -96,12 +96,19 @@ def _block(lines, start, language_info):
             "page_start": start - 1, "page_end": end - 1}
 
 
-def _flush_paragraph(items, paragraph):
-    """Append the buffered paragraph as a text item; returns the empty buffer."""
+def _flush_paragraph(items, paragraph, start=None):
+    """Append the buffered paragraph as a text item; returns the empty buffer.
+
+    `start` is the 0-based source line of the paragraph's first line;
+    the item carries 1-based line_start/line_end spans for edit-back."""
     if paragraph:
         text = _inline(" ".join(s.strip() for s in paragraph))
         if text:
-            items.append({"kind": "text", "text": text, "page": 0})
+            item = {"kind": "text", "text": text, "page": 0}
+            if start is not None:
+                item["line_start"] = start + 1
+                item["line_end"] = start + len(paragraph)
+            items.append(item)
     return []
 
 
@@ -208,9 +215,12 @@ def parse_markdown(source):
     in_list = False
     i = _strip_front_matter(lines)
 
+    paragraph_start = None
+
     def flush():
-        nonlocal paragraph
-        paragraph = _flush_paragraph(items, paragraph)
+        nonlocal paragraph, paragraph_start
+        paragraph = _flush_paragraph(items, paragraph, paragraph_start)
+        paragraph_start = None
 
     n = len(lines)
     in_comment = False
@@ -245,17 +255,24 @@ def parse_markdown(source):
             flush()
             text = _inline(atx.group(2) or "")
             if text:
-                items.append({"kind": "heading", "text": text, "page": 0, "level": len(atx.group(1))})
+                items.append({"kind": "heading", "text": text, "page": 0, "level": len(atx.group(1)),
+                              "line_start": i + 1, "line_end": i + 1})
             in_list = False
             i += 1
             continue
         setext = _SETEXT.match(line)
         if setext and paragraph:
             text = _inline(" ".join(s.strip() for s in paragraph))
+            start0 = paragraph_start
             paragraph = []
+            paragraph_start = None
             if text:
-                items.append({"kind": "heading", "text": text, "page": 0,
-                              "level": 1 if line.strip()[0] == "=" else 2})
+                item = {"kind": "heading", "text": text, "page": 0,
+                        "level": 1 if line.strip()[0] == "=" else 2}
+                if start0 is not None:
+                    item["line_start"] = start0 + 1
+                    item["line_end"] = i + 1
+                items.append(item)
             i += 1
             continue
         if _RULE.match(line):
@@ -265,6 +282,7 @@ def parse_markdown(source):
         if _LIST.match(line):
             flush()
             in_list = True
+            paragraph_start = i
             paragraph = [line.strip()]
             flush()
             i += 1
@@ -273,9 +291,13 @@ def parse_markdown(source):
             # continuation of the previous list item
             if items and items[-1]["kind"] == "text":
                 items[-1]["text"] += " " + _inline(line)
+                if "line_end" in items[-1]:
+                    items[-1]["line_end"] = i + 1
             i += 1
             continue
         in_list = False
+        if not paragraph:
+            paragraph_start = i
         paragraph.append(line)
         i += 1
     flush()

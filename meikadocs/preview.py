@@ -462,6 +462,8 @@ class PreviewMixin:
             self.preview.tag_add("codeband", band_start, "end-1c")
 
     def rebuild_preview(self):
+        if getattr(self, "_edit_snapshot", None) is not None:
+            return  # an edit-mode draft is showing; rebuilds resume after commit
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
         self.display_rows = []
@@ -511,6 +513,10 @@ class PreviewMixin:
         self._apply_multi()
         self.preview.tag_raise("sel")           # heading tags are created in this pass
         self._update_context()
+        try:
+            self.preview.edit_reset()
+        except Exception:
+            pass
 
     def _rebuild_preview_keeping_view(self, anchor=None):
         """Rebuild, keeping `anchor` (a body index) at the same screen offset.
@@ -701,7 +707,14 @@ class PreviewMixin:
         return self._copy_text(text, "code block #%d" % start)
 
     def _on_preview_enter(self, event=None):
-        """Enter expands/collapses the folded block under the caret."""
+        """Enter expands/collapses the folded block under the caret.
+
+        In edit mode Enter moves to the next line instead (lines map
+        1:1 to paragraphs, so new lines are rejected at commit)."""
+        if getattr(self, "preview_edit_var", None) is not None and self.preview_edit_var.get():
+            self.preview.mark_set("insert", "insert+1l")
+            self.preview.see("insert")
+            return "break"
         try:
             line = int(self.preview.index("insert").split(".")[0])
         except Exception:
@@ -1033,6 +1046,197 @@ class PreviewMixin:
             self.select_row(selected + 1, scroll=True)
             self._move_caret_to_selected()
         return "break"
+
+    # ---------- Edit mode: direct editing on the preview ----------
+
+    def _docx_edit_snapshot(self):
+        snapshot = []
+        for idx, text, image in self.rows:
+            if text == "<sectPr>":
+                continue
+            info = self.para_info.get(idx, {})
+            if image or text == "[TABLE]" or info.get("table_lines"):
+                snapshot.append({"index": idx, "kind": "fixed",
+                                 "text": "[IMAGE]" if image else "[TABLE]"})
+            elif idx in self.code_flags:
+                snapshot.append({"index": idx, "kind": "code",
+                                 "text": " ".join(text.split("\n"))})
+            else:
+                snapshot.append({"index": idx, "kind": "plain",
+                                 "text": " ".join(text.split())})
+        return snapshot
+
+    def _md_edit_snapshot(self):
+        snapshot = []
+        for item in self.pdf_view["items"]:
+            if item["kind"] == "code":
+                for line in item["text"].split("\n"):
+                    snapshot.append({"index": None, "kind": "code", "item": item, "text": line})
+            else:
+                kind = "heading" if item["kind"] == "heading" else "plain"
+                snapshot.append({"index": None, "kind": kind, "item": item, "text": item["text"]})
+        return snapshot
+
+    def _render_edit_snapshot(self, snapshot):
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", "end")
+        self.display_rows = []
+        self.folded_rows = {}
+        for entry in snapshot:
+            self.display_rows.append(entry["index"] if entry["index"] is not None else len(self.display_rows))
+            self.preview.insert("end", entry["text"] + "\n")
+        try:
+            self.preview.edit_reset()
+        except Exception:
+            pass
+
+    def set_preview_edit(self, on):
+        """Toggle edit mode (also used by tests); the checkbox calls the same path."""
+        self.preview_edit_var.set(bool(on))
+        if on:
+            self._enter_preview_edit()
+        else:
+            self._commit_preview_edit()
+
+    def _enter_preview_edit(self):
+        from meikadocs.settings import is_markdown_path
+
+        if self.pdf_view and not is_markdown_path(self.pdf_view["path"]):
+            self.preview_edit_var.set(False)
+            self.status.set(i18n._("The PDF source is read-only in the preview."))
+            return
+        if self.pdf_view:
+            snapshot = self._md_edit_snapshot()
+            self._edit_source_path = self.pdf_view["path"]
+        else:
+            if not getattr(self, "rows", None):
+                self.preview_edit_var.set(False)
+                self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
+                return
+            snapshot = self._docx_edit_snapshot()
+            self._edit_source_path = self._current_document_path()
+        self._edit_snapshot = snapshot
+        was_selected = self.selected
+        self._render_edit_snapshot(snapshot)
+        if was_selected in self.display_rows:
+            self.select_row(was_selected)
+        self.status.set(i18n._("Editing preview: toggle off to apply changes."))
+
+    def _commit_preview_edit(self):
+        snapshot = getattr(self, "_edit_snapshot", None)
+        if snapshot is None:
+            return
+        raw = self.preview.get("1.0", "end-1c")
+        if raw.endswith("\n"):
+            raw = raw[:-1]  # Tk always appends one implicit final newline
+        lines = raw.split("\n") if snapshot else []
+        if len(lines) != len(snapshot):
+            self.status.set(i18n._("Preview edit cancelled: the line count changed."))
+            self.preview_edit_var.set(True)
+            self._render_edit_snapshot(snapshot)
+            return
+        changed = [k for k, entry in enumerate(snapshot)
+                   if entry["kind"] != "fixed" and lines[k] != entry["text"]]
+        self._edit_snapshot = None
+        if not changed:
+            self._finish_edit_mode(None)
+            return
+        source = getattr(self, "_edit_source_path", None)
+        if not source or not os.path.isfile(source):
+            self.preview_edit_var.set(False)
+            return
+        self._record_history(source, "edit preview")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
+        try:
+            if self.pdf_view:
+                self._commit_markdown_edit(source, snapshot, lines, changed)
+            else:
+                self._commit_docx_edit(source, snapshot, lines, changed)
+        except Exception as exc:
+            messagebox.showerror(i18n._("Edit preview"), str(exc))
+            self.preview_edit_var.set(True)
+            self._edit_snapshot = snapshot
+            self._render_edit_snapshot(snapshot)
+            return
+        first_changed = snapshot[changed[0]]["index"]
+        self._finish_edit_mode(first_changed)
+
+    def _finish_edit_mode(self, select_index):
+        self.preview_edit_var.set(False)
+        if self.pdf_view:
+            self.open_pdf_source(getattr(self, "_edit_source_path", None))
+        else:
+            self.refresh()
+        self.update()
+        if select_index is not None and select_index in self.para_info:
+            self.select_row(select_index, scroll=True)
+            self._move_caret_to_selected()
+
+    def _commit_docx_edit(self, source, snapshot, lines, changed):
+        plain = {}
+        changed_code = set()
+        for k in changed:
+            entry = snapshot[k]
+            if entry["kind"] == "plain":
+                plain[entry["index"]] = lines[k]
+            elif entry["kind"] == "code":
+                changed_code.add(entry["index"])
+        backup = self.backup_var.get()
+        if plain:
+            engine.rewrite_paragraphs(source, plain, backup=backup)
+            backup = False
+        if changed_code:
+            blocks = {}
+            for entry in snapshot:
+                if entry["index"] not in changed_code and entry["kind"] != "code":
+                    continue
+                block = self._block_at(entry["index"]) if entry["index"] in self.code_flags else None
+                if block is not None:
+                    blocks.setdefault(block[0], []).append(entry)
+            theme, font_name, size, fill = self._style()
+            by_index = {entry["index"]: k for k, entry in enumerate(snapshot)}
+            for start in sorted(blocks, reverse=True):
+                entries = blocks[start]
+                new_text = "\n".join(lines[by_index[e["index"]]] for e in entries)
+                old_text = "\n".join(e["text"] for e in entries)
+                if new_text == old_text:
+                    continue
+                engine.replace_code_block(
+                    source, start, len(entries), new_text, theme=theme,
+                    font=font_name, size=size, fill=fill, backup=backup,
+                    language=engine.guess_language(new_text))
+                backup = False
+
+    def _commit_markdown_edit(self, source, snapshot, lines, changed):
+        import shutil as _shutil
+
+        with open(source, encoding="utf-8") as fh:
+            file_lines = fh.read().split("\n")
+        groups = {}
+        for k in changed:
+            groups.setdefault(id(snapshot[k]["item"]), []).append(k)
+        items = []
+        seen = set()
+        for k in changed:
+            item = snapshot[k]["item"]
+            if id(item) not in seen:
+                seen.add(id(item))
+                items.append(item)
+        for item in sorted(items, key=lambda it: it.get("line_start", 0), reverse=True):
+            positions = [k for k, e in enumerate(snapshot) if e["item"] is item]
+            new_lines = [lines[k] for k in positions]
+            if item["kind"] == "heading":
+                replacement = ["#" * item.get("level", 1) + " " + new_lines[0]]
+            else:
+                replacement = new_lines
+            start = item.get("line_start", 1) - 1
+            end = item.get("line_end", start + 1)
+            file_lines[start:end] = replacement
+        if self.backup_var.get():
+            _shutil.copyfile(source, source + ".bak")
+        with open(source, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(file_lines))
 
     def insert_caption(self):
         """Insert a numbered Figure caption below the selected image paragraph."""
