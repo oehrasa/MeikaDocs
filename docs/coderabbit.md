@@ -29,6 +29,7 @@ commit.
 | Date | Range | Outcome |
 |---|---|---|
 | 2026-12-05 | Round 8 batch | 13 findings, all triaged and fixed |
+| 2026-12-13 | 1.20.0 batch (a33b24c..0ecf02f) | 4 minor findings, all verified real and fixed (zh placeholder order, preview relanguage rebuild, ambiguous button labels, heading zoom tags) |
 | 2026-12-11 | preview/label batch (uncommitted) | 2 minor findings fixed (Auto toggle, clipped Close button); 1 unverified finding about `AGENTS.md` refuted (it stays untracked and local) |
 
 The second review covered the working tree *before* the follow-up commit, so it

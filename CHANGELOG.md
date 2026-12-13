@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.1
+
+- Fixes from the CodeRabbit review of 1.20.0: the Chinese inserted-lines
+  message swapped its line-count and paragraph arguments; switching the
+  UI language now also refreshes generated preview labels; preview action
+  buttons whose labels share a translation survive a language round trip;
+  heading tags follow preview zoom changes without a rebuild.
+
 ## 1.20.0
 
 - Bug fix: folded-block labels now follow the **Bold folded-block label**
