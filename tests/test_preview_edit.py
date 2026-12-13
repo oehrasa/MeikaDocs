@@ -111,6 +111,48 @@ def test_gui_edit_mode_markdown_commit(tmp_path):
         app.destroy()
 
 
+def test_markdown_span_ends_at_last_contributing_line():
+    items = md_code.parse_markdown("First <!--\nhidden\n--> second\nthird\n")
+    text_items = [i for i in items if i["kind"] == "text"]
+    assert text_items and text_items[0]["line_end"] == 4, items
+
+
+def test_failed_commit_keeps_draft_and_restores_document(tmp_path, monkeypatch):
+    from meikadocs.engine import document as _engine
+
+    app = _docx_with_code(tmp_path)
+    try:
+        original = app.rows[0][1]
+        app.set_preview_edit(True)
+        app.update()
+        app.preview.delete("1.0", "1.end")
+        app.preview.insert("1.0", "Hello edited world")
+        code_row = next(k for k, s in enumerate(app._edit_snapshot) if s["kind"] == "code")
+        app.preview.delete("%d.0" % (code_row + 1), "%d.end" % (code_row + 1))
+        app.preview.insert("%d.0" % (code_row + 1), "def changed():")
+
+        def boom(*a, **kw):
+            raise RuntimeError("simulated write failure")
+
+        monkeypatch.setattr(_engine, "replace_code_block", boom)
+        app.set_preview_edit(False)
+        app.update()
+        # draft retained, still editing
+        assert app.preview_edit_var.get() is True
+        assert "Hello edited world" in app.preview.get("1.0", "end-1c")
+        # disk unchanged (plain rewrite was rolled back)
+        rows, _info, _flags = _engine.read_document(app.doc_var.get())
+        assert rows[0][1] == original, rows[:2]
+        monkeypatch.undo()
+        app.set_preview_edit(False)
+        app.update()
+        assert app.preview_edit_var.get() is False
+        texts = [t for _i, t, _im in app.rows]
+        assert "Hello edited world" in texts, texts
+    finally:
+        app.destroy()
+
+
 def test_gui_edit_mode_refuses_pdf_source(tmp_path):
     fitz = pytest.importorskip("fitz")
     from test_editor_advanced import ready_app

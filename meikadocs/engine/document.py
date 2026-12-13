@@ -2194,7 +2194,7 @@ def _rewrite_runs_text(text_runs, original, new_text, pre, end):
     placed = False
     for run, a, b, txt in bounds:
         pre_part = txt[:pre - a] if a < pre else ""
-        suf_part = txt[end - a:] if b > end else ""
+        suf_part = txt[max(0, end - a):] if b > end else ""
         middle = ""
         if a < end and b > pre and not placed:
             middle = changed_text
@@ -2814,6 +2814,8 @@ def duplicate_paragraph(docx_path, index, out=None, backup=True):
         raise ValueError("Invalid document.xml: no <w:body> element")
     if not 0 <= index < len(body):
         raise IndexError("Paragraph index out of range")
+    if etree.QName(body[index]).localname == "sectPr":
+        raise ValueError("Cannot duplicate the final section properties.")
     sect_pr = body.find(qn("w:sectPr"))
     limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
     at = min(index + 1, limit)

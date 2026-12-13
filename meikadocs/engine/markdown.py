@@ -96,18 +96,19 @@ def _block(lines, start, language_info):
             "page_start": start - 1, "page_end": end - 1}
 
 
-def _flush_paragraph(items, paragraph, start=None):
+def _flush_paragraph(items, paragraph, start=None, end=None):
     """Append the buffered paragraph as a text item; returns the empty buffer.
 
-    `start` is the 0-based source line of the paragraph's first line;
-    the item carries 1-based line_start/line_end spans for edit-back."""
+    `start`/`end` are the 0-based source lines of the paragraph's first
+    and last contributing lines (they differ when comment lines inside
+    the paragraph were skipped); the item carries 1-based spans."""
     if paragraph:
         text = _inline(" ".join(s.strip() for s in paragraph))
         if text:
             item = {"kind": "text", "text": text, "page": 0}
             if start is not None:
                 item["line_start"] = start + 1
-                item["line_end"] = start + len(paragraph)
+                item["line_end"] = (end + 1) if end is not None else start + len(paragraph)
             items.append(item)
     return []
 
@@ -216,11 +217,13 @@ def parse_markdown(source):
     i = _strip_front_matter(lines)
 
     paragraph_start = None
+    paragraph_last = None
 
     def flush():
-        nonlocal paragraph, paragraph_start
-        paragraph = _flush_paragraph(items, paragraph, paragraph_start)
+        nonlocal paragraph, paragraph_start, paragraph_last
+        paragraph = _flush_paragraph(items, paragraph, paragraph_start, paragraph_last)
         paragraph_start = None
+        paragraph_last = None
 
     n = len(lines)
     in_comment = False
@@ -266,6 +269,7 @@ def parse_markdown(source):
             start0 = paragraph_start
             paragraph = []
             paragraph_start = None
+            paragraph_last = None
             if text:
                 item = {"kind": "heading", "text": text, "page": 0,
                         "level": 1 if line.strip()[0] == "=" else 2}
@@ -283,6 +287,7 @@ def parse_markdown(source):
             flush()
             in_list = True
             paragraph_start = i
+            paragraph_last = i
             paragraph = [line.strip()]
             flush()
             i += 1
@@ -298,6 +303,7 @@ def parse_markdown(source):
         in_list = False
         if not paragraph:
             paragraph_start = i
+        paragraph_last = i
         paragraph.append(line)
         i += 1
     flush()

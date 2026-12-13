@@ -1145,7 +1145,9 @@ class PreviewMixin:
         if not source or not os.path.isfile(source):
             self.preview_edit_var.set(False)
             return
+        history_before = len(self.history)
         self._record_history(source, "edit preview")
+        snapshot_path = self.history[-1][0] if len(self.history) > history_before else None
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
         try:
@@ -1154,10 +1156,17 @@ class PreviewMixin:
             else:
                 self._commit_docx_edit(source, snapshot, lines, changed)
         except Exception as exc:
-            messagebox.showerror(i18n._("Edit preview"), str(exc))
-            self.preview_edit_var.set(True)
+            # roll the file back to the pre-commit snapshot and keep the
+            # edited draft in the widget so the user can retry
+            if snapshot_path:
+                try:
+                    engine.copy_document(snapshot_path, source)
+                except Exception:
+                    pass
+                del self.history[history_before:]
             self._edit_snapshot = snapshot
-            self._render_edit_snapshot(snapshot)
+            self.preview_edit_var.set(True)
+            messagebox.showerror(i18n._("Edit preview"), str(exc))
             return
         first_changed = snapshot[changed[0]]["index"]
         self._finish_edit_mode(first_changed)

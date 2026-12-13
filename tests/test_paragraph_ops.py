@@ -120,6 +120,26 @@ def test_move_places_caret_on_moved_paragraph(tmp_path):
         app.destroy()
 
 
+def test_duplicate_sectpr_is_rejected(tmp_path):
+    doc = _plain_doc(tmp_path)
+    rows, _info, _flags = engine.read_document(str(doc))
+    sect_idx = rows[-1][0]
+    with pytest.raises((ValueError, IndexError)):
+        engine.duplicate_paragraph(str(doc), sect_idx, backup=False)
+
+
+def test_rewrite_preserves_suffix_run_text(tmp_path):
+    doc = tmp_path / "runs.docx"
+    d = docx.Document()
+    p = d.add_paragraph()
+    p.add_run("Hello ")
+    p.add_run("worldwide")
+    d.save(str(doc))
+    engine.rewrite_paragraphs(str(doc), {0: "Jello worldwide"}, backup=False)
+    rows, _info, _flags = engine.read_document(str(doc))
+    assert rows[0][1] == "Jello worldwide", rows
+
+
 def test_context_strip_shows_word_count(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
