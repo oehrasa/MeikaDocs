@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.25.0
+
+- Edit preview reworked: edit text and code lines directly in the
+  normal-looking preview (gutter, badges and syntax colours stay),
+  including inserting and deleting lines; toggling off applies
+  everything as one undoable edit, and failures roll the file back
+  while keeping your draft.
+- Page numbers now follow LibreOffice-rendered pagination when
+  available, so documents without stored breaks no longer report
+  everything as page 1; the toolbar checkbox is labelled
+  "Page number".
+- Make image inline converts an anchored figure to an inline
+  paragraph; figure captions follow the UI language.
+- Move paragraph up/down (Alt+Up/Down), Duplicate paragraph with
+  fresh bookmark/drawing identities, and a word count for the
+  selected paragraph in the context strip.
+- Automated LibreOffice render checks for inserted content.
+- README trimmed to the main-window and settings screenshots,
+  with a short demo video.
+
 ## 1.24.0
 
 - Plain-text language mode: "text" is first in the language list
