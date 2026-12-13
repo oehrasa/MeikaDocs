@@ -1888,25 +1888,8 @@ def _is_true_legal_abstract(abstract):
     return True
 
 
-def ensure_numbering(data, fmt, level, start=1, restart=False):
-    """Return a numId for fmt at level, creating a definition if necessary.
-
-    `start` sets the starting number; `restart=True` creates a numId with
-    w:startOverride=start on every level (a new list restarting at 1/a),
-    without touching any existing list.
-    """
-    if fmt not in NUMBERING_FORMATS:
-        raise ValueError("Unsupported numbering format: %s" % fmt)
-    w_fmt = NUMBERING_FORMATS[fmt]
-    try:
-        start = int(start)
-    except (TypeError, ValueError):
-        start = 1
-    if NUMBERING_PART not in data:
-        raise ValueError("This document has no word/numbering.xml")
-    root = etree.fromstring(data[NUMBERING_PART])
-
-    abstract = None
+def _find_matching_abstract(root, fmt, w_fmt, level):
+    """Existing abstractNum whose level matches fmt/level (legal guards included)."""
     for candidate in root.findall(qn("w:abstractNum")):
         chosen = None
         for lvl in candidate.findall(qn("w:lvl")):
@@ -1929,37 +1912,43 @@ def ensure_numbering(data, fmt, level, start=1, restart=False):
             elif any(lvl.find(qn("w:isLgl")) is not None for lvl in candidate.findall(qn("w:lvl"))):
                 # 7.1: a plain format never reuses a legal (isLgl-marked) abstract
                 continue
-            abstract = candidate
-            break
+            return candidate
+    return None
 
-    if abstract is None:
-        abstract_id = _next_id(root, "w:abstractNum", "w:abstractNumId")
-        abstract = etree.Element(qn("w:abstractNum"))
-        abstract.set(qn("w:abstractNumId"), str(abstract_id))
-        multi_val = "multilevel" if fmt == "legal" else "hybridMultilevel"
-        etree.SubElement(abstract, qn("w:multiLevelType")).set(qn("w:val"), multi_val)
-        for i in range(9):
-            lvl = etree.SubElement(abstract, qn("w:lvl"))
-            lvl.set(qn("w:ilvl"), str(i))
-            etree.SubElement(lvl, qn("w:start")).set(qn("w:val"), str(start))
-            etree.SubElement(lvl, qn("w:numFmt")).set(qn("w:val"), w_fmt)
-            if fmt == "legal":
-                # 6.2: legal numbering is a true multilevel list with arabic numerals
-                etree.SubElement(lvl, qn("w:isLgl")).set(qn("w:val"), "1")
-            etree.SubElement(lvl, qn("w:lvlText")).set(
-                qn("w:val"), _lvl_text(fmt, i + 1))
-            etree.SubElement(lvl, qn("w:lvlJc")).set(qn("w:val"), "left")
-            ppr = etree.SubElement(lvl, qn("w:pPr"))
-            ind = etree.SubElement(ppr, qn("w:ind"))
-            ind.set(qn("w:left"), str(720 * (i + 1)))
-            ind.set(qn("w:hanging"), "360")
-        # Schema order: all abstractNum elements must precede num elements.
-        first_num = root.find(qn("w:num"))
-        if first_num is not None:
-            root.insert(list(root).index(first_num), abstract)
-        else:
-            root.append(abstract)
 
+def _make_abstract(root, fmt, w_fmt, start):
+    """Create a nine-level abstractNum and insert it in schema order."""
+    abstract_id = _next_id(root, "w:abstractNum", "w:abstractNumId")
+    abstract = etree.Element(qn("w:abstractNum"))
+    abstract.set(qn("w:abstractNumId"), str(abstract_id))
+    multi_val = "multilevel" if fmt == "legal" else "hybridMultilevel"
+    etree.SubElement(abstract, qn("w:multiLevelType")).set(qn("w:val"), multi_val)
+    for i in range(9):
+        lvl = etree.SubElement(abstract, qn("w:lvl"))
+        lvl.set(qn("w:ilvl"), str(i))
+        etree.SubElement(lvl, qn("w:start")).set(qn("w:val"), str(start))
+        etree.SubElement(lvl, qn("w:numFmt")).set(qn("w:val"), w_fmt)
+        if fmt == "legal":
+            # 6.2: legal numbering is a true multilevel list with arabic numerals
+            etree.SubElement(lvl, qn("w:isLgl")).set(qn("w:val"), "1")
+        etree.SubElement(lvl, qn("w:lvlText")).set(
+            qn("w:val"), _lvl_text(fmt, i + 1))
+        etree.SubElement(lvl, qn("w:lvlJc")).set(qn("w:val"), "left")
+        ppr = etree.SubElement(lvl, qn("w:pPr"))
+        ind = etree.SubElement(ppr, qn("w:ind"))
+        ind.set(qn("w:left"), str(720 * (i + 1)))
+        ind.set(qn("w:hanging"), "360")
+    # Schema order: all abstractNum elements must precede num elements.
+    first_num = root.find(qn("w:num"))
+    if first_num is not None:
+        root.insert(list(root).index(first_num), abstract)
+    else:
+        root.append(abstract)
+    return abstract
+
+
+def _make_num(root, abstract, start, restart):
+    """Create the num instance for an abstract; returns its numId string."""
     num_id = _next_id(root, "w:num", "w:numId")
     num = etree.SubElement(root, qn("w:num"))
     num.set(qn("w:numId"), str(num_id))
@@ -1970,6 +1959,31 @@ def ensure_numbering(data, fmt, level, start=1, restart=False):
             override = etree.SubElement(num, qn("w:lvlOverride"))
             override.set(qn("w:ilvl"), str(i))
             etree.SubElement(override, qn("w:startOverride")).set(qn("w:val"), str(start))
+    return str(num_id)
+
+
+def ensure_numbering(data, fmt, level, start=1, restart=False):
+    """Return a numId for fmt at level, creating a definition if necessary.
+
+    `start` sets the starting number; `restart=True` creates a numId with
+    w:startOverride=start on every level (a new list restarting at 1/a),
+    without touching any existing list.
+    """
+    if fmt not in NUMBERING_FORMATS:
+        raise ValueError("Unsupported numbering format: %s" % fmt)
+    w_fmt = NUMBERING_FORMATS[fmt]
+    try:
+        start = int(start)
+    except (TypeError, ValueError):
+        start = 1
+    if NUMBERING_PART not in data:
+        raise ValueError("This document has no word/numbering.xml")
+    root = etree.fromstring(data[NUMBERING_PART])
+
+    abstract = _find_matching_abstract(root, fmt, w_fmt, level)
+    if abstract is None:
+        abstract = _make_abstract(root, fmt, w_fmt, start)
+    num_id = _make_num(root, abstract, start, restart)
     data[NUMBERING_PART] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     return str(num_id)
@@ -2478,6 +2492,49 @@ def paragraph_info(data, index):
     return read_paragraph_info(data, body, index)
 
 
+def _resolve_edit_numbering(data, body, index, info, numbering, level):
+    """(num_id, use_level) for an edit_paragraph numbering request."""
+    if numbering == "keep":
+        num_id = info["num_id"] if info["num_id"] and info["num_id"] != "0" else None
+        return num_id, info["level"]
+    if numbering == "continue":
+        num_id = find_numbering_near(body, index)
+        if num_id is None:
+            raise ValueError("No neighbouring numbered paragraph found to continue.")
+        return num_id, level
+    if numbering:
+        return ensure_numbering(data, numbering, level), level
+    return "0", 0
+
+
+def _apply_style_and_numbering(ppr, style, num_id, use_level):
+    """Replace the paragraph style/numbering properties in schema order."""
+    for child in list(ppr):
+        if child.tag in (qn("w:pStyle"), qn("w:numPr")):
+            ppr.remove(child)
+    if style:
+        ppr.insert(0, etree.Element(qn("w:pStyle")))
+        ppr[0].set(qn("w:val"), style)
+    if num_id is not None:
+        numpr = etree.Element(qn("w:numPr"))
+        _insert_in_ppr_order(ppr, numpr)
+        etree.SubElement(numpr, qn("w:ilvl")).set(qn("w:val"), str(use_level))
+        etree.SubElement(numpr, qn("w:numId")).set(qn("w:val"), str(num_id))
+
+
+def _restyle_runs(p, font, size, effective_bold, color, italic, require_text):
+    """Apply run properties; optionally only to runs that carry text."""
+    runs = p.findall(qn("w:r"))
+    for run in (runs if require_text else list(runs)):
+        if require_text and run.find(qn("w:t")) is None:
+            continue
+        rpr = run.find(qn("w:rPr"))
+        if rpr is None:
+            rpr = etree.Element(qn("w:rPr"))
+            run.insert(0, rpr)
+        _update_run_rpr(rpr, font=font, size=size, bold=effective_bold, color=color, italic=italic)
+
+
 def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
                    level=0, font=None, size=20, bold=False, color=None,
                    italic=False, out=None, backup=True):
@@ -2506,52 +2563,16 @@ def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
         p.insert(0, ppr)
     info = read_paragraph_info(data, body, index)
 
-    for child in list(ppr):
-        if child.tag in (qn("w:pStyle"), qn("w:numPr")):
-            ppr.remove(child)
-    if style:
-        ppr.insert(0, etree.Element(qn("w:pStyle")))
-        ppr[0].set(qn("w:val"), style)
-
-    num_id = None
-    use_level = level
-    if numbering == "keep":
-        num_id = info["num_id"] if info["num_id"] and info["num_id"] != "0" else None
-        use_level = info["level"]
-    elif numbering == "continue":
-        num_id = find_numbering_near(body, index)
-        if num_id is None:
-            raise ValueError("No neighbouring numbered paragraph found to continue.")
-    elif numbering:
-        num_id = ensure_numbering(data, numbering, level)
-    else:
-        num_id = "0"
-        use_level = 0
-    if num_id is not None:
-        numpr = etree.Element(qn("w:numPr"))
-        _insert_in_ppr_order(ppr, numpr)
-        etree.SubElement(numpr, qn("w:ilvl")).set(qn("w:val"), str(use_level))
-        etree.SubElement(numpr, qn("w:numId")).set(qn("w:val"), str(num_id))
+    num_id, use_level = _resolve_edit_numbering(data, body, index, info, numbering, level)
+    _apply_style_and_numbering(ppr, style, num_id, use_level)
 
     effective_bold = bool(bold and style and style.startswith("Heading"))
     if text is None:
-        for run in p.findall(qn("w:r")):
-            if run.find(qn("w:t")) is None:
-                continue
-            rpr = run.find(qn("w:rPr"))
-            if rpr is None:
-                rpr = etree.Element(qn("w:rPr"))
-                run.insert(0, rpr)
-            _update_run_rpr(rpr, font=font, size=size, bold=effective_bold, color=color, italic=italic)
+        _restyle_runs(p, font, size, effective_bold, color, italic, require_text=True)
     else:
         _apply_text_keep_runs(p, text)
         # formatting of unchanged parts is kept; apply requested run props to remaining runs
-        for run in list(p.findall(qn("w:r"))):
-            rpr = run.find(qn("w:rPr"))
-            if rpr is None:
-                rpr = etree.Element(qn("w:rPr"))
-                run.insert(0, rpr)
-            _update_run_rpr(rpr, font=font, size=size, bold=effective_bold, color=color, italic=italic)
+        _restyle_runs(p, font, size, effective_bold, color, italic, require_text=False)
 
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
