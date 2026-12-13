@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.24.0
+
+- Plain-text language mode: "text" is first in the language list
+  (before Python; .txt files load into it). Typing prose in the
+  code box and pressing Insert inserts plain paragraphs; Run and
+  ghost suggestions stay off in this mode.
+- Insert blank paragraph at the selected paragraph.
+- Edit preview: toggle in the preview toolbar to edit paragraph
+  and code lines directly in the preview; toggling off applies
+  everything as one undoable edit (draft undo with Ctrl+Z while
+  editing). Markdown sources commit by line span; PDF sources
+  stay read-only.
+- Make image inline converts an anchored figure to an inline
+  paragraph; figure captions follow the UI language.
+- Fixes from review: transactional preview-edit commits (the
+  draft is kept for retry and the file restored on failure),
+  correct run-text rewriting across formatted runs, Markdown
+  spans after skipped comment lines, and duplicating the final
+  section properties is now rejected.
+
 ## 1.23.0
 
 - Insert text: code-box lines become plain paragraphs
