@@ -1203,21 +1203,17 @@ def _prose_line(text):
     return len(words) >= 2 and all(re.fullmatch(r"[A-Za-z][A-Za-z,.';:!?\-]*", w) for w in words)
 
 
-def _promote_output_runs(children, scores, strong, noise, ctx):
-    """Program output pasted in the listing's own small size: after a code block and a short label line,
-    a run of lines set exactly like that code (same size and style, below the body size) belongs to
-    the block even though each line alone says little ("Total: 100").
-
-    Evidence is the document's own: the code size is that of its strong code lines, a run needs at
-    least OUTPUT_MIN_LINES such lines, most of them not sentences, and it must follow a strong code line
-    with at most two short label paragraphs between. Nothing else is promoted."""
+def _output_code_size(children, strong):
+    """(code_size, strong_paras) from the strong lines, or (None, paras) if too few."""
     strong_paras = [children[i] for i in strong if children[i].tag == qn("w:p")]
     sizes = [z for z in (_para_size(p) for p in strong_paras) if z]
     if len(sizes) < 3:
-        return
-    code_size = max(set(sizes), key=sizes.count)
-    # The document's prose size is read from its own sentences: code can outnumber prose, which
-    # would make the most common size (ctx.body_font_size) the code size itself.
+        return None, strong_paras
+    return max(set(sizes), key=sizes.count), strong_paras
+
+
+def _output_prose_size(children, scores, strong, ctx):
+    """The document's prose size, read from its own long sentence-like paragraphs."""
     prose = []
     for i in scores:
         if i in strong:
@@ -1227,16 +1223,56 @@ def _promote_output_runs(children, scores, strong, noise, ctx):
             size = _para_size(children[i])
             if size:
                 prose.append(size)
-    prose_size = max(set(prose), key=prose.count) if prose else ctx.body_font_size
+    return max(set(prose), key=prose.count) if prose else ctx.body_font_size
+
+
+def _is_output_candidate(p, code_size, code_style, ctx):
+    return (_para_size(p) == code_size and _para_style_id(p) == code_style
+            and p not in ctx.manual_not_code
+            and not (_para_style_id(p) or "").startswith(("Heading", "Title")))
+
+
+def _collect_candidate_run(children, i, scores, strong, noise, ctx, code_size, code_style):
+    """Candidate run starting at i (noise and blanks transparent); returns (run, next_index)."""
+    n = len(children)
+    run, j = [], i
+    while j < n and children[j].tag == qn("w:p"):
+        q = children[j]
+        if j in noise or not _para_text(q, ctx.para_text_cache).strip():
+            j += 1
+            continue
+        if j in scores and _is_output_candidate(q, code_size, code_style, ctx) and j not in strong:
+            run.append(j)
+            j += 1
+            continue
+        break
+    return run, j
+
+
+def _run_promotable(run, texts, last_strong, gap):
+    prose = sum(1 for t in texts if _prose_line(t))
+    return (last_strong is not None and len(gap) <= 2 and len(run) >= OUTPUT_MIN_LINES
+            and prose * 2 <= len(run) and max(len(t) for t in texts) <= 120)
+
+
+def _promote_output_runs(children, scores, strong, noise, ctx):
+    """Program output pasted in the listing's own small size: after a code block and a short label line,
+    a run of lines set exactly like that code (same size and style, below the body size) belongs to
+    the block even though each line alone says little ("Total: 100").
+
+    Evidence is the document's own: the code size is that of its strong code lines, a run needs at
+    least OUTPUT_MIN_LINES such lines, most of them not sentences, and it must follow a strong code line
+    with at most two short label paragraphs between. Nothing else is promoted."""
+    code_size, strong_paras = _output_code_size(children, strong)
+    if code_size is None:
+        return
+    # The document's prose size is read from its own sentences: code can outnumber prose, which
+    # would make the most common size (ctx.body_font_size) the code size itself.
+    prose_size = _output_prose_size(children, scores, strong, ctx)
     if not prose_size or code_size >= prose_size:
         return                                  # any amount below the body size counts
     styles = [_para_style_id(p) for p in strong_paras if _para_size(p) == code_size]
     code_style = max(set(styles), key=styles.count)
-
-    def is_candidate(p, i):
-        return (_para_size(p) == code_size and _para_style_id(p) == code_style
-                and p not in ctx.manual_not_code
-                and not (_para_style_id(p) or "").startswith(("Heading", "Title")))
 
     n = len(children)
     i = 0
@@ -1256,22 +1292,11 @@ def _promote_output_runs(children, scores, strong, noise, ctx):
             i += 1
             continue
         # a run of candidates starting here (noise and blanks are transparent, anything else ends it)
-        run, j = [], i
-        while j < n and children[j].tag == qn("w:p"):
-            q = children[j]
-            if j in noise or not _para_text(q, ctx.para_text_cache).strip():
-                j += 1
-                continue
-            if j in scores and is_candidate(q, j) and j not in strong:
-                run.append(j)
-                j += 1
-                continue
-            break
+        run, j = _collect_candidate_run(children, i, scores, strong, noise, ctx,
+                                        code_size, code_style)
         if run:
             texts = [_para_text(children[k], ctx.para_text_cache).strip() for k in run]
-            prose = sum(1 for t in texts if _prose_line(t))
-            if (last_strong is not None and len(gap) <= 2 and len(run) >= OUTPUT_MIN_LINES
-                    and prose * 2 <= len(run) and max(len(t) for t in texts) <= 120):
+            if _run_promotable(run, texts, last_strong, gap):
                 for k in run:
                     scores[k] = max(scores[k], DETECTION_THRESHOLD)
             last_strong, gap = None, []
