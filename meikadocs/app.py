@@ -452,6 +452,28 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._retranslate_static_ui(previous)
         self.save_settings()
 
+    _PLACEMENT_TOKENS = ("after", "before", "replace")
+
+    def _placement_labels(self):
+        """Localized combobox labels aligned with _PLACEMENT_TOKENS."""
+        return [i18n._("After"), i18n._("Before"), i18n._("Replace")]
+
+    def _sync_placement_display(self):
+        """Show the localized label for the current placement token."""
+        display = getattr(self, "place_display_var", None)
+        if display is None:
+            return
+        token = self.place_var.get()
+        if token in self._PLACEMENT_TOKENS:
+            display.set(self._placement_labels()[self._PLACEMENT_TOKENS.index(token)])
+
+    def _on_placement_selected(self, _event=None):
+        """Store the token for the label chosen in the combobox."""
+        label = self.place_display_var.get()
+        labels = self._placement_labels()
+        if label in labels:
+            self.place_var.set(self._PLACEMENT_TOKENS[labels.index(label)])
+
     def _source_lookup(self, previous_code=None):
         """Map a currently displayed string back to its English source.
 
@@ -536,6 +558,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             except Exception:
                 pass
         self._rebuild_recent_menu()
+        if getattr(self, "place_box", None) is not None:
+            try:
+                self.place_box.configure(values=self._placement_labels())
+            except Exception:
+                pass
+            self._sync_placement_display()
         if getattr(self, "preview", None) is not None and getattr(self, "rows", None):
             try:
                 self._rebuild_preview_keeping_view()
@@ -794,11 +822,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.zoom_in_btn.grid(row=0, column=6)
 
         self.place_var = tk.StringVar(value="after")
+        self.place_display_var = tk.StringVar(value=i18n._("After"))
+        self.place_var.trace_add("write", lambda *_: self._sync_placement_display())
         self.place_box = self._tip(
-            ttk.Combobox(bar, textvariable=self.place_var,
-                         values=("after", "before", "replace"), width=8, state="readonly"),
+            ttk.Combobox(bar, textvariable=self.place_display_var,
+                         values=self._placement_labels(), width=8, state="readonly"),
             i18n._('Insert new content after or before the clicked paragraph; '
                    'choose Replace to overwrite the clicked paragraph'))
+        self.place_box.bind("<<ComboboxSelected>>", self._on_placement_selected)
         self.place_box.grid(row=0, column=7, padx=(12, 8))
         self.fold_var = tk.BooleanVar(value=False)
         self.fold_check = self._tip(

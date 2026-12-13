@@ -173,6 +173,26 @@ def test_preview_action_buttons_survive_language_round_trip(tmp_path):
         app.destroy()
 
 
+def test_placement_combobox_shows_localized_labels_but_stores_tokens(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        assert app.place_var.get() == "after"
+        assert app.place_display_var.get() == "After"
+        app.place_display_var.set("Before")
+        app.place_box.event_generate("<<ComboboxSelected>>")
+        app.update()
+        assert app.place_var.get() == "before"
+        app.ui_language_name_var.set("Bahasa Indonesia")
+        app._on_ui_language()
+        app.update()
+        assert "Sebelum" in app.place_box.cget("values")
+        assert app.place_display_var.get() == "Sebelum"
+        assert app.place_var.get() == "before"
+    finally:
+        i18n.set_language("en")
+        app.destroy()
+
+
 def test_saved_language_is_applied_at_startup(tmp_path):
     first = ready_app(tmp_path)
     try:

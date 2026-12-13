@@ -586,6 +586,8 @@ _ID = {
     'Code': 'Kode',
     'Table': 'Tabel',
     'Paragraph': 'Paragraf',
+    'After': 'Sesudah',
+    'Before': 'Sebelum',
 }
 
 _ZH = {
@@ -1047,6 +1049,8 @@ _ZH = {
     'Code': '代码',
     'Table': '表格',
     'Paragraph': '段落',
+    'After': '之后',
+    'Before': '之前',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}
