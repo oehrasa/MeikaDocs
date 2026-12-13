@@ -62,6 +62,64 @@ def test_gui_move_and_duplicate(tmp_path):
         app.destroy()
 
 
+def test_duplicate_allocates_fresh_bookmark_and_drawing_ids(tmp_path):
+    from lxml import etree
+
+    W = engine.W
+
+    doc = _plain_doc(tmp_path)
+    _infos, data = engine.load(str(doc))
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find("{%s}body" % W)
+    para = list(body)[1]
+    start = etree.Element("{%s}bookmarkStart" % W)
+    start.set("{%s}id" % W, "7")
+    start.set("{%s}name" % W, "Marker")
+    end = etree.Element("{%s}bookmarkEnd" % W)
+    end.set("{%s}id" % W, "7")
+    para.insert(0, start)
+    para.append(end)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    with __import__("zipfile").ZipFile(str(doc), "w") as z:
+        for name, blob in data.items():
+            z.writestr(name, blob)
+
+    engine.duplicate_paragraph(str(doc), 1, backup=False)
+    _infos, data = engine.load(str(doc))
+    body = etree.fromstring(data["word/document.xml"]).find("{%s}body" % W)
+    paras = [el for el in body if el.tag == "{%s}p" % W]
+    starts = [p.find("{%s}bookmarkStart" % W) for p in paras]
+    ids = [s.get("{%s}id" % W) for s in starts if s is not None]
+    names = [s.get("{%s}name" % W) for s in starts if s is not None]
+    assert len(ids) == len(set(ids)) == 2, ids
+    assert len(names) == len(set(names)) == 2, names
+
+
+def test_rejected_move_preserves_redo_stack(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.redo_stack = ["previous-undone-edit"]
+        app.select_row(0)
+        app.move_selected_paragraph(-1)
+        app.update()
+        assert app.redo_stack == ["previous-undone-edit"]
+    finally:
+        app.destroy()
+
+
+def test_move_places_caret_on_moved_paragraph(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.select_row(0)
+        app.move_selected_paragraph(1)
+        app.update()
+        line = app.display_rows.index(app.selected) + 1
+        assert app.preview.index("insert").startswith("%d." % line)
+    finally:
+        app.destroy()
+
+
 def test_context_strip_shows_word_count(tmp_path):
     app = _docx_with_code(tmp_path)
     try:

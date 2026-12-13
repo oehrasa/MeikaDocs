@@ -995,18 +995,24 @@ class PreviewMixin:
         source, selected = self._selected_source()
         if source is None:
             return "break"
+        saved_history = list(self.history)
+        saved_redo = list(self.redo_stack)
         self._record_history(source, "move paragraph")
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
         try:
             engine.move_paragraph(source, selected, step, backup=self.backup_var.get())
         except Exception as exc:
+            # nothing changed on disk: keep the redo stack intact
+            self.history[:] = saved_history
+            self.redo_stack[:] = saved_redo
             messagebox.showerror(i18n._("Move paragraph"), str(exc))
             return "break"
         self.refresh()
         self.update()
         if selected + step in self.para_info:
             self.select_row(selected + step, scroll=True)
+            self._move_caret_to_selected()
         return "break"
 
     def duplicate_selected_paragraph(self):
@@ -1025,6 +1031,7 @@ class PreviewMixin:
         self.update()
         if selected + 1 in self.para_info:
             self.select_row(selected + 1, scroll=True)
+            self._move_caret_to_selected()
         return "break"
 
     def insert_caption(self):

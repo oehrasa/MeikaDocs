@@ -29,6 +29,7 @@ commit.
 | Date | Range | Outcome |
 |---|---|---|
 | 2026-12-05 | Round 8 batch | 13 findings, all triaged and fixed |
+| 2026-12-13 | 1.23.0 batch (94cb71d..64e5e35) | 3 findings (1 major: duplicate bookmark/drawing identities; redo preserved on rejected move; caret after move/duplication), all verified real and fixed |
 | 2026-12-13 | 1.22.0 batch (0116f9d..cad1f21) | 12 findings (2 major schema: tblW order, svgBlip parent; section width, rels registration, pageBreakBefore val/section type, code-path badges, caption gaps, manual-mark invalidation), all verified and fixed |
 | 2026-12-13 | navigation batch (dfd2a0f..3ea631b) | 4 findings (1 major: popup auto-jump cancelled block replacement; folded-result reveal; caret on shortcut jumps; code-match line bound), all verified real and fixed |
 | 2026-12-13 | refactor/flaky batch (6657758..91d7f59) | 1 minor finding (nested-blockquote fence depth), verified real and fixed |

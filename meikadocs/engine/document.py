@@ -2748,6 +2748,56 @@ def move_paragraph(docx_path, index, step, out=None, backup=True):
     return _finish_write(docx_path, out or docx_path, infos, data, backup)
 
 
+def _fresh_copy_identities(clone, root):
+    """Allocate fresh bookmark/drawing identities inside a duplicated element.
+
+    Bookmark ids and names must be unique document-wide (Word keeps the
+    later bookmark of a duplicated name and drops the original), as must
+    drawing docPr/cNvPr ids. Matching bookmarkEnd ids follow their start."""
+    bookmark_ids = [int(el.get(qn("w:id"))) for el in root.iter(qn("w:bookmarkStart"))
+                    if (el.get(qn("w:id")) or "").isdigit()]
+    bookmark_ids += [int(el.get(qn("w:id"))) for el in root.iter(qn("w:bookmarkEnd"))
+                     if (el.get(qn("w:id")) or "").isdigit()]
+    next_bookmark = (max(bookmark_ids) + 1) if bookmark_ids else 0
+    names = {el.get(qn("w:name")) for el in root.iter(qn("w:bookmarkStart")) if el.get(qn("w:name"))}
+
+    def fresh(local):
+        current = 0
+        for el in root.iter():
+            if etree.QName(el).localname == local and (el.get("id") or "").isdigit():
+                current = max(current, int(el.get("id")))
+        return current
+
+    next_docpr = fresh("docPr")
+    next_cnv = fresh("cNvPr")
+    id_map = {}
+    for el in clone.iter(qn("w:bookmarkStart")):
+        old_id = el.get(qn("w:id"))
+        if old_id and old_id.isdigit():
+            id_map[old_id] = str(next_bookmark)
+            el.set(qn("w:id"), str(next_bookmark))
+            next_bookmark += 1
+        name = el.get(qn("w:name"))
+        if name and name in names:
+            candidate, suffix = name + "_copy", 2
+            while candidate in names:
+                candidate = "%s_copy%d" % (name, suffix)
+                suffix += 1
+            el.set(qn("w:name"), candidate)
+            names.add(candidate)
+    for el in clone.iter(qn("w:bookmarkEnd")):
+        if el.get(qn("w:id")) in id_map:
+            el.set(qn("w:id"), id_map[el.get(qn("w:id"))])
+    for el in clone.iter():
+        local = etree.QName(el).localname
+        if local == "docPr" and (el.get("id") or "").isdigit():
+            next_docpr += 1
+            el.set("id", str(next_docpr))
+        elif local == "cNvPr" and (el.get("id") or "").isdigit():
+            next_cnv += 1
+            el.set("id", str(next_cnv))
+
+
 def duplicate_paragraph(docx_path, index, out=None, backup=True):
     """Insert a copy of a body element right after it. Returns backup path."""
     infos, data = load(docx_path)
@@ -2760,7 +2810,9 @@ def duplicate_paragraph(docx_path, index, out=None, backup=True):
     sect_pr = body.find(qn("w:sectPr"))
     limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
     at = min(index + 1, limit)
-    body.insert(at, copy.deepcopy(body[index]))
+    clone = copy.deepcopy(body[index])
+    _fresh_copy_identities(clone, root)
+    body.insert(at, clone)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     return _finish_write(docx_path, out or docx_path, infos, data, backup)
