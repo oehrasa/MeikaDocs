@@ -361,12 +361,20 @@ def _q2(ns, local):
     return "{%s}%s" % (ns, local)
 
 
-def _text_width_emu(body):
-    """Usable text width in EMU from the last section's size/margins (A4 fallback)."""
-    sects = [el for el in body if etree.QName(el).localname == "sectPr"]
+def _text_width_emu(body, at_index=None):
+    """Usable text width in EMU from the applicable section's size/margins.
+
+    With at_index, the first section ending at/after that body position
+    governs (its sectPr describes the section containing the insertion);
+    without, the final section is used. A4 fallback when absent."""
+    sects = [(pos, el) for pos, el in enumerate(body)
+             if etree.QName(el).localname == "sectPr"]
     width_twips, left_twips, right_twips = 11906, 1800, 1800
     if sects:
-        sect = sects[-1]
+        if at_index is None:
+            sect = sects[-1][1]
+        else:
+            sect = next((el for pos, el in sects if pos >= at_index), sects[-1][1])
         size = sect.find(qn("w:pgSz"))
         if size is not None and size.get(qn("w:w")):
             width_twips = int(size.get(qn("w:w")))
@@ -518,9 +526,9 @@ def _image_paragraph(cx, cy, embed_rid, filename, docpr_id, svg_rid=None):
     stretch = etree.SubElement(fill, _q2(_NS_A, "stretch"))
     etree.SubElement(stretch, _q2(_NS_A, "fillRect"))
     if svg_rid is not None:
-        ext_lst = etree.SubElement(fill, _q2(_NS_A, "extLst"))
+        ext_lst = etree.SubElement(blip, _q2(_NS_A, "extLst"))
         ext = etree.SubElement(ext_lst, _q2(_NS_A, "ext"))
-        ext.set("uri", "{96F4FE8B-95D1-42B6-8B0E-92B6A8A4A3A8}")
+        ext.set("uri", "{96DAC541-7B7A-43D3-8B79-37D633B846F1}")
         svg_blip = etree.SubElement(ext, _q2(_NS_ASVG, "svgBlip"))
         svg_blip.set(_q2(R_ID_NS, "embed"), svg_rid)
     spPr = etree.SubElement(pic, _q2(_NS_PIC, "spPr"))
@@ -582,6 +590,7 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True,
         rels_root = etree.fromstring(rels_raw)
     else:
         rels_root = etree.Element(_q2(_NS_REL_PKG, "Relationships"))
+        infos.append(zipfile.ZipInfo("word/_rels/document.xml.rels"))
     types_root = etree.fromstring(data["[Content_Types].xml"])
     rids = {}
     for part_name, blob, ext, ctype in specs:
@@ -594,8 +603,12 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True,
     svg_rid = rids.get("svg") if is_svg else None
     embed_rid = rids.get("png") or rids.get("svg") or next(iter(rids.values()))
 
+    sect_pr = body.find(qn("w:sectPr"))
+    limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
+    base = max(0, min(int(after_index), limit))
+    at = min(base + 1, limit) if position == "after" else base
     cx, cy = width_px * 9525, height_px * 9525
-    max_cx = int(_text_width_emu(body) * max_width_fraction)
+    max_cx = int(_text_width_emu(body, at) * max_width_fraction)
     if cx > max_cx:
         cy = int(cy * max_cx / cx)
         cx = max_cx
@@ -605,10 +618,6 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True,
             docpr_id = max(docpr_id, int(node.get("id")) + 1)
     paragraph = _image_paragraph(cx, cy, embed_rid, os.path.basename(image_path),
                                  docpr_id, svg_rid=svg_rid)
-    sect_pr = body.find(qn("w:sectPr"))
-    limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
-    base = max(0, min(int(after_index), limit))
-    at = min(base + 1, limit) if position == "after" else base
     body.insert(at, paragraph)
 
     data["word/document.xml"] = etree.tostring(
@@ -681,6 +690,9 @@ def _make_table(rows, cols, text_width_twips, header):
     """A bordered table with an optional shaded header row."""
     tbl = etree.Element(qn("w:tbl"))
     tbl_pr = etree.SubElement(tbl, qn("w:tblPr"))
+    tbl_w = etree.SubElement(tbl_pr, qn("w:tblW"))
+    tbl_w.set(qn("w:w"), str(text_width_twips))
+    tbl_w.set(qn("w:type"), "dxa")
     borders = etree.SubElement(tbl_pr, qn("w:tblBorders"))
     for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
         el = etree.SubElement(borders, qn("w:" + side))
@@ -690,9 +702,6 @@ def _make_table(rows, cols, text_width_twips, header):
         el.set(qn("w:color"), "auto")
     layout = etree.SubElement(tbl_pr, qn("w:tblLayout"))
     layout.set(qn("w:type"), "fixed")
-    tbl_w = etree.SubElement(tbl_pr, qn("w:tblW"))
-    tbl_w.set(qn("w:w"), str(text_width_twips))
-    tbl_w.set(qn("w:type"), "dxa")
     grid = etree.SubElement(tbl, qn("w:tblGrid"))
     base_width = text_width_twips // cols
     widths = [base_width] * cols
@@ -728,11 +737,11 @@ def insert_table(docx_path, rows, cols, after_index, out=None, backup=True,
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
-    tbl = _make_table(rows, cols, _text_width_emu(body) // 635, header)
     sect_pr = body.find(qn("w:sectPr"))
     limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
     base = max(0, min(int(after_index), limit))
     at = min(base + 1, limit) if position == "after" else base
+    tbl = _make_table(rows, cols, _text_width_emu(body, at) // 635, header)
     body.insert(at, tbl)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
@@ -2308,6 +2317,23 @@ def _page_break_count(el):
     return count
 
 
+def _ooxml_bool_on(element):
+    """OOXML on/off element: bare or non-false val counts as on."""
+    if element is None:
+        return False
+    val = (element.get(qn("w:val")) or "").strip().lower()
+    return val not in ("0", "false", "off", "none")
+
+
+def _section_page_increment(sect_pr):
+    """1 when a section break starts a new page, else 0 (continuous/nextColumn)."""
+    if sect_pr is None:
+        return 0
+    type_el = sect_pr.find(qn("w:type"))
+    value = (type_el.get(qn("w:val")) if type_el is not None else "nextPage") or "nextPage"
+    return 0 if value in ("continuous", "nextColumn") else 1
+
+
 def _assign_page_numbers(body, para_info):
     """Fill para_info[i]["page"]/["page_start"] from stored break markers.
 
@@ -2322,7 +2348,8 @@ def _assign_page_numbers(body, para_info):
         info = para_info.get(i)
         if el.tag == qn("w:p"):
             ppr = el.find(qn("w:pPr"))
-            break_before = ppr is not None and ppr.find(qn("w:pageBreakBefore")) is not None
+            break_before = _ooxml_bool_on(
+                ppr.find(qn("w:pageBreakBefore")) if ppr is not None else None)
             if info is not None:
                 info["page_break_before"] = bool(break_before)
             if break_before:
@@ -2332,8 +2359,8 @@ def _assign_page_numbers(body, para_info):
                 info["page_start"] = page not in seen
             seen.add(page)
             page += _page_break_count(el)
-            if ppr is not None and ppr.find(qn("w:sectPr")) is not None:
-                page += 1
+            if ppr is not None:
+                page += _section_page_increment(ppr.find(qn("w:sectPr")))
         elif el.tag == qn("w:tbl"):
             if info is not None:
                 info["page"] = page
@@ -2341,7 +2368,7 @@ def _assign_page_numbers(body, para_info):
             seen.add(page)
             page += _page_break_count(el)
         elif etree.QName(el).localname == "sectPr":
-            page += 1
+            page += _section_page_increment(el)
 
 
 def read_document(path, manual_code=(), manual_not_code=(), detection=None):
@@ -2650,12 +2677,14 @@ def set_paragraph_style(docx_path, index, style, out=None, backup=True):
 
 
 def set_page_break_before(docx_path, index, enabled, out=None, backup=True):
-    """Set or clear pageBreakBefore on one paragraph."""
+    """Set pageBreakBefore, or write an explicit false to override style inheritance."""
     infos, data, root, _p, ppr = _editable_paragraph(docx_path, index, guard_rich=False)
     for child in list(ppr.findall(qn("w:pageBreakBefore"))):
         ppr.remove(child)
-    if enabled:
-        _insert_in_ppr_order(ppr, etree.Element(qn("w:pageBreakBefore")))
+    element = etree.Element(qn("w:pageBreakBefore"))
+    if not enabled:
+        element.set(qn("w:val"), "0")
+    _insert_in_ppr_order(ppr, element)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     return _finish_write(docx_path, out or docx_path, infos, data, backup)

@@ -60,8 +60,14 @@ def test_insert_png_inline_fitted_with_backup(tmp_path):
     assert inline is not None
     extent = inline.find("{%s}extent" % WP)
     cx, cy = int(extent.get("cx")), int(extent.get("cy"))
-    # python-docx default: letter 8.5in, 1in margins -> 6.5in text width
-    assert cx <= round(6.5 * 914400), (cx, cy)
+    # bound derived from the fixture's own section geometry
+    sect = body.find("{%s}sectPr" % engine.W)
+    pg_sz = sect.find("{%s}pgSz" % engine.W)
+    pg_mar = sect.find("{%s}pgMar" % engine.W)
+    text_twips = (int(pg_sz.get("{%s}w" % engine.W))
+                  - int(pg_mar.get("{%s}left" % engine.W))
+                  - int(pg_mar.get("{%s}right" % engine.W)))
+    assert cx <= text_twips * 635, (cx, cy)
     assert abs(cx / cy - 2.0) < 0.01
     rels = etree.fromstring(parts["word/_rels/document.xml.rels"])
     targets = {r.get("Id"): r.get("Target") for r in rels}
@@ -105,10 +111,43 @@ def test_insert_svg_dual_embed(tmp_path):
     assert extents and int(extents[0].get("cx")) == 200 * 9525
     svg_blips = body.findall(".//{%s}svgBlip" % "http://schemas.microsoft.com/office/drawing/2016/SVG/main")
     assert svg_blips, "svgBlip extension missing"
+    # the extension list lives inside a:blip, with the registered SVG uri
+    blip = body.find(".//{%s}blip" % A)
+    ext_lst = blip.find("{%s}extLst" % A)
+    assert ext_lst is not None
+    ext = ext_lst.find("{%s}ext" % A)
+    assert ext.get("uri") == "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
     rels = etree.fromstring(parts["word/_rels/document.xml.rels"])
     targets = {r.get("Id"): r.get("Target") for r in rels}
     svg_rid = svg_blips[0].get("{%s}embed" % R)
     assert targets[svg_rid].endswith(".svg")
+
+
+def test_text_width_uses_section_at_insertion_point():
+    body = etree.fromstring(
+        '<w:document xmlns:w="%s"><w:body>' % engine.W
+        + '<w:p/>'
+        + '<w:sectPr><w:pgSz w:w="12240"/><w:pgMar w:left="1440" w:right="1440"/></w:sectPr>'
+        + '<w:p/>'
+        + '<w:sectPr><w:pgSz w:w="15840"/><w:pgMar w:left="720" w:right="720"/></w:sectPr>'
+        + '</w:body></w:document>').find("{%s}body" % engine.W)
+    assert engine._text_width_emu(body, 0) == (12240 - 2880) * 635
+    assert engine._text_width_emu(body) == (15840 - 1440) * 635
+
+
+def test_insert_image_creates_rels_part_when_missing(tmp_path):
+    doc = _plain_doc(tmp_path)
+    parts = _parts(doc)
+    del parts["word/_rels/document.xml.rels"]
+    with zipfile.ZipFile(str(doc), "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    img = _png(tmp_path / "fig.png", (100, 50))
+    engine.insert_image(str(doc), str(img), 0, backup=False)
+    out = _parts(doc)
+    assert "word/_rels/document.xml.rels" in out, sorted(out)
+    rels = etree.fromstring(out["word/_rels/document.xml.rels"])
+    assert any(r.get("Target", "").endswith("image1.png") for r in rels)
 
 
 def test_gui_insert_image_flow(tmp_path, monkeypatch):

@@ -36,6 +36,10 @@ def test_insert_table_structure(tmp_path):
     assert all(len(r.findall("{%s}tc" % W)) == 2 for r in rows)
     borders = tbl.find("{%s}tblPr/{%s}tblBorders" % (W, W))
     assert borders is not None
+    # schema order inside tblPr: tblW precedes tblBorders and tblLayout
+    prop_names = [etree.QName(c).localname for c in tbl.find("{%s}tblPr" % W)]
+    assert prop_names.index("tblW") < prop_names.index("tblBorders"), prop_names
+    assert prop_names.index("tblW") < prop_names.index("tblLayout"), prop_names
     for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
         el = borders.find("{%s}%s" % (W, side))
         assert el is not None and el.get("{%s}val" % W) == "single", side

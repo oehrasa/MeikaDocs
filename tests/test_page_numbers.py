@@ -35,6 +35,21 @@ def test_page_assignment_from_stored_breaks():
     assert pages == [(1, True), (2, True), (2, False), (3, True), (3, False), (4, True)], pages
 
 
+def test_page_assignment_respects_false_values_and_continuous_sections():
+    body = _body(
+        '<w:document xmlns:w="%s"><w:body>' % W
+        + '<w:p><w:r><w:t>one</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:pageBreakBefore w:val="0"/></w:pPr><w:r><w:t>two</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/></w:sectPr></w:pPr>'
+          '<w:r><w:t>three</w:t></w:r></w:p>'
+        + '<w:p><w:r><w:t>four</w:t></w:r></w:p>'
+        + '</w:body></w:document>')
+    para_info = {i: {} for i in range(4)}
+    engine._assign_page_numbers(body, para_info)
+    pages = [(para_info[i]["page"], para_info[i].get("page_break_before")) for i in range(4)]
+    assert pages == [(1, False), (1, False), (1, False), (1, False)], pages
+
+
 def _doc_with_breaks(tmp_path):
     doc = make_docx(tmp_path / "pages.docx")
     with zipfile.ZipFile(str(doc)) as z:
@@ -54,6 +69,21 @@ def _doc_with_breaks(tmp_path):
         for name, data in parts.items():
             z.writestr(name, data)
     return doc
+
+
+def test_page_badge_on_code_block_start(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        code_start = next(i for i, _t, _im in app.rows if i in app.code_flags)
+        engine.set_page_break_before(app.doc_var.get(), code_start, True, backup=False)
+        app.refresh()
+        app.show_page_numbers_var.set(True)
+        app.rebuild_preview()
+        app.update()
+        text = app.preview.get("1.0", "end")
+        assert "[Page 2]" in text, text
+    finally:
+        app.destroy()
 
 
 def test_preview_page_badge_follows_setting(tmp_path):

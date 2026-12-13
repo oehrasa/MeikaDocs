@@ -92,6 +92,48 @@ def test_gui_insert_caption_numbers_figures(tmp_path):
         app.destroy()
 
 
+def test_caption_number_uses_largest_existing(tmp_path):
+    from PIL import Image as PILImage
+    from test_engine import make_docx
+    from test_editor_advanced import ready_app
+
+    doc = make_docx(tmp_path / "cap2.docx")
+    engine.insert_text(str(doc), "Figure 1\nFigure 3", 0, backup=False)
+    img = tmp_path / "fig.png"
+    PILImage.new("RGB", (100, 60), (10, 10, 200)).save(str(img))
+    engine.insert_image(str(doc), str(img), 0, backup=False)
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        image_idx = next(i for i, _t, im in app.rows if im)
+        app.select_row(image_idx)
+        app.insert_caption()
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert "Figure 4" in texts, texts
+    finally:
+        app.destroy()
+
+
+def test_insert_text_clears_manual_marks(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app._manual_code_idx = {1}
+        app._manual_not_code_idx = {2}
+        app.code_text.delete("1.0", "end")
+        app.code_text.insert("1.0", "Inserted prose.")
+        app.select_row(app.rows[0][0])
+        app.place_var.set("before")
+        app.insert_text_dialog()
+        app.update()
+        assert app._manual_code_idx == set()
+        assert app._manual_not_code_idx == set()
+    finally:
+        app.destroy()
+
+
 def test_gui_insert_text_from_code_box(tmp_path):
     app = _docx_with_code(tmp_path)
     try:

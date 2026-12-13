@@ -382,6 +382,13 @@ class PreviewMixin:
                         code_tokens[index] = lines[offset]
         return code_tokens, block_lang, block_language, likely_start
 
+    def _insert_page_badge(self, info):
+        """Distinct [Page N] prefix when this paragraph starts a page."""
+        pages_var = getattr(self, "show_page_numbers_var", None)
+        if (pages_var is not None and pages_var.get()
+                and info.get("page_start") and info.get("page")):
+            self.preview.insert("end", "[Page %d]  " % info["page"], "pagebadge")
+
     def _render_folded_block(self, idx, line_count, block_lang, block_language, likely_start,
                              add_prefix):
         add_prefix(idx)
@@ -392,6 +399,7 @@ class PreviewMixin:
         tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw or "text")
         self.preview.tag_configure(tag, foreground=self._language_label_color(raw),
                                    font=self._fold_label_font())
+        self._insert_page_badge(self.para_info.get(idx, {}))
         self.preview.insert(
             "end", i18n._("[%s] CODE BLOCK · %d lines (%sclick to expand)\n")
             % (lang or "text", line_count, i18n._("likely, ") if idx in likely_start else ""), tag)
@@ -406,6 +414,8 @@ class PreviewMixin:
         for n, line in enumerate(table_lines):
             self.display_rows.append(idx)
             self.preview.insert("end", "%4d  " % idx if n == 0 else "      ", "gutter")
+            if n == 0:
+                self._insert_page_badge(self.para_info.get(idx, {}))
             if token_lines is not None and n < len(token_lines):
                 for value, ttype in token_lines[n]:
                     self.preview.insert("end", value, self._preview_token_tag(ttype))
@@ -415,6 +425,7 @@ class PreviewMixin:
 
     def _render_code_line(self, idx, code_tokens, block_lang):
         band_start = self.preview.index("end-1c")
+        self._insert_page_badge(self.para_info.get(idx, {}))
         for value, ttype in code_tokens[idx]:
             value = display_text(value)
             if value:
@@ -442,10 +453,7 @@ class PreviewMixin:
             tag = "h_" + (info.get("num_id") or "none")
         if idx in block_lang:
             label += "  [%s]" % block_lang[idx]
-        pages_var = getattr(self, "show_page_numbers_var", None)
-        if (pages_var is not None and pages_var.get()
-                and info.get("page_start") and info.get("page")):
-            self.preview.insert("end", "[Page %d]  " % info["page"], "pagebadge")
+        self._insert_page_badge(info)
         self.preview.insert("end", display_text(label), tag)
         if badge:
             self.preview.insert("end", "  " + badge, "hbadge")
@@ -978,9 +986,12 @@ class PreviewMixin:
         if not source or not os.path.isfile(source):
             self.status.set(i18n._('Choose a valid Word document first.'))
             return "break"
-        number = 1 + sum(1 for _i, text, _im in self.rows
-                         if re.match(r"^\s*Figure\s+\d+\b", text or ""))
+        numbers = [int(m.group(1)) for _i, text, _im in self.rows
+                   if (m := re.match(r"^\s*Figure\s+(\d+)\b", text or ""))]
+        number = (max(numbers) + 1) if numbers else 1
         self._record_history(source, "insert caption")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
         try:
             engine.insert_text(source, "Figure %d" % number, self.selected,
                                backup=self.backup_var.get(), position="after")
@@ -1005,6 +1016,8 @@ class PreviewMixin:
             position = "after"
         row_pos = next((k for k, row in enumerate(self.rows) if row[0] == selected), 0)
         self._record_history(source, "insert table")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
         try:
             engine.insert_table(source, rows, cols, selected,
                                 backup=self.backup_var.get(),
@@ -1069,6 +1082,8 @@ class PreviewMixin:
         position = self.place_var.get()
         row_pos = next((k for k, row in enumerate(self.rows) if row[0] == self.selected), 0)
         self._record_history(source, "insert text")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
         try:
             count, _backup = engine.insert_text(
                 source, text, self.selected,
@@ -1105,6 +1120,8 @@ class PreviewMixin:
         selected_before = self.selected
         row_pos = next((k for k, row in enumerate(self.rows) if row[0] == selected_before), 0)
         self._record_history(source, "insert image")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
         try:
             _backup, svg_only = engine.insert_image(
                 source, chosen, selected_before,
