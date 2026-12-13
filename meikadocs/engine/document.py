@@ -1044,27 +1044,10 @@ def _build_detect_context(data, body):
     return ctx
 
 
-def _code_score(p, context):
-    """8.4: 0..1 score for a single paragraph. 1.0 certain for CodeBlock or shaded+monospace."""
-    if p.tag != qn("w:p"):
-        return 0.0
-    ppr = p.find(qn("w:pPr"))
-    pstyle_val = None
-    if ppr is not None:
-        ps = ppr.find(qn("w:pStyle"))
-        pstyle_val = ps.get(qn("w:val")) if ps is not None else None
-    if pstyle_val == "CodeBlock":
-        return 1.0
-    text = _para_text(p, context.para_text_cache if context is not None else None)
-    if not text.strip():
-        return 0.0
-    mono = _monospace(p, context)
-    shaded = _shaded(p)
-    if shaded and mono:
-        return 1.0
+def _score_additive_signals(p, context, text, content, mono, shaded, pstyle_val):
+    """Additive detector signals in their established order (do not reorder)."""
     score = 0.0
     w = DETECTION_WEIGHTS
-    content = _content_score(text)
     score += w["content"] * content
     if mono:
         score += w["monospace"]
@@ -1114,6 +1097,11 @@ def _code_score(p, context):
     # neighbour consistency (size/spacing/colour) - consistency counts more
     if context.neighbor_props.get(id(p), {}).get("consistent"):
         score += w["consistency"]
+    return score
+
+
+def _score_caps(p, text, content, mono, shaded, pstyle_val, score):
+    """Prose guards: cap inline-code and numbered-prose paragraphs below threshold."""
     # inline code NOT a block: monospace under 50% of a prose paragraph
     if mono and content < 0.2 and not shaded and pstyle_val != "CodeBlock":
         total_len = len(text)
@@ -1128,8 +1116,33 @@ def _code_score(p, context):
         if total_len and mono_len / total_len < 0.5 and content < 0.2:
             score = min(score, DETECTION_THRESHOLD - 0.01)
     # numbered/bulleted prose list is not code
+    ppr2 = p.find(qn("w:pPr"))
     if ppr2 is not None and ppr2.find(qn("w:numPr")) is not None and content < 0.25:
         score = min(score, DETECTION_THRESHOLD - 0.01)
+    return score
+
+
+def _code_score(p, context):
+    """8.4: 0..1 score for a single paragraph. 1.0 certain for CodeBlock or shaded+monospace."""
+    if p.tag != qn("w:p"):
+        return 0.0
+    ppr = p.find(qn("w:pPr"))
+    pstyle_val = None
+    if ppr is not None:
+        ps = ppr.find(qn("w:pStyle"))
+        pstyle_val = ps.get(qn("w:val")) if ps is not None else None
+    if pstyle_val == "CodeBlock":
+        return 1.0
+    text = _para_text(p, context.para_text_cache if context is not None else None)
+    if not text.strip():
+        return 0.0
+    mono = _monospace(p, context)
+    shaded = _shaded(p)
+    if shaded and mono:
+        return 1.0
+    content = _content_score(text)
+    score = _score_additive_signals(p, context, text, content, mono, shaded, pstyle_val)
+    score = _score_caps(p, text, content, mono, shaded, pstyle_val, score)
     # manual session controls on top
     if p in context.manual_code:
         return 1.0
