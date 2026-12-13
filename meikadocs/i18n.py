@@ -593,6 +593,11 @@ _ID = {
     ' page (from the stored page breaks)':
     'Tampilkan badge halaman di paragraf pertama seti'
     'ap halaman (dari pemisah halaman tersimpan)',
+    'Insert image': 'Sisipkan gambar',
+    'Insert image…': 'Sisipkan gambar…',
+    'Images': 'Gambar',
+    'Inserted image.': 'Gambar disisipkan.',
+    'The SVG was embedded without a PNG fallback.': 'SVG disematkan tanpa fallback PNG.',
 }
 
 _ZH = {
@@ -1059,6 +1064,11 @@ _ZH = {
     'Show page numbers': '显示页码',
     'Show a page badge on the first paragraph of each'
     ' page (from the stored page breaks)': '在每页第一段显示页码徽章（来自已存储的分页符）',
+    'Insert image': '插入图像',
+    'Insert image…': '插入图像…',
+    'Images': '图像',
+    'Inserted image.': '图像已插入。',
+    'The SVG was embedded without a PNG fallback.': 'SVG 已嵌入，但没有 PNG 后备图像。',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

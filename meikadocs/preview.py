@@ -2,7 +2,7 @@
 import ast
 import os
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from meikadocs import i18n
 from meikadocs.engine import document as engine
@@ -895,6 +895,50 @@ class PreviewMixin:
             while len(views) > 10:
                 views.pop(next(iter(views)))
         return views
+
+    def insert_image_dialog(self):
+        """Insert an image file as an inline paragraph at the selected paragraph."""
+        if self.selected is None:
+            self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
+            return
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            self.status.set(i18n._('Choose a valid Word document first.'))
+            return
+        chosen = filedialog.askopenfilename(
+            title=i18n._("Insert image"),
+            filetypes=[(i18n._("Images"), "*.png *.jpg *.jpeg *.gif *.bmp *.tiff *.svg"),
+                       (i18n._("All files"), "*.*")],
+            parent=self)
+        if not chosen:
+            return
+        position = self.place_var.get()
+        if position == "replace":
+            position = "after"
+        selected_before = self.selected
+        row_pos = next((k for k, row in enumerate(self.rows) if row[0] == selected_before), 0)
+        self._record_history(source, "insert image")
+        try:
+            _backup, svg_only = engine.insert_image(
+                source, chosen, selected_before,
+                backup=self.backup_var.get(), position=position)
+        except Exception as exc:
+            messagebox.showerror(i18n._("Insert image"), str(exc))
+            return
+        self.refresh()
+        self.update()
+        target_pos = row_pos + 1 if position == "after" else row_pos
+        chosen_row = None
+        if 0 <= target_pos < len(self.rows) and self.rows[target_pos][2]:
+            chosen_row = self.rows[target_pos][0]
+        else:
+            chosen_row = next((row[0] for row in self.rows if row[2]), None)
+        if chosen_row is not None:
+            self.select_row(chosen_row, scroll=True)
+        if svg_only:
+            messagebox.showwarning(i18n._("Insert image"),
+                                   i18n._("The SVG was embedded without a PNG fallback."))
+        self.status.set(i18n._("Inserted image."))
 
     def _search_kind_label(self, kind):
         if kind.startswith("heading"):

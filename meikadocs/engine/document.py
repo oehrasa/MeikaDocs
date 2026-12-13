@@ -344,6 +344,284 @@ def image_info(data, index):
     return out
 
 
+_NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+_NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+_NS_REL_PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
+_NS_CT = "http://schemas.openxmlformats.org/package/2006/content-types"
+_NS_ASVG = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+_IMAGE_TYPES = {
+    "PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),
+    "GIF": ("gif", "image/gif"), "BMP": ("bmp", "image/bmp"),
+    "TIFF": ("tiff", "image/tiff"),
+}
+
+
+def _q2(ns, local):
+    return "{%s}%s" % (ns, local)
+
+
+def _text_width_emu(body):
+    """Usable text width in EMU from the last section's size/margins (A4 fallback)."""
+    sects = [el for el in body if etree.QName(el).localname == "sectPr"]
+    width_twips, left_twips, right_twips = 11906, 1800, 1800
+    if sects:
+        sect = sects[-1]
+        size = sect.find(qn("w:pgSz"))
+        if size is not None and size.get(qn("w:w")):
+            width_twips = int(size.get(qn("w:w")))
+        margins = sect.find(qn("w:pgMar"))
+        if margins is not None:
+            if margins.get(qn("w:left")):
+                left_twips = int(margins.get(qn("w:left")))
+            if margins.get(qn("w:right")):
+                right_twips = int(margins.get(qn("w:right")))
+    usable = (width_twips - left_twips - right_twips) * 635
+    return usable if usable > 0 else int(6.5 * 914400)
+
+
+def _next_media_name(data, ext):
+    numbers = []
+    for name in data:
+        if name.startswith("word/media/"):
+            stem = os.path.splitext(os.path.basename(name))[0]
+            if stem.startswith("image") and stem[5:].isdigit():
+                numbers.append(int(stem[5:]))
+    return "word/media/image%d.%s" % ((max(numbers) + 1) if numbers else 1, ext)
+
+
+def _next_rid(rels_root):
+    top = 0
+    for rel in rels_root:
+        rid = rel.get("Id") or ""
+        if rid.startswith("rId") and rid[3:].isdigit():
+            top = max(top, int(rid[3:]))
+    return "rId%d" % (top + 1)
+
+
+def _add_relationship(rels_root, rid, target):
+    rel = etree.SubElement(rels_root, _q2(_NS_REL_PKG, "Relationship"))
+    rel.set("Id", rid)
+    rel.set("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image")
+    rel.set("Target", target)
+
+
+def _ensure_content_type(types_root, ext, content_type):
+    for default in types_root.iter(_q2(_NS_CT, "Default")):
+        if (default.get("Extension") or "").lower() == ext.lower():
+            return
+    default = etree.SubElement(types_root, _q2(_NS_CT, "Default"))
+    default.set("Extension", ext)
+    default.set("ContentType", content_type)
+
+
+def _css_length_px(value):
+    """CSS length to px at 96 dpi (percentages/unknown units -> None)."""
+    if not value:
+        return None
+    match = re.match(r"^\s*([\d.]+)\s*([a-z%]*)\s*$", value.strip())
+    if not match:
+        return None
+    number, unit = float(match.group(1)), match.group(2)
+    factors = {"": 1.0, "px": 1.0, "in": 96.0, "cm": 96 / 2.54, "mm": 96 / 25.4,
+               "pt": 96 / 72.0, "pc": 16.0, "em": 16.0}
+    return number * factors[unit] if unit in factors else None
+
+
+def _svg_size_px(svg_bytes):
+    """(width_px, height_px) of an SVG from its length attributes or viewBox."""
+    root = etree.fromstring(svg_bytes)
+    width = _css_length_px(root.get("width"))
+    height = _css_length_px(root.get("height"))
+    view_box = root.get("viewBox") or ""
+    parts = view_box.replace(",", " ").split()
+    if len(parts) == 4:
+        try:
+            vb_w, vb_h = float(parts[2]), float(parts[3])
+        except ValueError:
+            vb_w = vb_h = 0.0
+        width = width if width else vb_w
+        height = height if height else vb_h
+    return (int(round(width)) if width else 640, int(round(height)) if height else 480)
+
+
+def _rasterize_svg(svg_path):
+    """PNG bytes for an SVG via LibreOffice/Inkscape when available, else None."""
+    stem = os.path.splitext(os.path.basename(svg_path))[0]
+    with tempfile.TemporaryDirectory(prefix="meikadocs-svg-") as folder:
+        soffice = shutil.which("soffice") or shutil.which("libreoffice")
+        if soffice:
+            try:
+                subprocess.run([soffice, "--headless", "--convert-to", "png",
+                                "--outdir", folder, os.path.abspath(svg_path)],
+                               timeout=60, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False)
+            except Exception:
+                pass
+            produced = os.path.join(folder, stem + ".png")
+            if os.path.isfile(produced):
+                with open(produced, "rb") as fh:
+                    return fh.read()
+        inkscape = shutil.which("inkscape")
+        if inkscape:
+            produced = os.path.join(folder, stem + ".png")
+            try:
+                subprocess.run([inkscape, os.path.abspath(svg_path),
+                                "--export-type=png", "--export-filename=" + produced],
+                               timeout=60, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False)
+            except Exception:
+                pass
+            if os.path.isfile(produced):
+                with open(produced, "rb") as fh:
+                    return fh.read()
+    return None
+
+
+def _image_paragraph(cx, cy, embed_rid, filename, docpr_id, svg_rid=None):
+    """One inline-picture paragraph (Word-style; no anchor/wrap elements)."""
+    p = etree.Element(qn("w:p"))
+    ppr = etree.SubElement(p, qn("w:pPr"))
+    spacing = etree.SubElement(ppr, qn("w:spacing"))
+    spacing.set(qn("w:line"), "240")
+    spacing.set(qn("w:lineRule"), "auto")
+    run = etree.SubElement(p, qn("w:r"))
+    drawing = etree.SubElement(run, qn("w:drawing"))
+    inline = etree.SubElement(drawing, _q2(_NS_WP, "inline"))
+    for attr in ("distT", "distB", "distL", "distR"):
+        inline.set(attr, "0")
+    extent = etree.SubElement(inline, _q2(_NS_WP, "extent"))
+    extent.set("cx", str(cx))
+    extent.set("cy", str(cy))
+    effects = etree.SubElement(inline, _q2(_NS_WP, "effectExtent"))
+    for attr in ("l", "t", "r", "b"):
+        effects.set(attr, "0")
+    docpr = etree.SubElement(inline, _q2(_NS_WP, "docPr"))
+    docpr.set("id", str(docpr_id))
+    docpr.set("name", filename)
+    docpr.set("descr", os.path.splitext(filename)[0])
+    locks_owner = etree.SubElement(inline, _q2(_NS_WP, "cNvGraphicFramePr"))
+    locks = etree.SubElement(locks_owner, _q2(_NS_A, "graphicFrameLocks"))
+    locks.set("noChangeAspect", "1")
+    graphic = etree.SubElement(inline, _q2(_NS_A, "graphic"))
+    data_el = etree.SubElement(graphic, _q2(_NS_A, "graphicData"))
+    data_el.set("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")
+    pic = etree.SubElement(data_el, _q2(_NS_PIC, "pic"))
+    nv = etree.SubElement(pic, _q2(_NS_PIC, "nvPicPr"))
+    cnv = etree.SubElement(nv, _q2(_NS_PIC, "cNvPr"))
+    cnv.set("id", str(docpr_id))
+    cnv.set("name", filename)
+    etree.SubElement(nv, _q2(_NS_PIC, "cNvPicPr"))
+    fill = etree.SubElement(pic, _q2(_NS_PIC, "blipFill"))
+    blip = etree.SubElement(fill, _q2(_NS_A, "blip"))
+    blip.set(_q2(R_ID_NS, "embed"), embed_rid)
+    stretch = etree.SubElement(fill, _q2(_NS_A, "stretch"))
+    etree.SubElement(stretch, _q2(_NS_A, "fillRect"))
+    if svg_rid is not None:
+        ext_lst = etree.SubElement(fill, _q2(_NS_A, "extLst"))
+        ext = etree.SubElement(ext_lst, _q2(_NS_A, "ext"))
+        ext.set("uri", "{96F4FE8B-95D1-42B6-8B0E-92B6A8A4A3A8}")
+        svg_blip = etree.SubElement(ext, _q2(_NS_ASVG, "svgBlip"))
+        svg_blip.set(_q2(R_ID_NS, "embed"), svg_rid)
+    spPr = etree.SubElement(pic, _q2(_NS_PIC, "spPr"))
+    xfrm = etree.SubElement(spPr, _q2(_NS_A, "xfrm"))
+    off = etree.SubElement(xfrm, _q2(_NS_A, "off"))
+    off.set("x", "0")
+    off.set("y", "0")
+    ext_el = etree.SubElement(xfrm, _q2(_NS_A, "ext"))
+    ext_el.set("cx", str(cx))
+    ext_el.set("cy", str(cy))
+    geom = etree.SubElement(spPr, _q2(_NS_A, "prstGeom"))
+    geom.set("prst", "rect")
+    etree.SubElement(geom, _q2(_NS_A, "avLst"))
+    return p
+
+
+def insert_image(docx_path, image_path, after_index, out=None, backup=True,
+                 position="after", max_width_fraction=1.0):
+    """Insert an image as an inline own paragraph. Returns (backup_path, svg_only).
+
+    Raster images keep their original bytes; SVGs are embedded with a PNG
+    fallback (rasterized via LibreOffice/Inkscape when available). The
+    picture is never upscaled and never wider than the text width.
+    """
+    from PIL import Image
+
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    image_path = os.fspath(image_path)
+    with open(image_path, "rb") as fh:
+        raw = fh.read()
+    is_svg = image_path.lower().endswith(".svg")
+    specs = []          # (part_name, bytes, ext, content_type)
+    svg_only = False
+    if is_svg:
+        width_px, height_px = _svg_size_px(raw)
+        png_raw = _rasterize_svg(image_path)
+        svg_name = _next_media_name(data, "svg")
+        specs.append((svg_name, raw, "svg", "image/svg+xml"))
+        if png_raw:
+            specs.append((_next_media_name({**data, svg_name: b""}, "png"),
+                          png_raw, "png", "image/png"))
+        else:
+            svg_only = True
+    else:
+        with Image.open(image_path) as img:
+            fmt = img.format
+            width_px, height_px = img.size
+        if fmt not in _IMAGE_TYPES:
+            raise ValueError("Unsupported image format: %s" % fmt)
+        ext, ctype = _IMAGE_TYPES[fmt]
+        specs.append((_next_media_name(data, ext), raw, ext, ctype))
+
+    rels_raw = data.get("word/_rels/document.xml.rels")
+    if rels_raw:
+        rels_root = etree.fromstring(rels_raw)
+    else:
+        rels_root = etree.Element(_q2(_NS_REL_PKG, "Relationships"))
+    types_root = etree.fromstring(data["[Content_Types].xml"])
+    rids = {}
+    for part_name, blob, ext, ctype in specs:
+        rid = _next_rid(rels_root)
+        _add_relationship(rels_root, rid, part_name.removeprefix("word/"))
+        _ensure_content_type(types_root, ext, ctype)
+        data[part_name] = blob
+        infos.append(zipfile.ZipInfo(part_name))
+        rids[ext] = rid
+    svg_rid = rids.get("svg") if is_svg else None
+    embed_rid = rids.get("png") or rids.get("svg") or next(iter(rids.values()))
+
+    cx, cy = width_px * 9525, height_px * 9525
+    max_cx = int(_text_width_emu(body) * max_width_fraction)
+    if cx > max_cx:
+        cy = int(cy * max_cx / cx)
+        cx = max_cx
+    docpr_id = 1
+    for node in root.iter():
+        if etree.QName(node).localname == "docPr" and (node.get("id") or "").isdigit():
+            docpr_id = max(docpr_id, int(node.get("id")) + 1)
+    paragraph = _image_paragraph(cx, cy, embed_rid, os.path.basename(image_path),
+                                 docpr_id, svg_rid=svg_rid if svg_rid != embed_rid else None)
+    sect_pr = body.find(qn("w:sectPr"))
+    limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
+    base = max(0, min(int(after_index), limit))
+    at = min(base + 1, limit) if position == "after" else base
+    body.insert(at, paragraph)
+
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    data["word/_rels/document.xml.rels"] = etree.tostring(
+        rels_root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    data["[Content_Types].xml"] = etree.tostring(
+        types_root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    return backup_path, svg_only
+
+
 def load(path, parts=None):
     """Read a .docx into (ZipInfo list, {name: bytes}). Validate the package.
 

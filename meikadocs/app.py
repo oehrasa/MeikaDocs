@@ -923,6 +923,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview_menu.add_separator()
         self.preview_menu.add_command(label=i18n._('Load table text into code box'), command=self.load_table_as_code)
         self.preview_menu.add_separator()
+        self.preview_menu.add_command(label=i18n._('Insert image…'), command=self.insert_image_dialog)
         self.preview_menu.add_command(label=i18n._('Load this PDF block into code box'), command=self.edit_code_block)
         self.preview_menu.add_command(label=i18n._('Save all PDF blocks as files…'), command=self.save_pdf_blocks)
         self.preview_menu.add_command(label=i18n._('Back to the Word document'), command=self.close_pdf_source)
@@ -1057,6 +1058,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             (i18n._("Restore .bak"), self.restore_backup, "restore"),
             (i18n._("Replace…"), self.open_replace, "replace"),
             (i18n._("Open result"), self.open_result_action, "open"),
+            (i18n._("Insert image…"), self.insert_image_dialog, "image"),
             (i18n._("Page preview"), self.open_page_preview, "pages"),
             (i18n._("Help / shortcuts"), self.show_help, "help"),
             (i18n._("About…"), self.show_about, "about"),
