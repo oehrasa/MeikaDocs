@@ -142,8 +142,11 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
 - **Search & go to** (**Go to…** button or **Ctrl+Shift+F**; **Ctrl+F** in the code box opens the same popup): one popup searches both the document and the code box, groups the results, and jumps live as you move with the arrow keys — **Enter** confirms, **Esc** closes. With an empty query it lists the document outline (headings and code blocks)
-- **Page numbers (optional):** `Show page numbers` in the preview toolbar adds a quiet `[p.N]` badge to the first paragraph of each page, from the page breaks stored in the file (Word/LibreOffice may paginate slightly differently after edits)
-- **Insert image:** right-click a preview paragraph (or More…) → **Insert image…** puts the picture in its own paragraph, fitted to the text width — inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported
+- **Page numbers (optional):** `Show page numbers` in the preview toolbar adds a distinct `[Page N]` badge at the start of the first paragraph of each page, from the page breaks stored in the file (Word/LibreOffice may paginate slightly differently after edits). **Page break before** in the preview menu toggles a break on the selected paragraph
+- **Insert image:** right-click a preview paragraph (or More…) → **Insert image…** puts the picture in its own paragraph, fitted to the text width — inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported. **Insert caption** below a selected image adds a numbered `Figure N` paragraph
+- **Insert text:** **Insert text from code box** puts the code-box lines in as plain paragraphs (the prose counterpart of code/image insertion)
+- **Set style / Promote / Demote:** the preview menu restyles the selected paragraph (Normal, Heading 1–6, Title) without touching its runs; **Ctrl+[** / **Ctrl+]** promote/demote headings
+- **Insert table:** rows × columns with an optional shaded header row, inserted at the selected paragraph; edit its cells with the Table cell dialog
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 

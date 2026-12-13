@@ -246,13 +246,14 @@ _ID = {
     'ea under the list)\n\nSearch & jump\n  Go to… / Ctr'
     'l+Shift+F  search both panes; arrows jump live\n '
     ' Ctrl+Up/Down  previous/next heading\n  Ctrl+Shif'
-    't+Up/Down  previous/next code block\n\nButtons\n  I'
-    'nsert code       add highlighted code at the cho'
-    'sen location\n  Structured text   add headings/li'
-    'sts or edit the selected paragraph\n  More…      '
-    '       preview colours, undo/redo, open result, '
-    'help\n\nEverything is written atomically; backups '
-    'are kept in backups/.':
+    't+Up/Down  previous/next code block\n  Ctrl+[ / C'
+    'trl+]  promote/demote heading\n\nButtons\n  Insert '
+    'code       add highlighted code at the chosen lo'
+    'cation\n  Structured text   add headings/lists or'
+    ' edit the selected paragraph\n  More…            '
+    ' preview colours, undo/redo, open result, help\n\n'
+    'Everything is written atomically; backups are ke'
+    'pt in backups/.':
     'Titik sisip\n  Klik sebuah paragraf di pratinjau.'
     ' Konten baru masuk setelahnya secara\n  default; '
     "pilih 'sebelum' di dropdown Sisipkan bila perlu."
@@ -267,13 +268,14 @@ _ID = {
     '+F  cari di kedua panel; panah lompat langsung\n '
     ' Ctrl+Atas/Bawah  judul sebelumnya/berikutnya\n  '
     'Ctrl+Shift+Atas/Bawah  blok kode sebelumnya/beri'
-    'kutnya\n\nTombol\n  Sisipkan kode       tambahkan k'
-    'ode tersorot di lokasi yang dipilih\n  Teks terst'
-    'ruktur   tambahkan judul/daftar atau edit paragr'
-    'af yang dipilih\n  Lainnya…             warna pra'
-    'tinjau, urungkan/ulangi, buka hasil, bantuan\n\nSe'
-    'mua ditulis secara atomik; cadangan disimpan di '
-    'backups/.',
+    'kutnya\n  Ctrl+[ / Ctrl+]  naikkan/turunkan judul'
+    '\n\nTombol\n  Sisipkan kode       tambahkan kode te'
+    'rsorot di lokasi yang dipilih\n  Teks terstruktur'
+    '   tambahkan judul/daftar atau edit paragraf yan'
+    'g dipilih\n  Lainnya…             warna pratinjau'
+    ', urungkan/ulangi, buka hasil, bantuan\n\nSemua di'
+    'tulis secara atomik; cadangan disimpan di backup'
+    's/.',
     'JSON preset': 'Preset JSON',
     'Language of the code in the box': 'Bahasa kode di kotak',
 
@@ -807,23 +809,24 @@ _ZH = {
     'ea under the list)\n\nSearch & jump\n  Go to… / Ctr'
     'l+Shift+F  search both panes; arrows jump live\n '
     ' Ctrl+Up/Down  previous/next heading\n  Ctrl+Shif'
-    't+Up/Down  previous/next code block\n\nButtons\n  I'
-    'nsert code       add highlighted code at the cho'
-    'sen location\n  Structured text   add headings/li'
-    'sts or edit the selected paragraph\n  More…      '
-    '       preview colours, undo/redo, open result, '
-    'help\n\nEverything is written atomically; backups '
-    'are kept in backups/.':
+    't+Up/Down  previous/next code block\n  Ctrl+[ / C'
+    'trl+]  promote/demote heading\n\nButtons\n  Insert '
+    'code       add highlighted code at the chosen lo'
+    'cation\n  Structured text   add headings/lists or'
+    ' edit the selected paragraph\n  More…            '
+    ' preview colours, undo/redo, open result, help\n\n'
+    'Everything is written atomically; backups are ke'
+    'pt in backups/.':
     '插入点\n  单击预览中的段落。新内容默认插入到其后；如需插入到前面，\n  请在插入下拉框中选择“'
     '之前”。\n\n标题\n  [H4 · N7] = 编号列表 7 中的标题 4。颜色和 N 相同表示\n'
     '  这些标题共用一个列表。使用“匹配标题”或“修复标题”。\n\n键盘\n  Ctrl+S  保存  '
     '      Ctrl+Shift+S  另存为\n  Ctrl+R  刷新      Ctrl+F'
     '  查找\n  Esc     取消选择段落（或单击列表下方的空白区域）\n\n搜索与跳转\n  转到…'
     ' / Ctrl+Shift+F  搜索两个窗格；方向键实时跳转\n  Ctrl+上/下  上一个/'
-    '下一个标题\n  Ctrl+Shift+上/下  上一个/下一个代码块\n\n按钮\n  插入代码   '
-    '    在所选位置添加高亮代码\n  结构化文本   添加标题/列表或编辑所选段落\n  更多…  '
-    '           预览颜色、撤销/重做、打开结果、帮助\n\n所有内容均原子写入；备份保存在 b'
-    'ackups/ 中。',
+    '下一个标题\n  Ctrl+Shift+上/下  上一个/下一个代码块\n  Ctrl+[ / Ct'
+    'rl+]  提升/降低标题\n\n按钮\n  插入代码       在所选位置添加高亮代码\n  结构化'
+    '文本   添加标题/列表或编辑所选段落\n  更多…             预览颜色、撤销/重做'
+    '、打开结果、帮助\n\n所有内容均原子写入；备份保存在 backups/ 中。',
     'JSON preset': 'JSON 预设',
     'Language of the code in the box': '代码框中代码的语言',
 
