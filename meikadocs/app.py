@@ -443,6 +443,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.insert_btn.configure(text=i18n._("Replace %d blocks") % len(self.code_batch))
         elif getattr(self, "code_block_target", None):
             self.insert_btn.configure(text=i18n._("Replace block"))
+        elif self.lang_var.get() == "text":
+            self.insert_btn.configure(text=i18n._("Insert text"))
         else:
             self.insert_btn.configure(text=i18n._("Insert code"))
 
@@ -936,6 +938,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                           variable=self._page_break_var,
                                           command=self._toggle_page_break)
         self.preview_menu.add_command(label=i18n._('Insert text from code box'), command=self.insert_text_dialog)
+        self.preview_menu.add_command(label=i18n._('Insert blank paragraph'), command=self.insert_blank_paragraph)
         self.preview_menu.add_command(label=i18n._('Insert image…'), command=self.insert_image_dialog)
         self.preview_menu.add_command(label=i18n._('Insert caption'), command=self.insert_caption)
         self.preview_menu.add_command(label=i18n._('Make image inline'), command=self.make_selected_image_inline)
@@ -1083,6 +1086,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             (i18n._("Open result"), self.open_result_action, "open"),
             (i18n._("Insert image…"), self.insert_image_dialog, "image"),
             (i18n._("Insert text from code box"), self.insert_text_dialog, "textinsert"),
+            (i18n._("Insert blank paragraph"), self.insert_blank_paragraph, "blankpara"),
             (i18n._("Insert table…"), self.insert_table_dialog, "table"),
             (i18n._("Page preview"), self.open_page_preview, "pages"),
             (i18n._("Help / shortcuts"), self.show_help, "help"),
@@ -1562,6 +1566,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 i18n._('Click a line in the document preview to choose where to insert.'))
             return
         inserted_at = self.selected
+        if self.lang_var.get() == "text" and not self.code_block_target:
+            if self.code_batch:
+                self.status.set(i18n._("Batch insert works with code blocks only."))
+                return
+            self._insert_plain_from_code_box(out=self._output_target())
+            return
         replacing = self.code_block_target is not None
         start = self.code_block_target[0] if replacing else None
         old_count = self.code_block_target[1] if replacing else None

@@ -621,6 +621,10 @@ _ID = {
     'Move paragraph down': 'Pindahkan paragraf ke bawah',
     'Duplicate paragraph': 'Duplikat paragraf',
     '%d words': '%d kata',
+    'Insert text': 'Sisipkan teks',
+    'Insert blank paragraph': 'Sisipkan paragraf kosong',
+    'Plain text cannot be run.': 'Teks biasa tidak dapat dijalankan.',
+    'Batch insert works with code blocks only.': 'Sisipan batch hanya untuk blok kode.',
 }
 
 _ZH = {
@@ -1115,6 +1119,10 @@ _ZH = {
     'Move paragraph down': '下移段落',
     'Duplicate paragraph': '复制段落',
     '%d words': '%d 个词',
+    'Insert text': '插入文本',
+    'Insert blank paragraph': '插入空段落',
+    'Plain text cannot be run.': '纯文本无法运行。',
+    'Batch insert works with code blocks only.': '批量插入仅适用于代码块。',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

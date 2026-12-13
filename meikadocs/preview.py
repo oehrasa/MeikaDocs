@@ -1128,37 +1128,55 @@ class PreviewMixin:
         top._rows_var, top._cols_var, top._header_var = rows_var, cols_var, header_var
         return "break"
 
-    def insert_text_dialog(self):
-        """Insert the code-box text as plain paragraphs at the selected paragraph."""
-        if self.selected is None:
-            self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
-            return
-        source = self._current_document_path()
-        if not source or not os.path.isfile(source):
-            self.status.set(i18n._('Choose a valid Word document first.'))
-            return
-        text = self._code_without_ghost()
-        if not text.strip():
-            self.status.set(i18n._("The code box is empty."))
-            return
+    def _insert_plain_text(self, text, out=None, history_label="insert text",
+                           error_title=None):
+        """Insert plain paragraphs; shared by the menu command and text mode."""
+        source, selected = self._selected_source()
+        if source is None:
+            return False
         position = self.place_var.get()
-        row_pos = next((k for k, row in enumerate(self.rows) if row[0] == self.selected), 0)
-        self._record_history(source, "insert text")
+        row_pos = next((k for k, row in enumerate(self.rows) if row[0] == selected), 0)
+        self._record_history(source, history_label)
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
         try:
             count, _backup = engine.insert_text(
-                source, text, self.selected,
+                source, text, selected, out=out,
                 backup=self.backup_var.get(), position=position)
         except Exception as exc:
-            messagebox.showerror(i18n._("Insert text from code box"), str(exc))
-            return
-        self.refresh()
+            messagebox.showerror(error_title or i18n._("Insert text from code box"), str(exc))
+            return False
+        if out:
+            self._activate_document(out, keep_history=True)
+            self.mode_var.set("backup")
+            self.out_var.set("")
+        else:
+            self.refresh()
         self.update()
         target_pos = row_pos + 1 if position == "after" else row_pos
         if 0 <= target_pos < len(self.rows):
             self.select_row(self.rows[target_pos][0], scroll=True)
         self.status.set(i18n._("Inserted %d paragraph(s).") % count)
+        return True
+
+    def _insert_plain_from_code_box(self, out=None):
+        """Insert the code-box content as plain paragraphs (menu and text mode)."""
+        text = self._code_without_ghost()
+        if not text.strip():
+            self.status.set(i18n._("The code box is empty."))
+            return False
+        return self._insert_plain_text(text, out=out)
+
+    def insert_text_dialog(self):
+        """Insert the code-box text as plain paragraphs at the selected paragraph."""
+        self._insert_plain_from_code_box()
+        return "break"
+
+    def insert_blank_paragraph(self):
+        """Insert one empty plain paragraph at the selected paragraph."""
+        self._insert_plain_text("", history_label="insert blank paragraph",
+                                error_title=i18n._("Insert blank paragraph"))
+        return "break"
 
     def insert_image_dialog(self):
         """Insert an image file as an inline paragraph at the selected paragraph."""

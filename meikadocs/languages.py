@@ -1,6 +1,6 @@
 """Language names and file-extension mapping used by the GUI."""
 
-LANGUAGES = ["python", "c", "cpp", "java", "javascript", "typescript",
+LANGUAGES = ["text", "python", "c", "cpp", "java", "javascript", "typescript",
              "html", "css", "sql", "bash", "json", "xml", "ruby",
              "php", "go", "rust",
              # curated expansion (Pygments supports far more; these are the common ones)
@@ -10,6 +10,7 @@ LANGUAGES = ["python", "c", "cpp", "java", "javascript", "typescript",
              "yaml", "toml", "ini", "dockerfile", "makefile", "graphql", "latex",
              "vue"]
 EXT_LANG = {
+    ".txt": "text", ".text": "text",
     ".py": "python", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp",
     ".java": "java", ".js": "javascript", ".ts": "typescript",
     ".html": "html", ".css": "css", ".sql": "sql", ".sh": "bash",

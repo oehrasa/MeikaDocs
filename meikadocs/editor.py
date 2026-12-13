@@ -643,6 +643,7 @@ class EditorMixin:
 
     def _on_language_changed(self):
         self._update_action_states()
+        self._update_code_block_state()
         self._schedule_highlight()
 
     def _tokens_for(self, code, language, upto=None):
@@ -1365,6 +1366,10 @@ class EditorMixin:
         return "break"
 
     def run_code(self):
+        if self.lang_var.get() == "text":
+            messagebox.showwarning(i18n._('Run code'),
+                                   i18n._('Plain text cannot be run.'))
+            return
         if not getattr(self, "editor_run_var", tk.BooleanVar(value=True)).get():
             messagebox.showwarning(i18n._('Run code'),
                                    i18n._('Enable Run code in Editor settings first.'))
@@ -1448,6 +1453,8 @@ class EditorMixin:
 
     def _maybe_ghost(self):
         if not self.editor_ghost_var.get() or not getattr(self, "code_text", None):
+            return
+        if self.lang_var.get() == "text":
             return
         line = self.code_text.get("insert linestart", "insert")
         match = re.search(r"(?<![A-Za-z_0-9])[A-Za-z_][A-Za-z_0-9]*$", line)
