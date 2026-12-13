@@ -149,6 +149,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Insert table:** rows × columns with an optional shaded header row, inserted at the selected paragraph; edit its cells with the Table cell dialog
 - **Make image inline:** converts an anchored (floating) figure in the selected paragraph to inline, so its text sits above/below it in Word and LibreOffice alike
 - **Move / Duplicate paragraph:** reorder or copy the selected paragraph (Alt+Up/Down moves); the context strip shows its word count
+- **Edit preview:** toggle it in the preview toolbar to edit paragraph/code lines directly in the preview; toggling off applies everything as one undoable edit (Markdown sources commit by line span; PDF sources stay read-only)
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 
