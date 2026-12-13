@@ -707,6 +707,104 @@ class EditorMixin:
                 pass
         self._syntax_after = self.after_idle(self._check_syntax)
 
+    def _hl_visible_window(self, total_lines):
+        """(first_line, last_line, vis_start) for the visible region (+ margins)."""
+        first_line = 1
+        try:
+            first_line = max(1, int(self.code_text.index("visible").split(".")[0]))
+        except Exception:
+            first_line = 1
+        last_line = total_lines
+        if last_line > 1:
+            try:
+                _top, bottom = self.code_text.yview()
+                last_line = max(first_line, min(last_line, int(round(float(bottom) * (last_line - 1))) + 1))
+                if total_lines > LARGE_DOC_LIMIT:
+                    last_line = max(first_line, min(total_lines, last_line + HIGHLIGHT_MARGIN))
+            except Exception:
+                last_line = total_lines
+        # also include margin above visible for scroll-up cases
+        vis_start = first_line
+        if total_lines > LARGE_DOC_LIMIT:
+            vis_start = max(1, first_line - HIGHLIGHT_MARGIN)
+        return first_line, last_line, vis_start
+
+    def _hl_target_range(self, fresh, pending, vis_start, last_line, total_lines):
+        """Which lines to highlight this pass: (target_start, target_end)."""
+        tagged = self._hl_tagged
+        vis_first_untagged = None
+        for i in range(max(1, vis_start), min(last_line, len(tagged) - 1) + 1):
+            if not tagged[i]:
+                vis_first_untagged = i
+                break
+        if fresh or not pending or vis_first_untagged is not None:
+            target_start = vis_start if vis_first_untagged is None else vis_first_untagged
+            if fresh:
+                target_start = vis_start
+            target_end = last_line
+        else:
+            target_start = getattr(self, "_highlight_next_line", 1) or 1
+            target_end = min(total_lines, max(last_line, target_start + HIGHLIGHT_MARGIN))
+        return target_start, target_end
+
+    def _hl_apply_tokens(self, lines, target_start, target_end, fresh):
+        """Tag tokens on untagged lines in the target range; returns end_limit."""
+        tagged = self._hl_tagged
+        slice_cap = 40 if fresh else 80
+        end_limit = min(len(lines), target_end, max(1, target_start) + slice_cap)
+        for line_no in range(max(1, target_start), end_limit + 1):
+            if line_no < len(tagged) and tagged[line_no]:
+                continue
+            tokens = lines[line_no - 1] if line_no - 1 < len(lines) else []
+            column = 0
+            for text, ttype in tokens:
+                if not text:
+                    continue
+                tag = self._editor_token_tag(ttype)
+                end = column + len(text)
+                self.code_text.tag_add(tag, "%d.%d" % (line_no, column),
+                                       "%d.%d" % (line_no, end))
+                column = end
+            if line_no < len(tagged):
+                tagged[line_no] = 1
+        return end_limit
+
+    def _hl_next_untagged(self, actual_total, end_limit):
+        """First untagged line after the applied range (or any gap), else None."""
+        tagged = self._hl_tagged
+        scan_to = min(actual_total, len(tagged) - 1)
+        for i in range(end_limit + 1, scan_to + 1):
+            if not tagged[i]:
+                return i
+        for i in range(1, scan_to + 1):
+            if not tagged[i]:
+                return i
+        return None
+
+    def _hl_finish(self, end_limit, vis_start, done, next_untagged):
+        """Update pending/scheduling state after one highlighting pass."""
+        tagged = self._hl_tagged
+        all_done = next_untagged is None and done
+        visible_covered = all(tagged[i] for i in range(max(1, vis_start), min(
+            end_limit, len(tagged) - 1) + 1)) if end_limit >= vis_start else True
+        if all_done:
+            self._highlight_pending = False
+            self._highlight_next_line = None
+            self._highlight_after = None
+        elif not visible_covered:
+            # visible window not fully covered yet - continue immediately-ish
+            self._highlight_pending = True
+            self._highlight_next_line = next_untagged or (end_limit + 1)
+            self._highlight_after = self.after(40, self._highlight_code)
+        elif next_untagged is not None:
+            self._highlight_pending = True
+            self._highlight_next_line = next_untagged
+            self._highlight_after = self.after(40, self._highlight_code)
+        else:
+            self._highlight_pending = False
+            self._highlight_next_line = None
+            self._highlight_after = None
+
     def _highlight_code(self):
         self._highlight_after = None
         if not getattr(self, "code_text", None):
@@ -745,41 +843,10 @@ class EditorMixin:
                 self._hl_tagged = bytearray(total_lines + 2)
             self._hl_total = total_lines
 
-        # determine visible window
-        first_line = 1
-        try:
-            first_line = max(1, int(self.code_text.index("visible").split(".")[0]))
-        except Exception:
-            first_line = 1
-        last_line = total_lines
-        if last_line > 1:
-            try:
-                _top, bottom = self.code_text.yview()
-                last_line = max(first_line, min(last_line, int(round(float(bottom) * (last_line - 1))) + 1))
-                if total_lines > LARGE_DOC_LIMIT:
-                    last_line = max(first_line, min(total_lines, last_line + HIGHLIGHT_MARGIN))
-            except Exception:
-                last_line = total_lines
-        # also include margin above visible for scroll-up cases
-        vis_start = first_line
-        if total_lines > LARGE_DOC_LIMIT:
-            vis_start = max(1, first_line - HIGHLIGHT_MARGIN)
-
-        tagged = self._hl_tagged
-        # decide which lines to highlight this pass
-        vis_first_untagged = None
-        for i in range(max(1, vis_start), min(last_line, len(tagged) - 1) + 1):
-            if not tagged[i]:
-                vis_first_untagged = i
-                break
-        if fresh or not pending or vis_first_untagged is not None:
-            target_start = vis_start if vis_first_untagged is None else vis_first_untagged
-            if fresh:
-                target_start = vis_start
-            target_end = last_line
-        else:
-            target_start = getattr(self, "_highlight_next_line", 1) or 1
-            target_end = min(total_lines, max(last_line, target_start + HIGHLIGHT_MARGIN))
+        # determine visible window and which lines to highlight this pass
+        first_line, last_line, vis_start = self._hl_visible_window(total_lines)
+        target_start, target_end = self._hl_target_range(
+            fresh, pending, vis_start, last_line, total_lines)
 
         # materialize tokens up to target_end
         lines, done = self._tokens_for(code, self.lang_var.get(), upto=target_end + 1)
@@ -788,59 +855,11 @@ class EditorMixin:
             actual_total = len(lines)
 
         # highlight untagged lines in [target_start, target_end], bounded per slice
-        slice_cap = 40 if fresh else 80
-        end_limit = min(len(lines), target_end, max(1, target_start) + slice_cap)
-        for line_no in range(max(1, target_start), end_limit + 1):
-            if line_no < len(tagged) and tagged[line_no]:
-                continue
-            tokens = lines[line_no - 1] if line_no - 1 < len(lines) else []
-            column = 0
-            for text, ttype in tokens:
-                if not text:
-                    continue
-                tag = self._editor_token_tag(ttype)
-                end = column + len(text)
-                self.code_text.tag_add(tag, "%d.%d" % (line_no, column),
-                                       "%d.%d" % (line_no, end))
-                column = end
-            if line_no < len(tagged):
-                tagged[line_no] = 1
+        end_limit = self._hl_apply_tokens(lines, target_start, target_end, fresh)
 
-        # determine if there are untagged lines remaining
-        # scan forward from end_limit+1 and also check visible window
-        next_untagged = None
-        scan_to = min(actual_total, len(tagged) - 1)
-        for i in range(end_limit + 1, scan_to + 1):
-            if not tagged[i]:
-                next_untagged = i
-                break
-        if next_untagged is None:
-            # check any gap (scroll-up case)
-            for i in range(1, scan_to + 1):
-                if not tagged[i]:
-                    next_untagged = i
-                    break
-
-        all_done = next_untagged is None and done
-        visible_covered = all(tagged[i] for i in range(max(1, vis_start), min(
-            end_limit, len(tagged) - 1) + 1)) if end_limit >= vis_start else True
-        if all_done:
-            self._highlight_pending = False
-            self._highlight_next_line = None
-            self._highlight_after = None
-        elif not visible_covered:
-            # visible window not fully covered yet - continue immediately-ish
-            self._highlight_pending = True
-            self._highlight_next_line = next_untagged or (end_limit + 1)
-            self._highlight_after = self.after(40, self._highlight_code)
-        elif next_untagged is not None:
-            self._highlight_pending = True
-            self._highlight_next_line = next_untagged
-            self._highlight_after = self.after(40, self._highlight_code)
-        else:
-            self._highlight_pending = False
-            self._highlight_next_line = None
-            self._highlight_after = None
+        # determine if there are untagged lines remaining, then finish/schedule
+        next_untagged = self._hl_next_untagged(actual_total, end_limit)
+        self._hl_finish(end_limit, vis_start, done, next_untagged)
 
     def _on_text_modified(self, event=None):
         widget = event.widget if event is not None else self.code_text
