@@ -24,6 +24,10 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 
 <img width="750" src="docs/main-preview.png" alt="Main window with heading badges" align="center">
 
+<video src="https://github.com/oehrasa/MeikaDocs/releases/download/v1.25.0/demo.mp4" controls width="750"></video>
+
+*Demo: page badges, search & go-to, in-place edit with undo/redo, image + caption insertion.*
+
 *Main window.*
 
 ## Contents
@@ -170,18 +174,6 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - Standard shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+R refresh, Ctrl+F find
 - Undo/Redo, Open result, Help/About and tooltips across the main window and dialogs
 - The CLI shares the same engine, including safe writes and backups
-
-<img width="600" src="docs/search-popup.png" alt="Search and go to popup with document and code results" align="center">
-
-*Search & go to: grouped results from both panes.*
-
-<img width="600" src="docs/structured-dialog.png" alt="Structured text dialog" align="center">
-
-*Structured text dialog.*
-
-<img width="750" src="docs/folded-code.png" alt="Folded code block" align="center">
-
-*Folded code blocks preview.*
 
 ## Typical lab-report workflow
 
