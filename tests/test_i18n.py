@@ -133,9 +133,41 @@ def test_folded_label_is_translated_in_the_preview(tmp_path):
         app.ui_language_name_var.set("Bahasa Indonesia")
         app._on_ui_language()
         app.update()
-        app.rebuild_preview()
-        app.update()
+        # no manual rebuild: the language switch itself must refresh the preview text
         assert "BLOK KODE" in app.preview.get("1.0", "end")
+    finally:
+        i18n.set_language("en")
+        app.destroy()
+
+
+def test_placeholder_types_are_preserved_in_both_catalogs():
+    import re
+
+    def types(text):
+        return re.findall(r"%[#0\- +]*\d*(?:\.\d+)?([diouxXeEfFgGcrsa%])", text)
+
+    for code in ("id", "zh_CN"):
+        for source, translated in i18n.CATALOGS[code].items():
+            assert types(source) == types(translated), (code, source, translated)
+
+
+def test_zh_inserted_lines_message_keeps_argument_order():
+    key = "Inserted %d highlighted lines after paragraph #%d\ninto %s%s"
+    text = i18n.CATALOGS["zh_CN"][key] % (3, 12, "report.docx", "")
+    assert text.index("3 行") < text.index("#12"), text
+    text_id = i18n.CATALOGS["id"][key] % (3, 12, "report.docx", "")
+    assert text_id.index("3 baris") < text_id.index("#12"), text_id
+
+
+def test_preview_action_buttons_survive_language_round_trip(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        english = [b.cget("text") for b in app.preview_action_btns]
+        for name in ("Bahasa Indonesia", "中文（简体）", "English"):
+            app.ui_language_name_var.set(name)
+            app._on_ui_language()
+            app.update()
+        assert [b.cget("text") for b in app.preview_action_btns] == english
     finally:
         i18n.set_language("en")
         app.destroy()

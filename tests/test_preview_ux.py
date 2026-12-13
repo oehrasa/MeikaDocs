@@ -282,6 +282,21 @@ def test_folded_label_follows_bold_fold_setting(tmp_path):
         app.destroy()
 
 
+def test_heading_tags_follow_preview_zoom_without_rebuild(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.preview_zoom_var.set(14)
+        app._apply_preview_zoom()
+        app.update()
+        heading_tags = [t for t in app.preview.tag_names() if t.startswith("h_")]
+        assert heading_tags, app.preview.tag_names()
+        for tag in heading_tags:
+            font = str(app.preview.tag_cget(tag, "font"))
+            assert "14" in font and "bold" in font.lower(), (tag, font)
+    finally:
+        app.destroy()
+
+
 def test_bold_settings_are_independent(tmp_path):
     app = _docx_with_code(tmp_path)
     try:

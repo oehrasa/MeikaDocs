@@ -747,7 +747,7 @@ _ZH = {
     'ore or after)': '将代码框内容插入到所选段落（之前或之后）',
 
     'Inserted %d highlighted lines after paragraph #%'
-    'd\ninto %s%s': '已在段落 #%d 后插入 %d 行高亮代码\n到 %s%s',
+    'd\ninto %s%s': '已插入 %d 行高亮代码，位于段落 #%d 之后\n到 %s%s',
     'Inserted %d line(s) in table cell': '已在表格单元格中插入 %d 行',
     'Inserted %d lines into %s': '已插入 %d 行到 %s',
 

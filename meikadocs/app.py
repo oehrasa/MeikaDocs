@@ -375,6 +375,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                    font=("TkDefaultFont", size, "bold"))
         for tag in ("match", "current", "multi"):
             self.preview.tag_configure(tag, font=("TkDefaultFont", size))
+        for tag in self.preview.tag_names():
+            if tag.startswith("h_"):
+                self.preview.tag_configure(tag, font=("TkDefaultFont", size, "bold"))
         self._restyle_folded_label_tags()
         bold_code = bool(getattr(self, "bold_code_var", None) and self.bold_code_var.get())
         self.preview.tag_configure("codeband", font=("TkDefaultFont", size,
@@ -509,7 +512,18 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             if source is not None:
                 tooltip.text = i18n._(source)
                 self.tooltips[tooltip.widget] = tooltip.text
+        for button, source in zip(getattr(self, "preview_action_btns", []),
+                                  getattr(self, "_preview_action_sources", [])):
+            try:
+                button.configure(text=i18n._(source))
+            except Exception:
+                pass
         self._rebuild_recent_menu()
+        if getattr(self, "preview", None) is not None and getattr(self, "rows", None):
+            try:
+                self._rebuild_preview_keeping_view()
+            except Exception:
+                pass
 
     def _retranslate_menu(self, menu, source_of):
         try:
@@ -793,6 +807,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 (i18n._("Table cell"), 10, self.open_table_cell,
                  i18n._("Edit or insert code next to a paragraph inside a table")),
         )
+        # English sources kept for retranslation: some labels share a
+        # translation with other strings, so reverse lookup is ambiguous.
+        self._preview_action_sources = ["Edit block", "Match head", "Fix heads",
+                                        "Copy style", "Table cell"]
         for column, (label, width, command, tip) in enumerate(specs):
             button = self._tip(ttk.Button(options, text=label, width=width,
                                           command=command), tip)
