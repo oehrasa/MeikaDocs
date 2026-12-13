@@ -106,12 +106,12 @@ def _flush_paragraph(items, paragraph):
 
 
 def _unquote_all(line):
-    """Strip nested blockquote markers; returns (line, was_quoted)."""
-    quoted = False
+    """Strip nested blockquote markers; returns (line, depth)."""
+    depth = 0
     while _unquote(line) != line:
         line = _unquote(line)
-        quoted = True
-    return line, quoted
+        depth += 1
+    return line, depth
 
 
 def _strip_html_comment(line, in_comment):
@@ -150,7 +150,7 @@ def _fence_at(line, in_list):
     return fence, offset
 
 
-def _consume_fenced(lines, i, fence, offset, quoted):
+def _consume_fenced(lines, i, fence, offset, depth):
     """Consume a fenced block starting at line i; returns (item, next_index)."""
     n = len(lines)
     indent = offset + len(fence.group(1))
@@ -158,7 +158,7 @@ def _consume_fenced(lines, i, fence, offset, quoted):
     body, start, j = [], i + 2, i + 1
     while j < n:
         raw = lines[j].expandtabs(4)
-        if quoted:
+        for _ in range(depth):
             raw = _unquote(raw)
         stripped = raw.lstrip(" ")
         close = re.match(r"^(%s+)\s*$" % re.escape(mark[0]), stripped)
@@ -217,7 +217,7 @@ def parse_markdown(source):
     while i < n:
         line = lines[i].expandtabs(4)
         # nested blockquotes -> parse their content
-        line, quoted = _unquote_all(line)
+        line, depth = _unquote_all(line)
         line, in_comment = _strip_html_comment(line, in_comment)
         if line is None:
             i += 1
@@ -225,7 +225,7 @@ def parse_markdown(source):
         fence, offset = _fence_at(line, in_list)
         if fence:
             flush()
-            item, i = _consume_fenced(lines, i, fence, offset, quoted)
+            item, i = _consume_fenced(lines, i, fence, offset, depth)
             items.append(item)
             in_list = False
             continue

@@ -186,6 +186,20 @@ def test_blockquote_with_leading_spaces():
     assert items[0]["text"] == "quoted", items
 
 
+def test_nested_blockquote_fenced_code_keeps_its_depth():
+    items = md_code.parse_markdown("> > ```python\n> > x = 1\n> > ```\n\nAfter\n")
+    code = [i for i in items if i["kind"] == "code"]
+    assert code and code[0]["text"] == "x = 1", items
+    assert code[0]["parses"] is True, items
+    assert any(i["kind"] == "text" and i["text"] == "After" for i in items), items
+
+
+def test_blockquote_fenced_code_preserves_literal_gt():
+    items = md_code.parse_markdown("> ```python\n> a > b\n> ```\n")
+    code = [i for i in items if i["kind"] == "code"]
+    assert code and code[0]["text"] == "a > b", items
+
+
 def test_html_comment_is_not_prose():
     items = md_code.parse_markdown("<!-- note -->\ntext\n")
     assert all("<!--" not in i["text"] for i in items), items
