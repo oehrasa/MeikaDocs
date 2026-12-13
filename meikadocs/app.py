@@ -452,15 +452,11 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._retranslate_static_ui(previous)
         self.save_settings()
 
-    def _retranslate_static_ui(self, previous_code=None):
-        """Re-apply the current language to every visible static text.
+    def _source_lookup(self, previous_code=None):
+        """Map a currently displayed string back to its English source.
 
-        Widgets store only their current text, so the English source is
-        recovered by reverse catalog lookup (unambiguous entries only);
-        dynamic texts (paths, counts) are left alone. The state-dependent
-        Insert button is refreshed first by _update_code_block_state().
-        """
-        self._update_code_block_state()
+        Reverse catalog lookup (unambiguous entries only); strings that
+        are already English sources map to themselves."""
         catalog = i18n.CATALOGS.get(previous_code or i18n.get_language(), {})
         known_sources = set()
         for entries in i18n.CATALOGS.values():
@@ -479,38 +475,55 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 return reverse[current]
             return current if current in known_sources else None
 
-        def walk(widget):
-            try:
-                children = widget.winfo_children()
-            except Exception:
-                return
-            for child in children:
-                try:
-                    if not child.winfo_exists():
-                        continue
-                except Exception:
-                    continue
-                if child.winfo_class() == "Menu":
-                    self._retranslate_menu(child, source_of)
-                else:
-                    try:
-                        bound = child.cget("textvariable")
-                    except Exception:
-                        bound = ""
-                    if not bound:
-                        try:
-                            current = child.cget("text")
-                        except Exception:
-                            current = ""
-                        source = source_of(current) if current else None
-                        if source is not None:
-                            try:
-                                child.configure(text=i18n._(source))
-                            except Exception:
-                                pass
-                walk(child)
+        return source_of
 
-        walk(self)
+    def _retranslate_widget(self, child, source_of):
+        """Re-apply the language to one non-menu widget's static text."""
+        try:
+            bound = child.cget("textvariable")
+        except Exception:
+            bound = ""
+        if bound:
+            return
+        try:
+            current = child.cget("text")
+        except Exception:
+            current = ""
+        source = source_of(current) if current else None
+        if source is not None:
+            try:
+                child.configure(text=i18n._(source))
+            except Exception:
+                pass
+
+    def _walk_retranslate(self, widget, source_of):
+        try:
+            children = widget.winfo_children()
+        except Exception:
+            return
+        for child in children:
+            try:
+                if not child.winfo_exists():
+                    continue
+            except Exception:
+                continue
+            if child.winfo_class() == "Menu":
+                self._retranslate_menu(child, source_of)
+            else:
+                self._retranslate_widget(child, source_of)
+            self._walk_retranslate(child, source_of)
+
+    def _retranslate_static_ui(self, previous_code=None):
+        """Re-apply the current language to every visible static text.
+
+        Widgets store only their current text, so the English source is
+        recovered by reverse catalog lookup (unambiguous entries only);
+        dynamic texts (paths, counts) are left alone. The state-dependent
+        Insert button is refreshed first by _update_code_block_state().
+        """
+        self._update_code_block_state()
+        source_of = self._source_lookup(previous_code)
+        self._walk_retranslate(self, source_of)
         for tooltip in getattr(self, "_tooltip_objs", []):
             source = source_of(tooltip.text)
             if source is not None:
