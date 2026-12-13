@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.22.0
+
+- Insert text: the code-box contents can be inserted as plain
+  paragraphs (after/before/replacing the selected paragraph).
+- Quick heading actions: Set style (Normal, Heading 1-6, Title),
+  Promote/Demote (Ctrl+[ / Ctrl+]) and a Page break before toggle
+  on the selected paragraph - without touching its runs.
+- Page badges are now a distinct [Page N] prefix on the first
+  paragraph of each page (including code-block starts), and page
+  assignment respects explicit false break values and continuous
+  sections.
+- Insert caption: a numbered Figure N paragraph below an image.
+- Insert table: rows x columns with an optional shaded header
+  row, inserted at the selected paragraph.
+- The placement combobox shows localized After/Before/Replace
+  labels while storing the same tokens as before.
+- Schema fixes from review: table property order, SVG extension
+  placement/URI, section-aware text width, relationship part
+  registration for packages without one.
+- README screenshots refreshed (page badges, Editor settings,
+  Search & go-to popup).
+
 ## 1.21.1
 
 - SVG image insertion always emits the svgBlip extension, so the
