@@ -935,6 +935,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                           command=self._toggle_page_break)
         self.preview_menu.add_command(label=i18n._('Insert text from code box'), command=self.insert_text_dialog)
         self.preview_menu.add_command(label=i18n._('Insert image…'), command=self.insert_image_dialog)
+        self.preview_menu.add_command(label=i18n._('Insert caption'), command=self.insert_caption)
         self.preview_menu.add_command(label=i18n._('Load this PDF block into code box'), command=self.edit_code_block)
         self.preview_menu.add_command(label=i18n._('Save all PDF blocks as files…'), command=self.save_pdf_blocks)
         self.preview_menu.add_command(label=i18n._('Back to the Word document'), command=self.close_pdf_source)

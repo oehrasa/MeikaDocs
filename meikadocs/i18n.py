@@ -606,6 +606,8 @@ _ID = {
     'Page break before': 'Pemisah halaman sebelum',
     'Normal': 'Normal',
     'Title': 'Judul',
+    'Insert caption': 'Sisipkan keterangan',
+    'Select an image paragraph first.': 'Pilih paragraf gambar terlebih dahulu.',
 }
 
 _ZH = {
@@ -1085,6 +1087,8 @@ _ZH = {
     'Page break before': '在之前分页',
     'Normal': '正文',
     'Title': '标题',
+    'Insert caption': '插入图注',
+    'Select an image paragraph first.': '请先选择图像段落。',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

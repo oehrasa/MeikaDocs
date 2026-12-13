@@ -1,6 +1,7 @@
 """Document preview rendering, navigation and selection for the MeikaDocs GUI."""
 import ast
 import os
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -962,6 +963,36 @@ class PreviewMixin:
             self.select_row(selected, scroll=True)
             self._page_break_var.set(
                 bool(self.para_info[selected].get("page_break_before")))
+        return "break"
+
+    def insert_caption(self):
+        """Insert a numbered Figure caption below the selected image paragraph."""
+        if self.selected is None:
+            self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
+            return "break"
+        row = next((r for r in self.rows if r[0] == self.selected), None)
+        if row is None or not row[2]:
+            self.status.set(i18n._("Select an image paragraph first."))
+            return "break"
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            self.status.set(i18n._('Choose a valid Word document first.'))
+            return "break"
+        number = 1 + sum(1 for _i, text, _im in self.rows
+                         if re.match(r"^\s*Figure\s+\d+\b", text or ""))
+        self._record_history(source, "insert caption")
+        try:
+            engine.insert_text(source, "Figure %d" % number, self.selected,
+                               backup=self.backup_var.get(), position="after")
+        except Exception as exc:
+            messagebox.showerror(i18n._("Insert caption"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        for pos, (idx, text, _im) in enumerate(self.rows):
+            if text == "Figure %d" % number and pos > 0 and self.rows[pos - 1][2]:
+                self.select_row(idx, scroll=True)
+                break
         return "break"
 
     def insert_text_dialog(self):

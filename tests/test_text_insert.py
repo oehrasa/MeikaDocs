@@ -57,6 +57,41 @@ def test_insert_text_replace_keeps_first_paragraph_style(tmp_path):
     assert style is not None and style.get("{%s}val" % engine.W) == "Heading1"
 
 
+def test_gui_insert_caption_numbers_figures(tmp_path):
+    from PIL import Image as PILImage
+    from test_engine import make_docx
+    from test_editor_advanced import ready_app
+
+    doc = make_docx(tmp_path / "cap.docx")
+    img = tmp_path / "fig.png"
+    PILImage.new("RGB", (100, 60), (10, 10, 200)).save(str(img))
+    engine.insert_image(str(doc), str(img), 0, backup=False)
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        image_idx = next(i for i, _t, im in app.rows if im)
+        app.select_row(image_idx)
+        app.insert_caption()
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        pos = texts.index("Figure 1")
+        assert app.rows[pos - 1][0] == image_idx
+        assert app.selected == app.rows[pos][0]
+        engine.insert_image(str(doc), str(img), app.rows[pos][0], backup=False)
+        app.refresh()
+        app.update()
+        second_image = [i for i, _t, im in app.rows if im][-1]
+        app.select_row(second_image)
+        app.insert_caption()
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert "Figure 2" in texts, texts
+    finally:
+        app.destroy()
+
+
 def test_gui_insert_text_from_code_box(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
