@@ -88,6 +88,7 @@ class EditorMixin:
             "bold_fold_label": self.bold_fold_label_var.get(),
             "ui_language": i18n.language_code(self.ui_language_name_var.get()),
             "recent_documents": getattr(self, "recent_documents", []),
+            "document_views": self._capture_document_view(),
         })
 
     def on_drop(self, event):
@@ -251,6 +252,7 @@ class EditorMixin:
         self.batch_insert_var.set(False)
         self.code_label_color_var.set("auto")
         self.code_label_auto_var.set(True)
+        self._document_views = {}
         self.ui_language_name_var.set("English")
         previous_language = i18n.get_language()
         i18n.set_language("en")

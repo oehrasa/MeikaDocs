@@ -138,6 +138,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.redo_stack = []          # snapshots for Redo
         self.log_history = []         # timestamped status messages
         self.tooltips = {}            # widget -> help text
+        self._document_views = {}     # path -> {scroll, selected, expanded}
         self._tooltip_objs = []       # Tooltip instances (for retranslation)
         self._settings_ready = False
         self._syntax_after = None
@@ -196,6 +197,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._apply_preview_zoom()
         self.recent_documents = [p for p in saved.get("recent_documents", [])
                                  if isinstance(p, str)]
+        saved_views = saved.get("document_views")
+        self._document_views = saved_views if isinstance(saved_views, dict) else {}
         self._rebuild_recent_menu()
         self._last_doc_dir = saved.get("last_doc_dir") or None
         self._last_code_dir = saved.get("last_code_dir") or None
@@ -844,6 +847,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.bind("<Key>", self._preview_readonly_key)
         self.preview.bind("<KeyRelease>", self._on_preview_motion)
         self.preview.bind("<Return>", self._on_preview_enter)
+        self.preview.bind("<Control-Up>", lambda e: self._jump_heading(-1))
+        self.preview.bind("<Control-Down>", lambda e: self._jump_heading(1))
+        self.preview.bind("<Control-Shift-Up>", lambda e: self._jump_code_block(-1))
+        self.preview.bind("<Control-Shift-Down>", lambda e: self._jump_code_block(1))
         self.preview.bind("<ButtonRelease-1>", self._update_preview_selection_status)
         for sequence in ("<<Paste>>", "<<Cut>>", "<<PasteSelection>>"):
             self.preview.bind(sequence, self._preview_block_edit)

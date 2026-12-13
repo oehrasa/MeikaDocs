@@ -102,7 +102,18 @@ class PreviewMixin:
         self.selected = None
         self.hit_pos = -1
         self.code_block_target = None
+        view = (getattr(self, "_document_views", None) or {}).get(path) or {}
+        if view.get("expanded"):
+            self.expanded_blocks = {i for i in view["expanded"] if isinstance(i, int)}
         self.rebuild_preview()
+        if view:
+            selected = view.get("selected")
+            if isinstance(selected, int) and selected in self.para_info:
+                self.select_row(selected)
+            try:
+                self.preview.yview_moveto(float(view.get("scroll", 0.0)))
+            except Exception:
+                pass
         self.status.set(i18n._('Loaded %d elements from %s') % (len(self.rows), os.path.basename(path)))
 
     def _block_at(self, idx):
@@ -805,6 +816,60 @@ class PreviewMixin:
         else:
             widget.mark_set("insert", "%d.0" % item["line"])
         widget.see("insert")
+
+    def _jump_heading(self, step):
+        """Ctrl+Up/Down: select the previous/next heading (no wrap)."""
+        headings = [idx for idx, _t, _i in self.rows
+                    if (self.para_info.get(idx, {}).get("style") or "").startswith("Heading")]
+        current = self.selected if self.selected is not None else -1
+        if step > 0:
+            targets = [h for h in headings if h > current]
+        else:
+            targets = [h for h in headings if h < current]
+            targets.reverse()
+        if targets:
+            self.select_row(targets[0], scroll=True)
+        return "break"
+
+    def _jump_code_block(self, step):
+        """Ctrl+Shift+Up/Down: select the previous/next code block start (no wrap)."""
+        starts = []
+        previous_code = False
+        for idx, _t, _i in self.rows:
+            if idx in self.code_flags and not previous_code:
+                starts.append(idx)
+            previous_code = idx in self.code_flags
+        current = self.selected if self.selected is not None else -1
+        if step > 0:
+            targets = [s for s in starts if s > current]
+        else:
+            targets = [s for s in starts if s < current]
+            targets.reverse()
+        if targets:
+            self.select_row(targets[0], scroll=True)
+        return "break"
+
+    def _capture_document_view(self):
+        """Remember scroll/selection/expanded blocks for the current document.
+
+        Returns the (capped, most-recent-last) views dict for settings.
+        Called from save_settings so every persisted state change also
+        refreshes the view of the document being edited."""
+        views = getattr(self, "_document_views", None)
+        if views is None:
+            views = self._document_views = {}
+        path = self.doc_var.get().strip() if getattr(self, "doc_var", None) is not None else ""
+        if path and os.path.isfile(path) and getattr(self, "rows", None):
+            try:
+                scroll = float(self.preview.yview()[0])
+            except Exception:
+                scroll = 0.0
+            views.pop(path, None)
+            views[path] = {"scroll": scroll, "selected": self.selected,
+                           "expanded": sorted(self.expanded_blocks)}
+            while len(views) > 10:
+                views.pop(next(iter(views)))
+        return views
 
     def _search_kind_label(self, kind):
         if kind.startswith("heading"):
