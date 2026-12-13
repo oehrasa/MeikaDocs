@@ -29,6 +29,7 @@ commit.
 | Date | Range | Outcome |
 |---|---|---|
 | 2026-12-05 | Round 8 batch | 13 findings, all triaged and fixed |
+| 2026-12-13 | navigation batch (dfd2a0f..3ea631b) | 4 findings (1 major: popup auto-jump cancelled block replacement; folded-result reveal; caret on shortcut jumps; code-match line bound), all verified real and fixed |
 | 2026-12-13 | refactor/flaky batch (6657758..91d7f59) | 1 minor finding (nested-blockquote fence depth), verified real and fixed |
 | 2026-12-13 | 1.20.0 batch (a33b24c..0ecf02f) | 4 minor findings, all verified real and fixed (zh placeholder order, preview relanguage rebuild, ambiguous button labels, heading zoom tags) |
 | 2026-12-11 | preview/label batch (uncommitted) | 2 minor findings fixed (Auto toggle, clipped Close button); 1 unverified finding about `AGENTS.md` refuted (it stays untracked and local) |

@@ -28,6 +28,23 @@ def test_ctrl_arrows_jump_between_headings(tmp_path):
         app.destroy()
 
 
+def test_jump_shortcut_survives_the_key_release(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        headings = _headings(app)
+        assert len(headings) >= 2
+        app.select_row(headings[0])
+        line0 = app.display_rows.index(headings[0]) + 1
+        app.preview.mark_set("insert", "%d.0" % line0)
+        app.preview.focus_force()
+        _key(app.preview, "<Control-Down>")
+        app.preview.event_generate("<KeyRelease>", keysym="Down")
+        app.update()
+        assert app.selected == headings[1]
+    finally:
+        app.destroy()
+
+
 def test_ctrl_shift_arrows_jump_between_code_blocks(tmp_path):
     app = _docx_with_code(tmp_path)
     try:

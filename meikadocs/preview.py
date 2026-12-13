@@ -796,7 +796,17 @@ class PreviewMixin:
         if not item:
             return
         if item["source"] == "doc":
-            self.select_row(item["index"], scroll=True)
+            idx = item["index"]
+            if idx not in self.display_rows and idx in self.code_flags:
+                # reveal the folded block containing the match first
+                pos = next((k for k, row in enumerate(self.rows) if row[0] == idx), None)
+                if pos is not None:
+                    while pos > 0 and self.rows[pos - 1][0] in self.code_flags:
+                        pos -= 1
+                    self.expanded_blocks.add(self.rows[pos][0])
+                    self._rebuild_preview_keeping_view()
+            self.select_row(idx, scroll=True)
+            self._move_caret_to_selected()
             return
         widget = getattr(self, "code_text", None)
         if widget is None:
@@ -806,7 +816,7 @@ class PreviewMixin:
         if needle:
             try:
                 pos = widget.search(needle, "%d.0" % item["line"],
-                                    stopindex="end", nocase=True)
+                                    stopindex="%d.end" % item["line"], nocase=True)
             except Exception:
                 pos = None
         widget.tag_remove("sel", "1.0", "end")
@@ -816,6 +826,15 @@ class PreviewMixin:
         else:
             widget.mark_set("insert", "%d.0" % item["line"])
         widget.see("insert")
+
+    def _move_caret_to_selected(self):
+        """Put the preview caret on the selected paragraph's line.
+
+        Without this, the KeyRelease after a jump shortcut lets
+        _on_preview_motion re-select the paragraph under the old caret."""
+        if self.selected is not None and self.selected in self.display_rows:
+            line = self.display_rows.index(self.selected) + 1
+            self.preview.mark_set("insert", "%d.0" % line)
 
     def _jump_heading(self, step):
         """Ctrl+Up/Down: select the previous/next heading (no wrap)."""
@@ -829,6 +848,7 @@ class PreviewMixin:
             targets.reverse()
         if targets:
             self.select_row(targets[0], scroll=True)
+            self._move_caret_to_selected()
         return "break"
 
     def _jump_code_block(self, step):
@@ -847,6 +867,7 @@ class PreviewMixin:
             targets.reverse()
         if targets:
             self.select_row(targets[0], scroll=True)
+            self._move_caret_to_selected()
         return "break"
 
     def _capture_document_view(self):
@@ -971,9 +992,11 @@ class PreviewMixin:
             top._result_items = items
             first = next((i for i, r in enumerate(items) if r is not None), None)
             if first is not None:
+                # preselect only: jumping happens on arrow/click/Enter, so
+                # merely opening the popup never changes the selection
+                # (which would cancel an in-progress block replacement).
                 results_box.selection_set(first)
                 results_box.activate(first)
-                self._jump_to_search_result(items[first])
 
         def move(delta):
             items = top._result_items
