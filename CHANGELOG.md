@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.1
+
+- SVG image insertion always emits the svgBlip extension, so the
+  generated structure no longer depends on whether a rasterizer
+  (LibreOffice/Inkscape) is available on the machine.
+
 ## 1.21.0
 
 - Search & go to: one popup (Go to… button, Ctrl+Shift+F, or Ctrl+F in the
