@@ -973,6 +973,23 @@ class PreviewMixin:
                 bool(self.para_info[selected].get("page_break_before")))
         return "break"
 
+    def make_selected_image_inline(self):
+        """Convert the selected paragraph's anchored image(s) to inline."""
+        source, selected = self._selected_source()
+        if source is None:
+            return "break"
+        self._record_history(source, "make image inline")
+        try:
+            engine.make_image_inline(source, selected, backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror(i18n._("Make image inline"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        if selected in self.para_info:
+            self.select_row(selected, scroll=True)
+        return "break"
+
     def insert_caption(self):
         """Insert a numbered Figure caption below the selected image paragraph."""
         if self.selected is None:

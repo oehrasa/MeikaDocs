@@ -150,6 +150,87 @@ def test_insert_image_creates_rels_part_when_missing(tmp_path):
     assert any(r.get("Target", "").endswith("image1.png") for r in rels)
 
 
+def _anchored_doc(tmp_path):
+    """A document whose picture is anchored (floating), built by rewriting inline XML."""
+    import copy as _copy
+
+    doc = _plain_doc(tmp_path)
+    img = _png(tmp_path / "anchored.png", (200, 100))
+    engine.insert_image(str(doc), str(img), 0, backup=False)
+    parts = _parts(doc)
+    root = etree.fromstring(parts["word/document.xml"])
+    inline = root.find(".//{%s}inline" % WP)
+    parent = inline.getparent()
+    anchor = etree.Element("{%s}anchor" % WP)
+    for attr in ("distT", "distB", "distL", "distR"):
+        anchor.set(attr, "0")
+    for tag, attrs in (("simplePos", {"x": "0", "y": "0"}),
+                       ("positionH", {"relativeFrom": "column"}),
+                       ("positionV", {"relativeFrom": "paragraph"})):
+        el = etree.SubElement(anchor, "{%s}%s" % (WP, tag))
+        for k, v in attrs.items():
+            el.set(k, v)
+        if tag == "positionH":
+            etree.SubElement(el, "{%s}align" % WP).text = "left"
+        elif tag == "positionV":
+            etree.SubElement(el, "{%s}posOffset" % WP).text = "0"
+    anchor.set("simplePos", "0")
+    for child in list(inline):
+        anchor.append(_copy.deepcopy(child))
+    wrap = etree.Element("{%s}wrapSquare" % WP)
+    wrap.set("wrapText", "bothSides")
+    # schema order: ... extent, effectExtent, wrapSquare, docPr, ...
+    graphic = anchor.find("{%s}graphic" % A)
+    anchor.insert(list(anchor).index(graphic) - 2, wrap)
+    parent.replace(inline, anchor)
+    parts["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    with zipfile.ZipFile(str(doc), "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    return doc
+
+
+def test_make_anchored_image_inline(tmp_path):
+    doc = _anchored_doc(tmp_path)
+    _rows, para_info, _flags = engine.read_document(str(doc))
+    assert para_info[1]["image_anchor"] is True
+    engine.make_image_inline(str(doc), 1, backup=False)
+    _rows, para_info, _flags = engine.read_document(str(doc))
+    assert para_info[1]["image_anchor"] is False
+    body = _body(doc)
+    assert body.findall(".//{%s}anchor" % WP) == []
+    inline = body.findall(".//{%s}inline" % WP)
+    assert len(inline) == 1
+    extent = inline[0].find("{%s}extent" % WP)
+    assert int(extent.get("cx")) == 200 * 9525
+
+
+def test_make_image_inline_refuses_unanchored(tmp_path):
+    doc = _plain_doc(tmp_path)
+    with pytest.raises(ValueError):
+        engine.make_image_inline(str(doc), 0, backup=False)
+
+
+def test_gui_make_image_inline(tmp_path):
+    from test_editor_advanced import ready_app
+
+    doc = _anchored_doc(tmp_path)
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        image_idx = next(i for i, _t, im in app.rows if im)
+        assert app.para_info[image_idx]["image_anchor"] is True
+        app.select_row(image_idx)
+        app.make_selected_image_inline()
+        app.update()
+        assert app.para_info[image_idx]["image_anchor"] is False
+    finally:
+        app.destroy()
+
+
 def test_gui_insert_image_flow(tmp_path, monkeypatch):
     app = _docx_with_code(tmp_path)
     try:

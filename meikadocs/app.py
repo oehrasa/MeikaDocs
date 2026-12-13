@@ -936,6 +936,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview_menu.add_command(label=i18n._('Insert text from code box'), command=self.insert_text_dialog)
         self.preview_menu.add_command(label=i18n._('Insert image…'), command=self.insert_image_dialog)
         self.preview_menu.add_command(label=i18n._('Insert caption'), command=self.insert_caption)
+        self.preview_menu.add_command(label=i18n._('Make image inline'), command=self.make_selected_image_inline)
+        self._make_inline_index = self.preview_menu.index("end")
         self.preview_menu.add_command(label=i18n._('Insert table…'), command=self.insert_table_dialog)
         self.preview_menu.add_command(label=i18n._('Load this PDF block into code box'), command=self.edit_code_block)
         self.preview_menu.add_command(label=i18n._('Save all PDF blocks as files…'), command=self.save_pdf_blocks)
@@ -1108,6 +1110,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         if self.selected in getattr(self, "para_info", {}):
             self._page_break_var.set(
                 bool(self.para_info[self.selected].get("page_break_before")))
+            anchored = bool(self.para_info[self.selected].get("image_anchor"))
+            try:
+                self.preview_menu.entryconfigure(
+                    self._make_inline_index, state="normal" if anchored else "disabled")
+            except Exception:
+                pass
         try:
             self.preview_menu.tk_popup(event.x_root, event.y_root)
         finally:

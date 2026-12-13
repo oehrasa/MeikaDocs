@@ -2407,7 +2407,9 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
                     if node is not None and node.get(qn("w:val")):
                         ilvl = int(node.get(qn("w:val")))
             para_info[i] = {"text": text, "image": image, "style": style,
-                            "num_id": num_id, "ilvl": ilvl}
+                            "num_id": num_id, "ilvl": ilvl,
+                            "image_anchor": any(
+                                etree.QName(node).localname == "anchor" for node in el.iter())}
         elif el.tag == qn("w:tbl"):
             listing = _table_listing(body, i)
             if listing and guess_language(listing) != "text":
@@ -2660,6 +2662,33 @@ def _editable_paragraph(docx_path, index, guard_rich):
         ppr = etree.Element(qn("w:pPr"))
         p.insert(0, ppr)
     return infos, data, root, p, ppr
+
+
+def make_image_inline(docx_path, index, out=None, backup=True):
+    """Convert anchored pictures in one paragraph to inline (own-paragraph) form.
+
+    Extent and graphic are preserved; anchor positioning and wrap
+    elements are dropped, so the picture sits in the paragraph flow
+    like an inserted one. Returns the backup path."""
+    infos, data, root, p, _ppr = _editable_paragraph(docx_path, index, guard_rich=False)
+    anchors = [el for el in p.iter(_q2(_NS_WP, "anchor"))]
+    if not anchors:
+        raise ValueError("This paragraph has no anchored image to convert.")
+    for anchor in anchors:
+        inline = etree.Element(_q2(_NS_WP, "inline"))
+        for attr in ("distT", "distB", "distL", "distR"):
+            inline.set(attr, "0")
+        for local in ("extent", "effectExtent", "docPr", "cNvGraphicFramePr", "graphic"):
+            child = anchor.find(_q2(_NS_WP, local))
+            if child is None and local == "graphic":
+                child = anchor.find(_q2(_NS_A, local))
+            if child is not None:
+                inline.append(copy.deepcopy(child))
+        parent = anchor.getparent()
+        parent.replace(anchor, inline)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
 
 
 def set_paragraph_style(docx_path, index, style, out=None, backup=True):
