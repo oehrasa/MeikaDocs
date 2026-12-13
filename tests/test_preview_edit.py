@@ -41,10 +41,8 @@ def test_gui_edit_mode_roundtrip_docx(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
         target = next(i for i, t, _im in app.rows if t == "Hello world")
-        line = app.display_rows.index(target) + 1 if target in app.display_rows else None
         app.set_preview_edit(True)
         app.update()
-        lines = app.preview.get("1.0", "end-1c").split("\n")
         row = next(k for k, snap in enumerate(app._edit_snapshot) if snap["index"] == target)
         app.preview.delete("%d.0" % (row + 1), "%d.end" % (row + 1))
         app.preview.insert("%d.0" % (row + 1), "Hello edited world")
