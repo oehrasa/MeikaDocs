@@ -81,6 +81,15 @@ def _key(widget, sequence, keysym=None, **kw):
     app.update()
     widget.focus_force()
     app.update()
+    # focus_force is asynchronous under a window manager and can lose a
+    # race (reproduced: the widget never receives the synthetic key).
+    # Re-assert focus until it sticks, bounded so a hidden widget fails
+    # through to event_generate instead of hanging the suite.
+    for _ in range(10):
+        if app.focus_get() is widget:
+            break
+        widget.focus_force()
+        app.update()
     args = dict(kw)
     if keysym is not None:
         args["keysym"] = keysym

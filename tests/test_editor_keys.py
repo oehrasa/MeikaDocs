@@ -34,25 +34,21 @@ def test_path_entry_focus_out_opens_only_when_changed(tmp_path):
 
 def test_smart_backspace_with_real_backspace_key(tmp_path):
     app = ready_app(tmp_path)
-    app.deiconify()
-    app.update()
-    app.editor_autopair_var.set(True)
-    app.code_text.insert("1.0", "if x:\n    a = 1")
-    app.code_text.mark_set("insert", "2.0")
-    app.code_text.focus_force()
-    app.update()
-    app.code_text.event_generate("<BackSpace>")
-    app.update()
-    assert app.code_text.get("1.0", "end-1c") == "if x:\na = 1"
-    app.code_text.delete("1.0", "end")
-    app.code_text.insert("1.0", "if x:\n        a = 1")
-    app.code_text.mark_set("insert", "2.0")
-    app.code_text.focus_force()
-    app.update()
-    app.code_text.event_generate("<BackSpace>")
-    app.update()
-    assert app.code_text.get("1.0", "end-1c") == "if x:\na = 1"
-    app.destroy()
+    try:
+        app.deiconify()
+        app.update()
+        app.editor_autopair_var.set(True)
+        app.code_text.insert("1.0", "if x:\n    a = 1")
+        app.code_text.mark_set("insert", "2.0")
+        _key(app.code_text, "<BackSpace>")
+        assert app.code_text.get("1.0", "end-1c") == "if x:\na = 1"
+        app.code_text.delete("1.0", "end")
+        app.code_text.insert("1.0", "if x:\n        a = 1")
+        app.code_text.mark_set("insert", "2.0")
+        _key(app.code_text, "<BackSpace>")
+        assert app.code_text.get("1.0", "end-1c") == "if x:\na = 1"
+    finally:
+        app.destroy()
 
 def test_auto_close_pairs_with_real_key_events(tmp_path):
     app = ready_app(tmp_path)
@@ -426,8 +422,7 @@ def test_triple_quote(tmp_path):
     app.code_text.focus_force(); app.update()
     def press(char):
         ks = {"'": "apostrophe", '"': "quotedbl"}.get(char, char)
-        app.code_text.event_generate("<KeyPress>", keysym=ks)
-        app.update()
+        _key(app.code_text, "<KeyPress>", keysym=ks)
     app.code_text.delete("1.0", "end")
     press('"'); press('"'); press('"')
     assert app.code_text.get("1.0", "end-1c") == '""""""'
@@ -438,53 +433,54 @@ def test_triple_quote(tmp_path):
     app.destroy()
 
 def test_quote_prefix_limited_to_python(tmp_path):
-    app = ready_app(tmp_path)
-    app.deiconify(); app.update()
-    app.editor_autopair_var.set(True)
-    app.code_text.focus_force(); app.update()
+    try:
+        app = ready_app(tmp_path)
+        app.deiconify(); app.update()
+        app.editor_autopair_var.set(True)
+        app.code_text.focus_force(); app.update()
 
-    def press(char):
-        ks = {"'": "apostrophe", '"': "quotedbl"}.get(char, char)
-        app.code_text.event_generate("<KeyPress>", keysym=ks)
-        app.update()
+        def press(char):
+            ks = {"'": "apostrophe", '"': "quotedbl"}.get(char, char)
+            _key(app.code_text, "<KeyPress>", keysym=ks)
 
-    def set_text(value):
-        app.code_text.delete("1.0", "end")
-        app.code_text.insert("1.0", value)
-        app.code_text.mark_set("insert", "end")
-        app.update()
+        def set_text(value):
+            app.code_text.delete("1.0", "end")
+            app.code_text.insert("1.0", value)
+            app.code_text.mark_set("insert", "end")
+            app.update()
 
-    # Python: recognised string prefixes pair.
-    app.lang_var.set("python"); app.update()
-    set_text("r"); press("'"); assert app.code_text.get("1.0", "end-1c") == "r''"
-    set_text("f"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'f""'
-    set_text("rb"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'rb""'
-    set_text("u"); press("'"); assert app.code_text.get("1.0", "end-1c") == "u''"
+        # Python: recognised string prefixes pair.
+        app.lang_var.set("python"); app.update()
+        set_text("r"); press("'"); assert app.code_text.get("1.0", "end-1c") == "r''"
+        set_text("f"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'f""'
+        set_text("rb"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'rb""'
+        set_text("u"); press("'"); assert app.code_text.get("1.0", "end-1c") == "u''"
 
-    # Python: ordinary identifiers do not pair.
-    set_text("don"); press("'"); assert app.code_text.get("1.0", "end-1c") == "don'"
-    set_text("if"); press("'"); assert app.code_text.get("1.0", "end-1c") == "if'"
-    set_text("herb"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'herb"'
-    set_text("x1"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'x1"'
+        # Python: ordinary identifiers do not pair.
+        set_text("don"); press("'"); assert app.code_text.get("1.0", "end-1c") == "don'"
+        set_text("if"); press("'"); assert app.code_text.get("1.0", "end-1c") == "if'"
+        set_text("herb"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'herb"'
+        set_text("x1"); press('"'); assert app.code_text.get("1.0", "end-1c") == 'x1"'
 
-    # Non-Python languages: string prefixes must not trigger pairing.
-    app.lang_var.set("javascript"); app.update()
-    set_text("x = f"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = f'"
-    set_text("x = r"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = r'"
-    app.lang_var.set("c"); app.update()
-    set_text("x = f"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = f'"
-    app.lang_var.set("java"); app.update()
-    set_text("x = f"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = f'"
+        # Non-Python languages: string prefixes must not trigger pairing.
+        app.lang_var.set("javascript"); app.update()
+        set_text("x = f"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = f'"
+        set_text("x = r"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = r'"
+        app.lang_var.set("c"); app.update()
+        set_text("x = f"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = f'"
+        app.lang_var.set("java"); app.update()
+        set_text("x = f"); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = f'"
 
-    # In non-Python languages a plain quote after whitespace still pairs.
-    app.lang_var.set("javascript"); app.update()
-    set_text("x = "); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = ''"
+        # In non-Python languages a plain quote after whitespace still pairs.
+        app.lang_var.set("javascript"); app.update()
+        set_text("x = "); press("'"); assert app.code_text.get("1.0", "end-1c") == "x = ''"
 
-    # Runtime language switch follows lang_var immediately.
-    app.lang_var.set("javascript"); app.update()
-    set_text("x = f"); press("'")
-    app.lang_var.set("python"); app.update()
-    set_text("x = r"); press("'")
-    assert app.code_text.get("1.0", "end-1c") == "x = r''"
+        # Runtime language switch follows lang_var immediately.
+        app.lang_var.set("javascript"); app.update()
+        set_text("x = f"); press("'")
+        app.lang_var.set("python"); app.update()
+        set_text("x = r"); press("'")
+        assert app.code_text.get("1.0", "end-1c") == "x = r''"
 
-    app.destroy()
+    finally:
+        app.destroy()
