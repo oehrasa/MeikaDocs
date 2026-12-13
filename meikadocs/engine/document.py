@@ -604,7 +604,7 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True,
         if etree.QName(node).localname == "docPr" and (node.get("id") or "").isdigit():
             docpr_id = max(docpr_id, int(node.get("id")) + 1)
     paragraph = _image_paragraph(cx, cy, embed_rid, os.path.basename(image_path),
-                                 docpr_id, svg_rid=svg_rid if svg_rid != embed_rid else None)
+                                 docpr_id, svg_rid=svg_rid)
     sect_pr = body.find(qn("w:sectPr"))
     limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
     base = max(0, min(int(after_index), limit))
