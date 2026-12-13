@@ -616,6 +616,11 @@ _ID = {
     'Header row': 'Baris header',
     'Make image inline': 'Jadikan gambar sebaris',
     'Figure %d': 'Gambar %d',
+    'Move paragraph': 'Pindahkan paragraf',
+    'Move paragraph up': 'Pindahkan paragraf ke atas',
+    'Move paragraph down': 'Pindahkan paragraf ke bawah',
+    'Duplicate paragraph': 'Duplikat paragraf',
+    '%d words': '%d kata',
 }
 
 _ZH = {
@@ -1104,6 +1109,11 @@ _ZH = {
     'Header row': '标题行',
     'Make image inline': '使图像成为行内图像',
     'Figure %d': '图 %d',
+    'Move paragraph': '移动段落',
+    'Move paragraph up': '上移段落',
+    'Move paragraph down': '下移段落',
+    'Duplicate paragraph': '复制段落',
+    '%d words': '%d 个词',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

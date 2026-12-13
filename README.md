@@ -147,6 +147,8 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Insert text:** **Insert text from code box** puts the code-box lines in as plain paragraphs (the prose counterpart of code/image insertion)
 - **Set style / Promote / Demote:** the preview menu restyles the selected paragraph (Normal, Heading 1–6, Title) without touching its runs; **Ctrl+[** / **Ctrl+]** promote/demote headings
 - **Insert table:** rows × columns with an optional shaded header row, inserted at the selected paragraph; edit its cells with the Table cell dialog
+- **Make image inline:** converts an anchored (floating) figure in the selected paragraph to inline, so its text sits above/below it in Word and LibreOffice alike
+- **Move / Duplicate paragraph:** reorder or copy the selected paragraph (Alt+Up/Down moves); the context strip shows its word count
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 

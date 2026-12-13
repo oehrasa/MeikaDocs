@@ -763,6 +763,7 @@ class PreviewMixin:
             self.context_full = ["Selected #%d: %s" % (idx, selected),
                                  "Before: %s" % context_line(idx - 1),
                                  "After: %s" % context_line(idx + 1)]
+            self.context_full[0] += "  · " + i18n._("%d words") % len(text.split())
         length = self._selection_length(self.preview)
         if length:
             self.context_full[0] += "  (%d selected)" % length
@@ -988,6 +989,42 @@ class PreviewMixin:
         self.update()
         if selected in self.para_info:
             self.select_row(selected, scroll=True)
+        return "break"
+
+    def move_selected_paragraph(self, step):
+        source, selected = self._selected_source()
+        if source is None:
+            return "break"
+        self._record_history(source, "move paragraph")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
+        try:
+            engine.move_paragraph(source, selected, step, backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror(i18n._("Move paragraph"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        if selected + step in self.para_info:
+            self.select_row(selected + step, scroll=True)
+        return "break"
+
+    def duplicate_selected_paragraph(self):
+        source, selected = self._selected_source()
+        if source is None:
+            return "break"
+        self._record_history(source, "duplicate paragraph")
+        self._manual_code_idx.clear()
+        self._manual_not_code_idx.clear()
+        try:
+            engine.duplicate_paragraph(source, selected, backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror(i18n._("Duplicate paragraph"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        if selected + 1 in self.para_info:
+            self.select_row(selected + 1, scroll=True)
         return "break"
 
     def insert_caption(self):

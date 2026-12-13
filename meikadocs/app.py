@@ -907,6 +907,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.bind("<Control-Shift-Down>", lambda e: self._jump_code_block(1))
         self.preview.bind("<Control-bracketleft>", lambda e: self.promote_selected())
         self.preview.bind("<Control-bracketright>", lambda e: self.demote_selected())
+        self.preview.bind("<Alt-Up>", lambda e: self.move_selected_paragraph(-1))
+        self.preview.bind("<Alt-Down>", lambda e: self.move_selected_paragraph(1))
         self.preview.bind("<ButtonRelease-1>", self._update_preview_selection_status)
         for sequence in ("<<Paste>>", "<<Cut>>", "<<PasteSelection>>"):
             self.preview.bind(sequence, self._preview_block_edit)
@@ -939,6 +941,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview_menu.add_command(label=i18n._('Make image inline'), command=self.make_selected_image_inline)
         self._make_inline_index = self.preview_menu.index("end")
         self.preview_menu.add_command(label=i18n._('Insert table…'), command=self.insert_table_dialog)
+        self.preview_menu.add_command(label=i18n._("Move paragraph up"),
+                                      command=lambda: self.move_selected_paragraph(-1))
+        self.preview_menu.add_command(label=i18n._("Move paragraph down"),
+                                      command=lambda: self.move_selected_paragraph(1))
+        self.preview_menu.add_command(label=i18n._("Duplicate paragraph"),
+                                      command=self.duplicate_selected_paragraph)
         self.preview_menu.add_command(label=i18n._('Load this PDF block into code box'), command=self.edit_code_block)
         self.preview_menu.add_command(label=i18n._('Save all PDF blocks as files…'), command=self.save_pdf_blocks)
         self.preview_menu.add_command(label=i18n._('Back to the Word document'), command=self.close_pdf_source)

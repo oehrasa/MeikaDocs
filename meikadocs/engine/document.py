@@ -2719,6 +2719,53 @@ def set_page_break_before(docx_path, index, enabled, out=None, backup=True):
     return _finish_write(docx_path, out or docx_path, infos, data, backup)
 
 
+def move_paragraph(docx_path, index, step, out=None, backup=True):
+    """Swap a body element with its neighbour (step +/-1). Returns backup path."""
+    if step not in (-1, 1):
+        raise ValueError("Move step must be -1 or +1.")
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    children = list(body)
+    if not 0 <= index < len(children) or not 0 <= index + step < len(children):
+        raise IndexError("Cannot move past the document boundary.")
+    if etree.QName(children[index]).localname == "sectPr" \
+            or etree.QName(children[index + step]).localname == "sectPr":
+        raise ValueError("Cannot move a section break.")
+    element, neighbour = children[index], children[index + step]
+    body.remove(element)
+    body.remove(neighbour)
+    if step > 0:
+        body.insert(index, neighbour)
+        body.insert(index + 1, element)
+    else:
+        body.insert(index - 1, element)
+        body.insert(index, neighbour)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
+def duplicate_paragraph(docx_path, index, out=None, backup=True):
+    """Insert a copy of a body element right after it. Returns backup path."""
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    if not 0 <= index < len(body):
+        raise IndexError("Paragraph index out of range")
+    sect_pr = body.find(qn("w:sectPr"))
+    limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
+    at = min(index + 1, limit)
+    body.insert(at, copy.deepcopy(body[index]))
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
 def _resolve_edit_numbering(data, body, index, info, numbering, level):
     """(num_id, use_level) for an edit_paragraph numbering request."""
     if numbering == "keep":
