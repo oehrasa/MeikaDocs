@@ -111,6 +111,63 @@ def _statements_fallback(lines):
     return out
 
 
+def _pop_both(stack, opened):
+    stack.pop()
+    opened.pop()
+
+
+def _pop_to_class(stack, opened):
+    """Pop suites until the innermost open suite is a class (or none)."""
+    while stack and stack[-1] != "class":
+        _pop_both(stack, opened)
+
+
+def _close_zero_level_suites(statement, kind, decorated, lines, stack, opened, use_zero):
+    """Mixed column-0/indented documents: a column-0 statement closes all suites."""
+    if (use_zero and not statement["decorator"] and kind not in ALIGN_OPENERS
+            and statement["first"] != "case" and not decorated
+            and _indent_of(lines[statement["start"] - 1]) == 0):
+        stack.clear()
+        opened.clear()
+
+
+def _level_for_top_level(statement, kind, stack, opened):
+    _pop_to_class(stack, opened)
+    if kind == "class":
+        while stack and stack[-1] == "class":
+            _pop_both(stack, opened)
+    level = len(stack)
+    if statement["opens"]:
+        stack.append("class" if kind == "class" else "block")
+        opened.append(kind)
+    return level
+
+
+def _level_for_align(statement, first, stack, opened):
+    # align with the opener that owns this clause, past any blocks its body opened
+    wanted = {"except": ("try",), "finally": ("try",),
+              "else": ("if", "for", "while", "try"), "elif": ("if",)}[first]
+    while opened and opened[-1] not in wanted:
+        _pop_both(stack, opened)
+    if stack:
+        _pop_both(stack, opened)
+    level = len(stack)
+    if statement["opens"]:
+        stack.append("block")
+        opened.append(first)
+    return level
+
+
+def _level_for_case(statement, stack, opened):
+    while opened and opened[-1] != "match":   # back to the match that owns the case
+        _pop_both(stack, opened)
+    level = len(stack)
+    if statement["opens"]:
+        stack.append("block")
+        opened.append("case")
+    return level
+
+
 def _assign_levels(statements, lines=None):
     """4-space levels from suite openers; def/class return to their class or the top.
 
@@ -135,50 +192,16 @@ def _assign_levels(statements, lines=None):
             previous = statement
             continue
         decorated = previous is not None and previous["decorator"]
-        if (use_zero and not statement["decorator"] and kind not in ALIGN_OPENERS
-                and first != "case" and not decorated
-                and _indent_of(lines[statement["start"] - 1]) == 0):
-            stack.clear()
-            opened.clear()
+        _close_zero_level_suites(statement, kind, decorated, lines, stack, opened, use_zero)
         if statement["decorator"]:
-            while stack and stack[-1] != "class":  # align with the definition that follows
-                stack.pop()
-                opened.pop()
+            _pop_to_class(stack, opened)  # align with the definition that follows
             levels.append(len(stack))
         elif kind in TOP_LEVEL:
-            while stack and stack[-1] != "class":
-                stack.pop()
-                opened.pop()
-            if kind == "class":
-                while stack and stack[-1] == "class":
-                    stack.pop()
-                    opened.pop()
-            levels.append(len(stack))
-            if statement["opens"]:
-                stack.append("class" if kind == "class" else "block")
-                opened.append(kind)
+            levels.append(_level_for_top_level(statement, kind, stack, opened))
         elif first in ALIGN_OPENERS:
-            # align with the opener that owns this clause, past any blocks its body opened
-            wanted = {"except": ("try",), "finally": ("try",),
-                      "else": ("if", "for", "while", "try"), "elif": ("if",)}[first]
-            while opened and opened[-1] not in wanted:
-                stack.pop()
-                opened.pop()
-            if stack:
-                stack.pop()
-                opened.pop()
-            levels.append(len(stack))
-            if statement["opens"]:
-                stack.append("block")
-                opened.append(first)
+            levels.append(_level_for_align(statement, first, stack, opened))
         elif first == "case":
-            while opened and opened[-1] != "match":   # back to the match that owns the case
-                stack.pop()
-                opened.pop()
-            levels.append(len(stack))
-            if statement["opens"]:
-                stack.append("block")
-                opened.append("case")
+            levels.append(_level_for_case(statement, stack, opened))
         else:
             levels.append(len(stack))
             if statement["opens"]:
