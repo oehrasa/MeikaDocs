@@ -615,6 +615,7 @@ _ID = {
     'Columns:': 'Kolom:',
     'Header row': 'Baris header',
     'Make image inline': 'Jadikan gambar sebaris',
+    'Figure %d': 'Gambar %d',
 }
 
 _ZH = {
@@ -1102,6 +1103,7 @@ _ZH = {
     'Columns:': '列数：',
     'Header row': '标题行',
     'Make image inline': '使图像成为行内图像',
+    'Figure %d': '图 %d',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

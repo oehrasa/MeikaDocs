@@ -1004,13 +1004,14 @@ class PreviewMixin:
             self.status.set(i18n._('Choose a valid Word document first.'))
             return "break"
         numbers = [int(m.group(1)) for _i, text, _im in self.rows
-                   if (m := re.match(r"^\s*Figure\s+(\d+)\b", text or ""))]
+                   if (m := re.match(r"^\s*(?:Figure|Gambar|图)\s*(\d+)\b", text or ""))]
         number = (max(numbers) + 1) if numbers else 1
+        caption = i18n._("Figure %d") % number
         self._record_history(source, "insert caption")
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
         try:
-            engine.insert_text(source, "Figure %d" % number, self.selected,
+            engine.insert_text(source, caption, self.selected,
                                backup=self.backup_var.get(), position="after")
         except Exception as exc:
             messagebox.showerror(i18n._("Insert caption"), str(exc))
@@ -1018,7 +1019,7 @@ class PreviewMixin:
         self.refresh()
         self.update()
         for pos, (idx, text, _im) in enumerate(self.rows):
-            if text == "Figure %d" % number and pos > 0 and self.rows[pos - 1][2]:
+            if text == caption and pos > 0 and self.rows[pos - 1][2]:
                 self.select_row(idx, scroll=True)
                 break
         return "break"

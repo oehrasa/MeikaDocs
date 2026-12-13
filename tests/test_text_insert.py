@@ -117,6 +117,34 @@ def test_caption_number_uses_largest_existing(tmp_path):
         app.destroy()
 
 
+def test_caption_follows_ui_language_and_counts_all_prefixes(tmp_path):
+    from meikadocs import i18n
+    from PIL import Image as PILImage
+    from test_engine import make_docx
+    from test_editor_advanced import ready_app
+
+    doc = make_docx(tmp_path / "cap3.docx")
+    engine.insert_text(str(doc), "Figure 1", 0, backup=False)
+    img = tmp_path / "fig.png"
+    PILImage.new("RGB", (100, 60), (10, 10, 200)).save(str(img))
+    engine.insert_image(str(doc), str(img), 0, backup=False)
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        i18n.set_language("id")
+        image_idx = next(i for i, _t, im in app.rows if im)
+        app.select_row(image_idx)
+        app.insert_caption()
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert "Gambar 2" in texts, texts
+    finally:
+        i18n.set_language("en")
+        app.destroy()
+
+
 def test_insert_text_clears_manual_marks(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
