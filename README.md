@@ -141,6 +141,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - Folded code labels show their language and use its identity colour (GitHub Linguist)
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
+- **Search & go to** (**Go to…** button or **Ctrl+Shift+F**; **Ctrl+F** in the code box opens the same popup): one popup searches both the document and the code box, groups the results, and jumps live as you move with the arrow keys — **Enter** confirms, **Esc** closes. With an empty query it lists the document outline (headings and code blocks)
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 

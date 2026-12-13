@@ -228,6 +228,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 ("<Control-Shift-S>", lambda e: self.save_as()),
                 ("<Control-r>", lambda e: self.reload_document()),
                 ("<Control-f>", lambda e: self._focus_search()),
+                ("<Control-Shift-F>", lambda e: self.open_search_popup()),
                 ("<Control-z>", lambda e: self._maybe_document_undo()),
                 ("<Control-y>", lambda e: self._maybe_document_redo()),
                 ("<Control-Shift-Z>", lambda e: self._maybe_document_redo())):
@@ -759,18 +760,22 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._tip(ttk.Button(bar, text="▶", width=2,
                              command=lambda: self.find_next(1)),
                   i18n._('Next match (or Enter in Find)')).grid(row=0, column=3)
+        self._tip(ttk.Button(bar, text=i18n._("Go to…"), width=7,
+                             command=self.open_search_popup),
+                  i18n._('Search both panes and jump to a result (Ctrl+Shift+F)')).grid(
+                      row=0, column=4, padx=(12, 4))
 
         self.preview_zoom_var = tk.IntVar(value=9)
         self.zoom_out_btn = self._tip(
             ttk.Button(bar, text="-", width=2,
                        command=lambda: self.change_preview_zoom(-1)),
             i18n._('Make the preview text smaller'))
-        self.zoom_out_btn.grid(row=0, column=4, padx=(12, 2))
+        self.zoom_out_btn.grid(row=0, column=5, padx=(0, 2))
         self.zoom_in_btn = self._tip(
             ttk.Button(bar, text="+", width=2,
                        command=lambda: self.change_preview_zoom(1)),
             i18n._('Make the preview text larger'))
-        self.zoom_in_btn.grid(row=0, column=5)
+        self.zoom_in_btn.grid(row=0, column=6)
 
         self.place_var = tk.StringVar(value="after")
         self.place_box = self._tip(
@@ -778,19 +783,19 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                          values=("after", "before", "replace"), width=8, state="readonly"),
             i18n._('Insert new content after or before the clicked paragraph; '
                    'choose Replace to overwrite the clicked paragraph'))
-        self.place_box.grid(row=0, column=6, padx=(12, 8))
+        self.place_box.grid(row=0, column=7, padx=(12, 8))
         self.fold_var = tk.BooleanVar(value=False)
         self.fold_check = self._tip(
             ttk.Checkbutton(bar, text=i18n._('Fold code'), variable=self.fold_var,
                             command=self._on_fold_changed),
             i18n._('Collapse inserted code blocks in this preview only'))
-        self.fold_check.grid(row=0, column=7, padx=(0, 8))
+        self.fold_check.grid(row=0, column=8, padx=(0, 8))
         self.skip_var = tk.BooleanVar(value=False)
         self.skip_check = self._tip(
             ttk.Checkbutton(bar, text=i18n._('Hide blank'), variable=self.skip_var,
                             command=self.rebuild_preview),
             i18n._('Hide empty paragraphs in this preview only'))
-        self.skip_check.grid(row=0, column=8)
+        self.skip_check.grid(row=0, column=9)
 
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))

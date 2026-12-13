@@ -1,12 +1,76 @@
 """Document preview rendering, navigation and selection for the MeikaDocs GUI."""
 import ast
 import os
-from tkinter import messagebox
+import tkinter as tk
+from tkinter import messagebox, ttk
 
 from meikadocs import i18n
 from meikadocs.engine import document as engine
 from meikadocs.dialogs import BackupDialog, PagePreviewWindow, ReplaceDialog, TableCellDialog
 from meikadocs.text_utils import display_text
+
+
+def _snippet_around(text, needle):
+    """Flattened snippet of `text` windowed around the (lowercased) needle."""
+    flat = " ".join((text or "").split())
+    if not flat:
+        return ""
+    pos = flat.lower().find(needle) if needle else 0
+    if pos < 0:
+        pos = 0
+    start = max(0, pos - 20)
+    end = min(len(flat), start + 70)
+    start = max(0, end - 70)
+    return ("…" if start > 0 else "") + flat[start:end] + ("…" if end < len(flat) else "")
+
+
+def _result_kind(info, idx, code_flags):
+    style = (info.get("style") or "") if info else ""
+    if style.startswith("Heading"):
+        return "heading" + (style[len("Heading"):].strip() or "?")
+    if idx in code_flags:
+        return "code"
+    if info and info.get("table_lines"):
+        return "table"
+    return "paragraph"
+
+
+def _collect_search_results(rows, para_info, code_flags, code_lines, query, limit=200):
+    """Grouped search results for the Search & go-to popup.
+
+    Returns (results, document_total, code_total); results are capped at
+    `limit` per pane. An empty query yields the document outline (headings
+    and code-block starts, in document order) and no code results. A bare
+    number matches paragraph index and code line number respectively.
+    Items are {"source": "doc"|"code", "index"|"line", "kind", "snippet"}.
+    """
+    needle = (query or "").strip().lower()
+    results = []
+    if not needle:
+        previous_code = False
+        for idx, text, _image in rows:
+            kind = _result_kind(para_info.get(idx, {}), idx, code_flags)
+            is_heading = kind.startswith("heading")
+            is_block_start = idx in code_flags and not previous_code
+            previous_code = idx in code_flags
+            if is_heading or is_block_start:
+                results.append({"source": "doc", "index": idx, "kind": kind,
+                                "snippet": _snippet_around(text, "")})
+        total = len(results)
+        return results[:limit], total, 0
+    doc_results = []
+    for idx, text, image in rows:
+        flat = " ".join((text or "").split()).lower()
+        if needle in flat or needle == str(idx):
+            doc_results.append({"source": "doc", "index": idx,
+                                "kind": _result_kind(para_info.get(idx, {}), idx, code_flags),
+                                "snippet": _snippet_around(text, needle)})
+    code_results = []
+    for number, line in enumerate(code_lines, 1):
+        if needle in line.lower() or needle == str(number):
+            code_results.append({"source": "code", "line": number, "kind": "code",
+                                 "snippet": _snippet_around(line, needle)})
+    return doc_results[:limit] + code_results[:limit], len(doc_results), len(code_results)
 
 
 class PreviewMixin:
@@ -713,3 +777,174 @@ class PreviewMixin:
         self.hit_pos = (self.hit_pos + step) % len(self.search_hits)
         self.select_row(self.search_hits[self.hit_pos], scroll=True)
         self._update_search_count("%d of %d" % (self.hit_pos + 1, len(self.search_hits)))
+
+    # ---------- Search & go-to popup (both panes, live jump) ----------
+
+    def _jump_to_search_result(self, item):
+        """Jump the relevant pane to one search result."""
+        if not item:
+            return
+        if item["source"] == "doc":
+            self.select_row(item["index"], scroll=True)
+            return
+        widget = getattr(self, "code_text", None)
+        if widget is None:
+            return
+        needle = self.search_var.get().strip()
+        pos = None
+        if needle:
+            try:
+                pos = widget.search(needle, "%d.0" % item["line"],
+                                    stopindex="end", nocase=True)
+            except Exception:
+                pos = None
+        widget.tag_remove("sel", "1.0", "end")
+        if pos:
+            widget.mark_set("insert", pos)
+            widget.tag_add("sel", pos, "%s+%dc" % (pos, len(needle)))
+        else:
+            widget.mark_set("insert", "%d.0" % item["line"])
+        widget.see("insert")
+
+    def _search_kind_label(self, kind):
+        if kind.startswith("heading"):
+            return i18n._("Heading %s") % kind[len("heading"):]
+        return {"code": i18n._("Code"), "table": i18n._("Table"),
+                "paragraph": i18n._("Paragraph")}.get(kind, kind)
+
+    def open_search_popup(self, event=None):
+        """Popup listing document + code-box matches (outline when empty).
+
+        Arrow keys move the selection and jump live; Enter closes with
+        focus in the jumped-to pane, Esc closes without moving focus."""
+        existing = getattr(self, "_search_popup", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.lift()
+                    existing.focus_force()
+                    return "break"
+            except Exception:
+                pass
+        self._search_popup = None
+        top = tk.Toplevel(self)
+        top.title(i18n._("Search & go to"))
+        top.transient(self)
+        top.geometry("560x360")
+        top.update_idletasks()
+        x = self.winfo_rootx() + max(0, (self.winfo_width() - 560) // 2)
+        y = self.winfo_rooty() + max(0, (self.winfo_height() - 360) // 2)
+        top.geometry("+%d+%d" % (x, y))
+        self._search_popup = top
+        frame = ttk.Frame(top, padding=10)
+        frame.pack(fill="both", expand=True)
+        query_var = tk.StringVar(value=self.search_var.get())
+        entry = ttk.Entry(frame, textvariable=query_var)
+        entry.pack(fill="x", pady=(0, 6))
+        results_box = tk.Listbox(frame, exportselection=False, height=12)
+        results_box.pack(fill="both", expand=True)
+        top._entry = entry
+        top._query_var = query_var
+        top._results_list = results_box
+        top._result_items = []
+
+        def close(focus_target=True):
+            item = None
+            selection = results_box.curselection()
+            if selection:
+                item = top._result_items[selection[0]]
+            self._search_popup = None
+            try:
+                top.destroy()
+            except Exception:
+                pass
+            if focus_target:
+                try:
+                    (self.code_text if item and item["source"] == "code"
+                     else self.preview).focus_force()
+                except Exception:
+                    pass
+            return "break"
+
+        def rebuild():
+            query = query_var.get()
+            if query != self.search_var.get():
+                self.search_var.set(query)
+            code_lines = []
+            if getattr(self, "code_text", None) is not None:
+                code_lines = self._code_without_ghost().splitlines()
+            found, doc_total, code_total = _collect_search_results(
+                getattr(self, "rows", []), getattr(self, "para_info", {}),
+                getattr(self, "code_flags", set()), code_lines, query.strip())
+            doc_items = [r for r in found if r["source"] == "doc"]
+            code_items = [r for r in found if r["source"] == "code"]
+            items, labels = [], []
+
+            def add(item, label):
+                items.append(item)
+                labels.append(label)
+
+            if doc_items:
+                add(None, i18n._("Document"))
+                for r in doc_items:
+                    add(r, "¶%d · %s · %s" % (r["index"],
+                                              self._search_kind_label(r["kind"]),
+                                              r["snippet"]))
+                if doc_total > len(doc_items):
+                    add(None, i18n._("+%d more") % (doc_total - len(doc_items)))
+            if code_items:
+                add(None, i18n._("Code box"))
+                for r in code_items:
+                    add(r, "Ln %d · %s" % (r["line"], r["snippet"]))
+                if code_total > len(code_items):
+                    add(None, i18n._("+%d more") % (code_total - len(code_items)))
+            if not items:
+                add(None, i18n._("No matches"))
+            results_box.delete(0, "end")
+            for label in labels:
+                results_box.insert("end", label)
+            top._result_items = items
+            first = next((i for i, r in enumerate(items) if r is not None), None)
+            if first is not None:
+                results_box.selection_set(first)
+                results_box.activate(first)
+                self._jump_to_search_result(items[first])
+
+        def move(delta):
+            items = top._result_items
+            if not items:
+                return "break"
+            current = results_box.curselection()
+            index = current[0] if current else -1
+            for _ in range(len(items)):
+                index = (index + delta) % len(items)
+                if items[index] is not None:
+                    break
+            else:
+                return "break"
+            results_box.selection_clear(0, "end")
+            results_box.selection_set(index)
+            results_box.activate(index)
+            results_box.see(index)
+            self._jump_to_search_result(items[index])
+            return "break"
+
+        def jump_on_select(_event=None):
+            selection = results_box.curselection()
+            if selection:
+                self._jump_to_search_result(top._result_items[selection[0]])
+
+        query_var.trace_add("write", lambda *_: rebuild())
+        entry.bind("<Down>", lambda _e: move(1))
+        entry.bind("<Up>", lambda _e: move(-1))
+        entry.bind("<Return>", lambda _e: close())
+        results_box.bind("<Down>", lambda _e: move(1))
+        results_box.bind("<Up>", lambda _e: move(-1))
+        results_box.bind("<Return>", lambda _e: close())
+        results_box.bind("<Double-Button-1>", lambda _e: close())
+        results_box.bind("<<ListboxSelect>>", jump_on_select)
+        top.bind("<Escape>", lambda _e: close(focus_target=False))
+        rebuild()
+        entry.focus_force()
+        entry.icursor("end")
+        return "break"

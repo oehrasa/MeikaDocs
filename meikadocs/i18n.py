@@ -568,6 +568,17 @@ _ID = {
     '[TABLE]': '[TABEL]',
     'likely, ': 'kemungkinan, ',
     'optional hex, no #': 'heks opsional, tanpa #',
+    'Search & go to': 'Cari & pergi ke',
+    'Go to…': 'Pergi ke…',
+    'Search both panes and jump to a result (Ctrl+Shift+F)': 'Cari di kedua panel dan lompat ke hasil (Ctrl+Shift+F)',
+    'Document': 'Dokumen',
+    'Code box': 'Kotak kode',
+    'No matches': 'Tidak ada kecocokan',
+    '+%d more': '+%d lagi',
+    'Heading %s': 'Judul %s',
+    'Code': 'Kode',
+    'Table': 'Tabel',
+    'Paragraph': 'Paragraf',
 }
 
 _ZH = {
@@ -1013,6 +1024,17 @@ _ZH = {
     '[TABLE]': '[表格]',
     'likely, ': '疑似，',
     'optional hex, no #': '可选十六进制，不带 #',
+    'Search & go to': '搜索并转到',
+    'Go to…': '转到…',
+    'Search both panes and jump to a result (Ctrl+Shift+F)': '搜索两个窗格并跳转到结果 (Ctrl+Shift+F)',
+    'Document': '文档',
+    'Code box': '代码框',
+    'No matches': '无匹配',
+    '+%d more': '+%d 更多',
+    'Heading %s': '标题 %s',
+    'Code': '代码',
+    'Table': '表格',
+    'Paragraph': '段落',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

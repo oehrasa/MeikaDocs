@@ -1346,11 +1346,8 @@ class EditorMixin:
         return "break"
 
     def _find_in_code_prompt(self, event=None):
-        needle = simpledialog.askstring("Find in code", "Find:",
-                                        parent=self.code_text)
-        if needle:
-            self._find_in_code(needle, 1)
-        return "break"
+        # Ctrl+F in the code box opens the unified Search & go-to popup.
+        return self.open_search_popup(event)
 
     def _goto_line_prompt(self, event=None):
         number = simpledialog.askinteger("Go to line", "Line number:",
