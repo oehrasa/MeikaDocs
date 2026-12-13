@@ -848,9 +848,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.skip_check.grid(row=0, column=9)
         self.show_page_numbers_var = tk.BooleanVar(value=False)
         self.page_check = self._tip(
-            ttk.Checkbutton(bar, text=i18n._('Show page numbers'),
+            ttk.Checkbutton(bar, text=i18n._('Page number'),
                             variable=self.show_page_numbers_var,
-                            command=self.rebuild_preview),
+                            command=self._on_page_numbers_toggled),
             i18n._('Show a page badge on the first paragraph of each page '
                    '(from the stored page breaks)'))
         self.page_check.grid(row=0, column=10, padx=(12, 0))

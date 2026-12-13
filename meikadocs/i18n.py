@@ -594,7 +594,6 @@ _ID = {
     'Paragraph': 'Paragraf',
     'After': 'Sesudah',
     'Before': 'Sebelum',
-    'Show page numbers': 'Tampilkan nomor halaman',
     'Show a page badge on the first paragraph of each'
     ' page (from the stored page breaks)':
     'Tampilkan badge halaman di paragraf pertama seti'
@@ -630,13 +629,15 @@ _ID = {
     'Plain text cannot be run.': 'Teks biasa tidak dapat dijalankan.',
     'Batch insert works with code blocks only.': 'Sisipan batch hanya untuk blok kode.',
     'Edit preview': 'Edit pratinjau',
-        'Edit the preview text directly; toggle off to ap'
-    'ply (Ctrl+Z undoes the applied edit)':     'Edit teks pratinjau secara langsung; matikan unt'
+    'Edit the preview text directly; toggle off to ap'
+    'ply (Ctrl+Z undoes the applied edit)':
+    'Edit teks pratinjau secara langsung; matikan unt'
     'uk menerapkan (Ctrl+Z membatalkan edit yang dite'
     'rapkan)',
     'Editing preview: toggle off to apply changes.': 'Mengedit pratinjau: matikan untuk menerapkan perubahan.',
     'Preview edit cancelled: the line count changed.': 'Edit pratinjau dibatalkan: jumlah baris berubah.',
     'The PDF source is read-only in the preview.': 'Sumber PDF hanya-baca di pratinjau.',
+    'Page number': 'Nomor halaman',
 }
 
 _ZH = {
@@ -1104,7 +1105,6 @@ _ZH = {
     'Paragraph': '段落',
     'After': '之后',
     'Before': '之前',
-    'Show page numbers': '显示页码',
     'Show a page badge on the first paragraph of each'
     ' page (from the stored page breaks)': '在每页第一段显示页码徽章（来自已存储的分页符）',
     'Insert image': '插入图像',
@@ -1143,6 +1143,7 @@ _ZH = {
     'Editing preview: toggle off to apply changes.': '正在编辑预览：关闭后应用更改。',
     'Preview edit cancelled: the line count changed.': '预览编辑已取消：行数已更改。',
     'The PDF source is read-only in the preview.': 'PDF 源文件在预览中为只读。',
+    'Page number': '页码',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

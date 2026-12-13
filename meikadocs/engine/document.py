@@ -2378,6 +2378,60 @@ def _assign_page_numbers(body, para_info):
             page += _section_page_increment(el)
 
 
+def _match_pages_to_paragraphs(pdf_pages_text, para_texts):
+    """Map paragraph texts to 1-based PDF pages by sequential needle search.
+
+    Each paragraph is located by its first words in the whitespace-
+    normalized page stream, scanning forward only (monotonic). Paragraphs
+    that cannot be found (placeholders, images) keep the current page."""
+    norm_pages = [" ".join((text or "").split()) for text in pdf_pages_text]
+    lowered = [text.lower() for text in norm_pages]
+    total = len(norm_pages)
+    pages = []
+    page_idx = 0
+    offset = 0
+    for text in para_texts:
+        flat = " ".join((text or "").split())
+        if not flat or flat == "[TABLE]" or total == 0:
+            pages.append(min(page_idx + 1, total) if total else 1)
+            continue
+        needle = flat[:48].lower()
+        found = None
+        for candidate in range(page_idx, total):
+            start = offset if candidate == page_idx else 0
+            pos = lowered[candidate].find(needle, start)
+            if pos >= 0:
+                found = (candidate, pos)
+                break
+        if found is not None:
+            page_idx, pos = found
+            offset = pos + len(needle)
+            pages.append(page_idx + 1)
+        else:
+            pages.append(min(page_idx + 1, total))
+    return pages
+
+
+def rendered_page_numbers(docx_path, rows=None):
+    """{body_index: page} from a LibreOffice PDF rendering of the document.
+
+    Falls back to sequential matching failures keeping the last matched
+    page. Requires LibreOffice (render_pdf) and PyMuPDF."""
+    from meikadocs.engine.pdf import _fitz
+
+    pdf_path = render_pdf(docx_path)
+    fitz = _fitz()
+    doc = fitz.open(pdf_path)
+    try:
+        pages_text = [page.get_text() for page in doc]
+    finally:
+        doc.close()
+    if rows is None:
+        rows, _info, _flags = read_document(docx_path)
+    matched = _match_pages_to_paragraphs(pages_text, [text for _i, text, _im in rows])
+    return {idx: page for (idx, _t, _im), page in zip(rows, matched)}
+
+
 def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     """Return (rows, para_info, code_flags) from one load and one parse.
 
@@ -2841,6 +2895,63 @@ def rewrite_paragraphs(docx_path, edits, out=None, backup=True):
         if not 0 <= index < len(body) or body[index].tag != qn("w:p"):
             raise ValueError("Selected element is not a text paragraph")
         _apply_text_keep_runs(body[index], text)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
+def apply_preview_edits(docx_path, plain_edits=None, deletions=(), insertions=(),
+                        code_replacements=(), out=None, backup=True):
+    """Apply preview-edit operations in one load/write transaction.
+
+    plain_edits: {body_index: new_text}; deletions: body indexes;
+    insertions: [(anchor_index, [texts])] plain paragraphs inserted
+    before the element at anchor_index; code_replacements:
+    [(start, count, new_text, language, theme, font, size, fill)].
+    Operations apply in descending index order so anchors stay valid.
+    Returns the backup path."""
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    priority = {"code": 0, "delete": 1, "edit": 2, "insert": 3}
+    ops = []
+    for index, text in (plain_edits or {}).items():
+        ops.append((index, "edit", text))
+    for index in deletions:
+        ops.append((index, "delete", None))
+    for anchor, texts in insertions:
+        ops.append((anchor, "insert", list(texts)))
+    for replacement in code_replacements:
+        ops.append((replacement[0], "code", replacement))
+    ops.sort(key=lambda op: (-op[0], priority[op[1]]))
+    for anchor, kind, payload in ops:
+        if kind == "edit":
+            if not 0 <= anchor < len(body) or body[anchor].tag != qn("w:p"):
+                raise ValueError("Selected element is not a text paragraph")
+            _apply_text_keep_runs(body[anchor], payload)
+        elif kind == "delete":
+            if not 0 <= anchor < len(body):
+                raise IndexError("Paragraph index out of range")
+            body.remove(body[anchor])
+        elif kind == "insert":
+            sect_pr = body.find(qn("w:sectPr"))
+            limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
+            at = max(0, min(int(anchor), limit))
+            for offset, text in enumerate(payload):
+                body.insert(at + offset, _plain_paragraph(text))
+        else:
+            start, count, text, language, theme, font, size, fill = payload
+            if start < 0 or start + count > len(body):
+                raise IndexError("Code block out of range")
+            for _ in range(count):
+                body.remove(body[start])
+            lines = tokenize_lines(text, language)
+            colors = THEMES.get(theme, {})
+            for offset, line in enumerate(lines):
+                body.insert(start + offset,
+                            make_paragraph(line, colors, font, size, fill, 360))
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     return _finish_write(docx_path, out or docx_path, infos, data, backup)

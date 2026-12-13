@@ -55,7 +55,7 @@ def test_gui_edit_mode_roundtrip_docx(tmp_path):
         app.destroy()
 
 
-def test_gui_edit_mode_rejects_line_count_change(tmp_path):
+def test_gui_edit_mode_insert_line_applies(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
         app.set_preview_edit(True)
@@ -63,9 +63,32 @@ def test_gui_edit_mode_rejects_line_count_change(tmp_path):
         app.preview.insert("1.0", "extra line\n")
         app.set_preview_edit(False)
         app.update()
-        assert app.preview_edit_var.get() is True  # still editing, nothing applied
+        assert app.preview_edit_var.get() is False
         texts = [t for _i, t, _im in app.rows]
+        assert texts[0] == "extra line", texts
         assert "Hello world" in texts
+    finally:
+        app.destroy()
+
+
+def test_gui_edit_mode_delete_blank_line(tmp_path):
+    from meikadocs.engine import document as engine
+
+    app = _docx_with_code(tmp_path)
+    try:
+        doc = app.doc_var.get()
+        engine.insert_text(doc, "", 0, backup=False, position="after")
+        app.refresh()
+        app.update()
+        blank_idx = next(i for i, t, _im in app.rows if t == "")
+        app.set_preview_edit(True)
+        app.update()
+        line_no = app.display_rows.index(blank_idx) + 1
+        app.preview.delete("%d.0" % line_no, "%d.0+1l" % line_no)
+        app.set_preview_edit(False)
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert "" not in texts, texts
     finally:
         app.destroy()
 
@@ -132,7 +155,7 @@ def test_failed_commit_keeps_draft_and_restores_document(tmp_path, monkeypatch):
         def boom(*a, **kw):
             raise RuntimeError("simulated write failure")
 
-        monkeypatch.setattr(_engine, "replace_code_block", boom)
+        monkeypatch.setattr(_engine, "apply_preview_edits", boom)
         app.set_preview_edit(False)
         app.update()
         # draft retained, still editing

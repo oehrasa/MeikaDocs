@@ -74,6 +74,107 @@ def _collect_search_results(rows, para_info, code_flags, code_lines, query, limi
     return doc_results[:limit] + code_results[:limit], len(doc_results), len(code_results)
 
 
+def _aligned_current_lines(snapshot_texts, current_texts):
+    """Align snapshot lines to current lines.
+
+    Returns (mapping, insertions): mapping is snap_pos -> cur_pos for
+    equal/replaced pairs that correspond; insertions is
+    {snap_anchor_pos: [cur texts]} for lines added before that position
+    (anchor == len(snapshot) means at the end)."""
+    import difflib
+
+    matcher = difflib.SequenceMatcher(a=list(snapshot_texts), b=list(current_texts),
+                                      autojunk=False)
+    mapping = {}
+    insertions = {}
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("equal", "replace"):
+            for off in range(min(i2 - i1, j2 - j1)):
+                mapping[i1 + off] = j1 + off
+        if tag == "insert":
+            insertions.setdefault(i1, []).extend(current_texts[j1:j2])
+        elif tag == "replace" and (j2 - j1) > (i2 - i1):
+            extra = current_texts[j1 + (i2 - i1):j2]
+            insertions.setdefault(i2, []).extend(extra)
+    return mapping, insertions
+
+
+def _plan_edit_ops(snapshot, current_texts):
+    """Plan engine ops from snapshot entries and current segment texts.
+
+    snapshot: [{"index", "kind": plain|code|fixed, "text"}] in display order.
+    Returns {"plain_edits": {idx: text}, "deletions": [idx],
+             "insertions": [(anchor_idx, [texts])],
+             "code_replacements": [(start, count, new_text)]}.
+    Fixed (placeholder) lines are never modified, deleted or inserted into
+    by alignment: their changes are ignored."""
+    snap_texts = [entry["text"] for entry in snapshot]
+    mapping, insertions = _aligned_current_lines(snap_texts, current_texts)
+    # contiguous code blocks in snapshot order: (body_start, snap_lo, snap_hi)
+    blocks = []
+    pos = 0
+    while pos < len(snapshot):
+        if snapshot[pos]["kind"] == "code":
+            start = pos
+            while pos < len(snapshot) and snapshot[pos]["kind"] == "code":
+                pos += 1
+            blocks.append((snapshot[start]["index"], start, pos))
+        else:
+            pos += 1
+    block_of_pos = {}
+    for block in blocks:
+        for p in range(block[1], block[2]):
+            block_of_pos[p] = block
+    dirty_blocks = set()
+    plain_edits = {}
+    deletions = []
+    for p, entry in enumerate(snapshot):
+        if entry["kind"] == "fixed":
+            continue
+        if p not in mapping:
+            if entry["kind"] == "code":
+                dirty_blocks.add(block_of_pos[p][0])
+            else:
+                deletions.append(entry["index"])
+        elif current_texts[mapping[p]] != entry["text"]:
+            if entry["kind"] == "code":
+                dirty_blocks.add(block_of_pos[p][0])
+            else:
+                plain_edits[entry["index"]] = current_texts[mapping[p]]
+    plain_insertions = []
+    for anchor_pos in sorted(insertions):
+        texts = insertions[anchor_pos]
+        prev_entry = snapshot[anchor_pos - 1] if anchor_pos > 0 else None
+        next_entry = snapshot[anchor_pos] if anchor_pos < len(snapshot) else None
+        if prev_entry is not None and prev_entry["kind"] == "code" \
+                and next_entry is not None and next_entry["kind"] == "code":
+            dirty_blocks.add(block_of_pos[anchor_pos - 1][0])
+            continue
+        if anchor_pos < len(snapshot):
+            plain_insertions.append((snapshot[anchor_pos]["index"], texts))
+        elif snapshot:
+            plain_insertions.append((snapshot[-1]["index"] + 1, texts))
+        else:
+            plain_insertions.append((0, texts))
+    code_replacements = []
+    for body_start, lo, hi in blocks:
+        if body_start not in dirty_blocks:
+            continue
+        new_lines = []
+        for p in range(lo, hi):
+            new_lines.extend(insertions.get(p, []))
+            if p in mapping:
+                new_lines.append(current_texts[mapping[p]])
+        new_lines.extend(insertions.get(hi, []) if hi < len(snapshot)
+                         and snapshot[hi]["kind"] == "code" else [])
+        old_text = "\n".join(snapshot[p]["text"] for p in range(lo, hi))
+        new_text = "\n".join(new_lines)
+        if new_text != old_text:
+            code_replacements.append((body_start, hi - lo, new_text))
+    return {"plain_edits": plain_edits, "deletions": deletions,
+            "insertions": plain_insertions, "code_replacements": code_replacements}
+
+
 class PreviewMixin:
     # ---------- document preview navigation ----------
 
@@ -103,6 +204,7 @@ class PreviewMixin:
         self.selected = None
         self.hit_pos = -1
         self.code_block_target = None
+        self._apply_rendered_pages(path)
         view = (getattr(self, "_document_views", None) or {}).get(path) or {}
         if view.get("expanded"):
             self.expanded_blocks = {i for i in view["expanded"] if isinstance(i, int)}
@@ -382,6 +484,44 @@ class PreviewMixin:
                         code_tokens[index] = lines[offset]
         return code_tokens, block_lang, block_language, likely_start
 
+    def _apply_rendered_pages(self, path):
+        """Replace stored-break pages with LibreOffice-rendered pages when shown.
+
+        Documents never rendered by Word/LibreOffice carry no stored
+        breaks (every paragraph would read page 1); the rendered PDF
+        pagination is authoritative when LibreOffice is available."""
+        if getattr(self, "pdf_view", None):
+            return
+        pages_var = getattr(self, "show_page_numbers_var", None)
+        if pages_var is None or not pages_var.get() or not getattr(self, "rows", None):
+            return
+        try:
+            if not engine.find_libreoffice():
+                return
+            stat = os.stat(path)
+            key = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+            cache = getattr(self, "_rendered_pages_cache", None)
+            if cache is None:
+                cache = self._rendered_pages_cache = {}
+            if key not in cache:
+                cache[key] = engine.rendered_page_numbers(path, self.rows)
+                while len(cache) > 4:
+                    cache.pop(next(iter(cache)))
+            rendered = cache[key]
+        except Exception:
+            return
+        seen = set()
+        for idx, _text, _image in self.rows:
+            if idx in rendered and idx in self.para_info:
+                self.para_info[idx]["page"] = rendered[idx]
+                self.para_info[idx]["page_start"] = rendered[idx] not in seen
+                seen.add(rendered[idx])
+
+    def _on_page_numbers_toggled(self):
+        if self.show_page_numbers_var.get() and not getattr(self, "pdf_view", None):
+            self._apply_rendered_pages(self._current_document_path())
+        self.rebuild_preview()
+
     def _insert_page_badge(self, info):
         """Distinct [Page N] prefix when this paragraph starts a page."""
         pages_var = getattr(self, "show_page_numbers_var", None)
@@ -462,8 +602,11 @@ class PreviewMixin:
             self.preview.tag_add("codeband", band_start, "end-1c")
 
     def rebuild_preview(self):
-        if getattr(self, "_edit_snapshot", None) is not None:
+        if getattr(self, "_edit_snapshot", None) is not None \
+                and not getattr(self, "_in_edit_render", False):
             return  # an edit-mode draft is showing; rebuilds resume after commit
+        editing = bool(getattr(self, "preview_edit_var", None) is not None
+                       and self.preview_edit_var.get())
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
         self.display_rows = []
@@ -480,7 +623,7 @@ class PreviewMixin:
         while i < len(self.rows):
             idx, text, image = self.rows[i]
             starts_block = (i == 0 or self.rows[i - 1][0] not in self.code_flags)
-            if self.fold_var.get() and idx in self.code_flags and starts_block:
+            if self.fold_var.get() and not editing and idx in self.code_flags and starts_block:
                 j = i
                 while j < len(self.rows) and self.rows[j][0] in self.code_flags:
                     j += 1
@@ -489,7 +632,7 @@ class PreviewMixin:
                                               likely_start, add_prefix)
                     i = j
                     continue
-            if self.skip_var.get() and not image and not text.strip():
+            if self.skip_var.get() and not editing and not image and not text.strip():
                 i += 1
                 continue
             if text == "<sectPr>":
@@ -1050,20 +1193,26 @@ class PreviewMixin:
     # ---------- Edit mode: direct editing on the preview ----------
 
     def _docx_edit_snapshot(self):
+        """Pre-render snapshot entries (kinds/indexes); texts are re-read
+        from the rendered widget so gutter/badges are accounted for."""
         snapshot = []
         for idx, text, image in self.rows:
             if text == "<sectPr>":
                 continue
             info = self.para_info.get(idx, {})
-            if image or text == "[TABLE]" or info.get("table_lines"):
-                snapshot.append({"index": idx, "kind": "fixed",
-                                 "text": "[IMAGE]" if image else "[TABLE]"})
+            if image:
+                snapshot.append({"index": idx, "kind": "fixed", "text": "[IMAGE]"})
+            elif info.get("table_lines"):
+                for line in info["table_lines"]:
+                    snapshot.append({"index": idx, "kind": "fixed", "text": line})
+            elif text == "[TABLE]":
+                snapshot.append({"index": idx, "kind": "fixed", "text": "[TABLE]"})
             elif idx in self.code_flags:
                 snapshot.append({"index": idx, "kind": "code",
                                  "text": " ".join(text.split("\n"))})
             else:
                 snapshot.append({"index": idx, "kind": "plain",
-                                 "text": " ".join(text.split())})
+                                 "text": "" if not text.strip() else " ".join(text.split())})
         return snapshot
 
     def _md_edit_snapshot(self):
@@ -1077,18 +1226,35 @@ class PreviewMixin:
                 snapshot.append({"index": None, "kind": kind, "item": item, "text": item["text"]})
         return snapshot
 
-    def _render_edit_snapshot(self, snapshot):
-        self.preview.configure(state="normal")
-        self.preview.delete("1.0", "end")
-        self.display_rows = []
-        self.folded_rows = {}
-        for entry in snapshot:
-            self.display_rows.append(entry["index"] if entry["index"] is not None else len(self.display_rows))
-            self.preview.insert("end", entry["text"] + "\n")
-        try:
-            self.preview.edit_reset()
-        except Exception:
-            pass
+    @staticmethod
+    def _extract_edit_segment(line, kind_hint=None):
+        """Editable segment of a rendered preview line (gutter/badges stripped)."""
+        import re as _re
+
+        text = line
+        match = _re.match(r"^\s*\d+(?: \?|  )", text)
+        if match:
+            text = text[match.end():]
+        if text.startswith("[Page "):
+            close = text.find("]  ")
+            if close > 0:
+                text = text[close + 3:]
+        text = _re.sub(r"  \[H[^\]]*\]$", "", text)
+        if kind_hint == "code":
+            text = _re.sub(r"  \[[^\]]+\]$", "", text)
+        if text == "(blank paragraph)":
+            return ""
+        return text
+
+    def _widget_edit_lines(self, snapshot=None):
+        raw = self.preview.get("1.0", "end-1c")
+        if raw.endswith("\n"):
+            raw = raw[:-1]
+        lines = raw.split("\n") if raw else []
+        if snapshot is not None and len(lines) == len(snapshot):
+            return [self._extract_edit_segment(line, entry["kind"])
+                    for line, entry in zip(lines, snapshot)]
+        return [self._extract_edit_segment(line) for line in lines]
 
     def set_preview_edit(self, on):
         """Toggle edit mode (also used by tests); the checkbox calls the same path."""
@@ -1106,69 +1272,79 @@ class PreviewMixin:
             self.status.set(i18n._("The PDF source is read-only in the preview."))
             return
         if self.pdf_view:
-            snapshot = self._md_edit_snapshot()
+            pre = self._md_edit_snapshot()
             self._edit_source_path = self.pdf_view["path"]
         else:
             if not getattr(self, "rows", None):
                 self.preview_edit_var.set(False)
                 self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
                 return
-            snapshot = self._docx_edit_snapshot()
+            pre = self._docx_edit_snapshot()
             self._edit_source_path = self._current_document_path()
-        self._edit_snapshot = snapshot
-        was_selected = self.selected
-        self._render_edit_snapshot(snapshot)
-        if was_selected in self.display_rows:
-            self.select_row(was_selected)
+        self._edit_snapshot = pre
+        self._in_edit_render = True
+        try:
+            self.rebuild_preview()
+        finally:
+            self._in_edit_render = False
+        # baseline segment texts from the rendered widget (gutter/badges in place)
+        if len(self._widget_edit_lines()) == len(pre):
+            for entry, segment in zip(pre, self._widget_edit_lines(pre)):
+                entry["text"] = segment
+        self._edit_snapshot = pre
         self.status.set(i18n._("Editing preview: toggle off to apply changes."))
 
     def _commit_preview_edit(self):
         snapshot = getattr(self, "_edit_snapshot", None)
         if snapshot is None:
             return
-        raw = self.preview.get("1.0", "end-1c")
-        if raw.endswith("\n"):
-            raw = raw[:-1]  # Tk always appends one implicit final newline
-        lines = raw.split("\n") if snapshot else []
-        if len(lines) != len(snapshot):
-            self.status.set(i18n._("Preview edit cancelled: the line count changed."))
-            self.preview_edit_var.set(True)
-            self._render_edit_snapshot(snapshot)
-            return
-        changed = [k for k, entry in enumerate(snapshot)
-                   if entry["kind"] != "fixed" and lines[k] != entry["text"]]
-        self._edit_snapshot = None
-        if not changed:
-            self._finish_edit_mode(None)
-            return
+        lines = self._widget_edit_lines(snapshot)
         source = getattr(self, "_edit_source_path", None)
         if not source or not os.path.isfile(source):
+            self._edit_snapshot = None
             self.preview_edit_var.set(False)
+            return
+        if self.pdf_view:
+            changed = any(lines[k] != snapshot[k]["text"]
+                          for k in range(min(len(lines), len(snapshot)))) \
+                or len(lines) != len(snapshot)
+            ops = None
+        else:
+            ops = _plan_edit_ops(snapshot, lines)
+            changed = bool(ops["plain_edits"] or ops["deletions"]
+                           or ops["insertions"] or ops["code_replacements"])
+        if not changed:
+            self._edit_snapshot = None
+            self._finish_edit_mode(None)
             return
         history_before = len(self.history)
         self._record_history(source, "edit preview")
         snapshot_path = self.history[-1][0] if len(self.history) > history_before else None
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
+        self._edit_snapshot = None  # allow the rebuilds below; restored on failure
         try:
             if self.pdf_view:
-                self._commit_markdown_edit(source, snapshot, lines, changed)
+                self._commit_markdown_edit(source, snapshot, lines)
             else:
-                self._commit_docx_edit(source, snapshot, lines, changed)
+                self._commit_docx_edit(source, ops)
         except Exception as exc:
-            # roll the file back to the pre-commit snapshot and keep the
-            # edited draft in the widget so the user can retry
             if snapshot_path:
                 try:
                     engine.copy_document(snapshot_path, source)
                 except Exception:
                     pass
                 del self.history[history_before:]
+            # keep the draft exactly as typed so the user can retry
             self._edit_snapshot = snapshot
             self.preview_edit_var.set(True)
             messagebox.showerror(i18n._("Edit preview"), str(exc))
             return
-        first_changed = snapshot[changed[0]]["index"]
+        first_changed = None
+        if ops and ops["plain_edits"]:
+            first_changed = next(iter(ops["plain_edits"]))
+        elif snapshot:
+            first_changed = snapshot[0]["index"]
         self._finish_edit_mode(first_changed)
 
     def _finish_edit_mode(self, select_index):
@@ -1182,66 +1358,51 @@ class PreviewMixin:
             self.select_row(select_index, scroll=True)
             self._move_caret_to_selected()
 
-    def _commit_docx_edit(self, source, snapshot, lines, changed):
-        plain = {}
-        changed_code = set()
-        for k in changed:
-            entry = snapshot[k]
-            if entry["kind"] == "plain":
-                plain[entry["index"]] = lines[k]
-            elif entry["kind"] == "code":
-                changed_code.add(entry["index"])
-        backup = self.backup_var.get()
-        if plain:
-            engine.rewrite_paragraphs(source, plain, backup=backup)
-            backup = False
-        if changed_code:
-            blocks = {}
-            for entry in snapshot:
-                if entry["index"] not in changed_code and entry["kind"] != "code":
-                    continue
-                block = self._block_at(entry["index"]) if entry["index"] in self.code_flags else None
-                if block is not None:
-                    blocks.setdefault(block[0], []).append(entry)
-            theme, font_name, size, fill = self._style()
-            by_index = {entry["index"]: k for k, entry in enumerate(snapshot)}
-            for start in sorted(blocks, reverse=True):
-                entries = blocks[start]
-                new_text = "\n".join(lines[by_index[e["index"]]] for e in entries)
-                old_text = "\n".join(e["text"] for e in entries)
-                if new_text == old_text:
-                    continue
-                engine.replace_code_block(
-                    source, start, len(entries), new_text, theme=theme,
-                    font=font_name, size=size, fill=fill, backup=backup,
-                    language=engine.guess_language(new_text))
-                backup = False
+    def _commit_docx_edit(self, source, ops):
+        theme, font_name, size, fill = self._style()
+        replacements = [
+            (start, count, text, engine.guess_language(text), theme, font_name, size, fill)
+            for start, count, text in ops["code_replacements"]]
+        engine.apply_preview_edits(
+            source, plain_edits=ops["plain_edits"], deletions=ops["deletions"],
+            insertions=ops["insertions"], code_replacements=replacements,
+            backup=self.backup_var.get())
 
-    def _commit_markdown_edit(self, source, snapshot, lines, changed):
+    def _commit_markdown_edit(self, source, snapshot, lines):
         import shutil as _shutil
 
         with open(source, encoding="utf-8") as fh:
             file_lines = fh.read().split("\n")
+        snap_texts = [entry["text"] for entry in snapshot]
+        mapping, insertions = _aligned_current_lines(snap_texts, lines)
+        # group current lines per item, honouring insertions between its lines
         groups = {}
-        for k in changed:
-            groups.setdefault(id(snapshot[k]["item"]), []).append(k)
-        items = []
-        seen = set()
-        for k in changed:
-            item = snapshot[k]["item"]
-            if id(item) not in seen:
-                seen.add(id(item))
-                items.append(item)
-        for item in sorted(items, key=lambda it: it.get("line_start", 0), reverse=True):
-            positions = [k for k, e in enumerate(snapshot) if e["item"] is item]
-            new_lines = [lines[k] for k in positions]
+        order = []
+        for pos, entry in enumerate(snapshot):
+            item = entry["item"]
+            if id(item) not in groups:
+                groups[id(item)] = (item, [])
+                order.append(item)
+            groups[id(item)][1].extend(insertions.get(pos, []))
+            if pos in mapping:
+                groups[id(item)][1].append(lines[mapping[pos]])
+        for pos in sorted(insertions):
+            if pos >= len(snapshot):
+                groups.setdefault("__end__", (None, []))[1].extend(insertions[pos])
+        replacements = []
+        for item in order:
+            _item, new_lines = groups[id(item)]
+            old_lines = [e["text"] for e in snapshot if e["item"] is item]
+            if new_lines == old_lines:
+                continue
             if item["kind"] == "heading":
-                replacement = ["#" * item.get("level", 1) + " " + new_lines[0]]
-            else:
-                replacement = new_lines
-            start = item.get("line_start", 1) - 1
-            end = item.get("line_end", start + 1)
-            file_lines[start:end] = replacement
+                new_lines = ["#" * item.get("level", 1) + " " + (new_lines[0] if new_lines else "")]
+            replacements.append((item.get("line_start", 1) - 1,
+                                 item.get("line_end", item.get("line_start", 1)), new_lines))
+        if "__end__" in groups:
+            replacements.append((len(file_lines), len(file_lines), groups["__end__"][1]))
+        for start, end, new_lines in sorted(replacements, reverse=True):
+            file_lines[start:end] = new_lines
         if self.backup_var.get():
             _shutil.copyfile(source, source + ".bak")
         with open(source, "w", encoding="utf-8") as fh:

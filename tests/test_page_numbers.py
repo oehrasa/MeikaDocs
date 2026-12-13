@@ -1,7 +1,10 @@
 """Page numbers from stored breaks: assignment logic and preview badges."""
 import zipfile
 
+import pytest
 from lxml import etree
+
+docx = pytest.importorskip("docx")
 
 from meikadocs.engine import document as engine
 from test_engine import make_docx
@@ -50,6 +53,16 @@ def test_page_assignment_respects_false_values_and_continuous_sections():
     assert pages == [(1, False), (1, False), (1, False), (1, False)], pages
 
 
+def test_match_pages_to_paragraphs_pure():
+    pages = [
+        "Alpha one two three four five six seven eight nine ten eleven twelve\nBeta follows here now.",
+        "Gamma starts page two with several words of text to wrap around here.",
+    ]
+    paras = ["Alpha one two three four", "Beta follows here now.",
+             "Gamma starts page two with several words", "[TABLE]", "Missing entirely"]
+    assert engine._match_pages_to_paragraphs(pages, paras) == [1, 1, 2, 2, 2]
+
+
 def _doc_with_breaks(tmp_path):
     doc = make_docx(tmp_path / "pages.docx")
     with zipfile.ZipFile(str(doc)) as z:
@@ -84,6 +97,23 @@ def test_page_badge_on_code_block_start(tmp_path):
         assert "[Page 2]" in text, text
     finally:
         app.destroy()
+
+
+def test_rendered_pages_from_libreoffice(tmp_path):
+    import shutil
+    if not (shutil.which("soffice") or shutil.which("libreoffice")):
+        pytest.skip("LibreOffice not available")
+    doc = tmp_path / "long.docx"
+    d = docx.Document()
+    for i in range(80):
+        d.add_paragraph("Paragraph number %d with some reasonably long text to fill "
+                        "lines in the document for pagination testing purposes here." % i)
+    d.save(str(doc))
+    pages = engine.rendered_page_numbers(str(doc))
+    assert pages, "no rendered pages"
+    values = [pages[i] for i in sorted(pages)]
+    assert values == sorted(values), values  # monotonic
+    assert max(values) >= 2, values
 
 
 def test_preview_page_badge_follows_setting(tmp_path):
