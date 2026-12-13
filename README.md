@@ -142,6 +142,8 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
 - **Search & go to** (**Go to…** button or **Ctrl+Shift+F**; **Ctrl+F** in the code box opens the same popup): one popup searches both the document and the code box, groups the results, and jumps live as you move with the arrow keys — **Enter** confirms, **Esc** closes. With an empty query it lists the document outline (headings and code blocks)
+- **Page numbers (optional):** `Show page numbers` in the preview toolbar adds a quiet `[p.N]` badge to the first paragraph of each page, from the page breaks stored in the file (Word/LibreOffice may paginate slightly differently after edits)
+- **Insert image:** right-click a preview paragraph (or More…) → **Insert image…** puts the picture in its own paragraph, fitted to the text width — inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 
@@ -162,6 +164,10 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - Standard shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+R refresh, Ctrl+F find
 - Undo/Redo, Open result, Help/About and tooltips across the main window and dialogs
 - The CLI shares the same engine, including safe writes and backups
+
+<img width="600" src="docs/search-popup.png" alt="Search and go to popup with document and code results" align="center">
+
+*Search & go to: grouped results from both panes.*
 
 <img width="600" src="docs/structured-dialog.png" alt="Structured text dialog" align="center">
 
@@ -207,6 +213,10 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **More… menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore, Replace, Open result, Recent documents and Help. The bottom bar keeps only primary actions.
 - **Editor settings:** toggles for live highlighting, line numbers, pairing, preview highlighting and inline ghost suggestions, plus `Context lines`, the code-block label colour, **Bold code blocks** / **Bold folded-block label**, opt-in batch editing, and the **UI language** (English, Bahasa Indonesia or 简体中文； switching applies immediately and is remembered). The editor toggles are on by default **except ghost suggestions (off)** and batch editing (off). While ghost suggestions are enabled, type a keyword prefix, press **Tab** to accept the grey inline completion or **Esc** to dismiss it; the suggestion is never written into the document unless accepted.
 - **Tooltips / Help:** hover a control for a short explanation, or open **More… → Help / shortcuts** / **About…** for the full list and version.
+
+<img width="600" src="docs/editor-settings.png" alt="Editor settings dialog" align="center">
+
+*Editor settings, including UI language and the bold/batch toggles.*
 - **Log:** the latest message appears in **Output**; **Log…** opens the full session history with **Clear** and **Copy**.
 - **Preview zoom:** the `−` / `+` buttons next to Find; the size is remembered.
 - **Chinese / Japanese / Korean text:** UTF-8 text round-trips and Chinese identifiers are valid Python; for the code box pick a CJK-capable monospace font (Noto Sans Mono CJK, Sarasa Mono, WenQuanYi, YaHei, MS Gothic). The interface is available in English, Bahasa Indonesia and Simplified Chinese (Editor settings → **UI language**; the command-line help stays English), and PDF import needs a PDF with real embedded text.
@@ -331,6 +341,7 @@ CI covers the engine on Windows, but verify these interactively there:
 - confirm legal numbering shows 1 / 1.1 / 1.1.1
 - confirm line breaks and tabs look right in text and in code
 - confirm there is no "unreadable content" prompt
+- insert a tall PNG and an SVG, then confirm in Word and LibreOffice that each sits in its own paragraph with text flowing above/below (no overlap, no squashed lines) and the SVG stays sharp
 - run `python scripts/validate_docx.py output.docx` and expect no output and exit code 0
 - if Word complains, note which part (numbering, styles, a table, media)
 
