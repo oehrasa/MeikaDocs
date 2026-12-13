@@ -677,6 +677,68 @@ def insert_text(docx_path, text, after_index, out=None, backup=True, position="a
     return len(paragraphs), backup_path
 
 
+def _make_table(rows, cols, text_width_twips, header):
+    """A bordered table with an optional shaded header row."""
+    tbl = etree.Element(qn("w:tbl"))
+    tbl_pr = etree.SubElement(tbl, qn("w:tblPr"))
+    borders = etree.SubElement(tbl_pr, qn("w:tblBorders"))
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = etree.SubElement(borders, qn("w:" + side))
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), "6")
+        el.set(qn("w:space"), "0")
+        el.set(qn("w:color"), "auto")
+    layout = etree.SubElement(tbl_pr, qn("w:tblLayout"))
+    layout.set(qn("w:type"), "fixed")
+    tbl_w = etree.SubElement(tbl_pr, qn("w:tblW"))
+    tbl_w.set(qn("w:w"), str(text_width_twips))
+    tbl_w.set(qn("w:type"), "dxa")
+    grid = etree.SubElement(tbl, qn("w:tblGrid"))
+    base_width = text_width_twips // cols
+    widths = [base_width] * cols
+    widths[0] += text_width_twips - base_width * cols
+    for width in widths:
+        col = etree.SubElement(grid, qn("w:gridCol"))
+        col.set(qn("w:w"), str(width))
+    for r in range(rows):
+        tr = etree.SubElement(tbl, qn("w:tr"))
+        for c in range(cols):
+            tc = etree.SubElement(tr, qn("w:tc"))
+            tc_pr = etree.SubElement(tc, qn("w:tcPr"))
+            tc_w = etree.SubElement(tc_pr, qn("w:tcW"))
+            tc_w.set(qn("w:w"), str(widths[c]))
+            tc_w.set(qn("w:type"), "dxa")
+            if header and r == 0:
+                shd = etree.SubElement(tc_pr, qn("w:shd"))
+                shd.set(qn("w:val"), "clear")
+                shd.set(qn("w:color"), "auto")
+                shd.set(qn("w:fill"), "D9D9D9")
+            tc.append(_plain_paragraph(""))
+    return tbl
+
+
+def insert_table(docx_path, rows, cols, after_index, out=None, backup=True,
+                 position="after", header=True):
+    """Insert a bordered rows x cols table. Returns the backup path."""
+    rows, cols = int(rows), int(cols)
+    if rows < 1 or cols < 1:
+        raise ValueError("Table needs at least one row and one column.")
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    tbl = _make_table(rows, cols, _text_width_emu(body) // 635, header)
+    sect_pr = body.find(qn("w:sectPr"))
+    limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
+    base = max(0, min(int(after_index), limit))
+    at = min(base + 1, limit) if position == "after" else base
+    body.insert(at, tbl)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
 def load(path, parts=None):
     """Read a .docx into (ZipInfo list, {name: bytes}). Validate the package.
 

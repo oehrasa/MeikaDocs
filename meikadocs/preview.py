@@ -995,6 +995,64 @@ class PreviewMixin:
                 break
         return "break"
 
+    def _insert_table(self, rows, cols, header=True):
+        """Insert a table at the selected paragraph (dialog confirm path)."""
+        source, selected = self._selected_source()
+        if source is None:
+            return "break"
+        position = self.place_var.get()
+        if position == "replace":
+            position = "after"
+        row_pos = next((k for k, row in enumerate(self.rows) if row[0] == selected), 0)
+        self._record_history(source, "insert table")
+        try:
+            engine.insert_table(source, rows, cols, selected,
+                                backup=self.backup_var.get(),
+                                position=position, header=header)
+        except Exception as exc:
+            messagebox.showerror(i18n._("Insert table…"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        target_pos = row_pos + 1 if position == "after" else row_pos
+        if 0 <= target_pos < len(self.rows):
+            self.select_row(self.rows[target_pos][0], scroll=True)
+        return "break"
+
+    def insert_table_dialog(self):
+        """Ask rows/columns/header, then insert the table."""
+        if self.selected is None:
+            self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
+            return "break"
+        top = tk.Toplevel(self)
+        top.title(i18n._("Insert table…"))
+        top.transient(self)
+        frame = ttk.Frame(top, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=i18n._("Rows:")).grid(row=0, column=0, sticky="w", pady=2)
+        rows_var = tk.IntVar(value=3)
+        ttk.Spinbox(frame, from_=1, to=20, width=6, textvariable=rows_var).grid(
+            row=0, column=1, sticky="w", pady=2)
+        ttk.Label(frame, text=i18n._("Columns:")).grid(row=1, column=0, sticky="w", pady=2)
+        cols_var = tk.IntVar(value=3)
+        ttk.Spinbox(frame, from_=1, to=10, width=6, textvariable=cols_var).grid(
+            row=1, column=1, sticky="w", pady=2)
+        header_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frame, text=i18n._("Header row"), variable=header_var).grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=3, column=0, columnspan=2, pady=(10, 0))
+
+        def confirm():
+            rows, cols = rows_var.get(), cols_var.get()
+            top.destroy()
+            self._insert_table(rows, cols, header=header_var.get())
+
+        ttk.Button(buttons, text=i18n._("Insert"), command=confirm).pack(side="left")
+        ttk.Button(buttons, text=i18n._("Cancel"), command=top.destroy).pack(side="left", padx=(8, 0))
+        top._rows_var, top._cols_var, top._header_var = rows_var, cols_var, header_var
+        return "break"
+
     def insert_text_dialog(self):
         """Insert the code-box text as plain paragraphs at the selected paragraph."""
         if self.selected is None:

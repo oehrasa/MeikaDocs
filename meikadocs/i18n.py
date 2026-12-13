@@ -608,6 +608,10 @@ _ID = {
     'Title': 'Judul',
     'Insert caption': 'Sisipkan keterangan',
     'Select an image paragraph first.': 'Pilih paragraf gambar terlebih dahulu.',
+    'Insert table…': 'Sisipkan tabel…',
+    'Rows:': 'Baris:',
+    'Columns:': 'Kolom:',
+    'Header row': 'Baris header',
 }
 
 _ZH = {
@@ -1089,6 +1093,10 @@ _ZH = {
     'Title': '标题',
     'Insert caption': '插入图注',
     'Select an image paragraph first.': '请先选择图像段落。',
+    'Insert table…': '插入表格…',
+    'Rows:': '行数：',
+    'Columns:': '列数：',
+    'Header row': '标题行',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}
