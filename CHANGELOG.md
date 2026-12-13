@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.23.0
+
+- Insert text: code-box lines become plain paragraphs
+  (after/before/replacing the selected paragraph).
+- Quick heading actions: Set style, Promote/Demote (Ctrl+[ / Ctrl+])
+  and a Page break before toggle on the selected paragraph.
+- Insert caption: numbered Figure paragraphs below images,
+  localized and gap-safe numbering.
+- Insert table: bordered rows x columns with optional header row.
+- Make image inline: converts an anchored (floating) figure to an
+  inline paragraph so text sits above/below it everywhere.
+- Move paragraph up/down (Alt+Up/Down) and Duplicate paragraph,
+  with fresh bookmark/drawing identities in the copy; the context
+  strip shows the selected paragraph's word count.
+- Page badges are now a distinct [Page N] prefix (also on code and
+  folded starts) and respect explicit false breaks and continuous
+  sections.
+- Automated LibreOffice render checks for inserted content; the
+  placement combobox shows localized labels.
+- Readability refactors (edit_paragraph, ensure_numbering and
+  others) with unchanged detector output on the sample corpus.
+
 ## 1.22.0
 
 - Insert text: the code-box contents can be inserted as plain
