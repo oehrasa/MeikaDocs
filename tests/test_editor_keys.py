@@ -33,8 +33,9 @@ def test_path_entry_focus_out_opens_only_when_changed(tmp_path):
     app.destroy()
 
 def test_smart_backspace_with_real_backspace_key(tmp_path):
-    app = ready_app(tmp_path)
+    app = None
     try:
+        app = ready_app(tmp_path)
         app.deiconify()
         app.update()
         app.editor_autopair_var.set(True)
@@ -48,7 +49,8 @@ def test_smart_backspace_with_real_backspace_key(tmp_path):
         _key(app.code_text, "<BackSpace>")
         assert app.code_text.get("1.0", "end-1c") == "if x:\na = 1"
     finally:
-        app.destroy()
+        if app is not None:
+            app.destroy()
 
 def test_auto_close_pairs_with_real_key_events(tmp_path):
     app = ready_app(tmp_path)
@@ -433,6 +435,7 @@ def test_triple_quote(tmp_path):
     app.destroy()
 
 def test_quote_prefix_limited_to_python(tmp_path):
+    app = None
     try:
         app = ready_app(tmp_path)
         app.deiconify(); app.update()
@@ -483,4 +486,5 @@ def test_quote_prefix_limited_to_python(tmp_path):
         assert app.code_text.get("1.0", "end-1c") == "x = r''"
 
     finally:
-        app.destroy()
+        if app is not None:
+            app.destroy()
