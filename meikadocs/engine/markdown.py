@@ -96,6 +96,110 @@ def _block(lines, start, language_info):
             "page_start": start - 1, "page_end": end - 1}
 
 
+def _flush_paragraph(items, paragraph):
+    """Append the buffered paragraph as a text item; returns the empty buffer."""
+    if paragraph:
+        text = _inline(" ".join(s.strip() for s in paragraph))
+        if text:
+            items.append({"kind": "text", "text": text, "page": 0})
+    return []
+
+
+def _unquote_all(line):
+    """Strip nested blockquote markers; returns (line, was_quoted)."""
+    quoted = False
+    while _unquote(line) != line:
+        line = _unquote(line)
+        quoted = True
+    return line, quoted
+
+
+def _strip_html_comment(line, in_comment):
+    """Apply HTML-comment state to one line.
+
+    Returns (line, in_comment); line is None while still inside a comment
+    (the caller then skips the line entirely)."""
+    if in_comment:
+        if "-->" in line:
+            line = line.split("-->", 1)[1]
+            in_comment = False
+        else:
+            return None, True
+    if "<!--" in line:
+        head, _, rest = line.partition("<!--")
+        if "-->" in rest:
+            line = head + rest.split("-->", 1)[1]
+        else:
+            line = head
+            in_comment = True
+    return line, in_comment
+
+
+def _fence_at(line, in_list):
+    """Fence match at this line (list-indented fences allowed), or (None, 0)."""
+    fence = _FENCE.match(line)
+    offset = 0
+    if fence is None and in_list:
+        # a fenced block inside a list item is indented to the item's content
+        lead = len(line) - len(line.lstrip(" "))
+        if lead >= 4:
+            fence = _FENCE.match(line[lead:])
+            offset = lead if fence else 0
+    if fence and fence.group(2)[0] == "`" and "`" in fence.group(3):
+        fence = None                       # a backtick info string cannot hold a backtick
+    return fence, offset
+
+
+def _consume_fenced(lines, i, fence, offset, quoted):
+    """Consume a fenced block starting at line i; returns (item, next_index)."""
+    n = len(lines)
+    indent = offset + len(fence.group(1))
+    mark, info = fence.group(2), fence.group(3)
+    body, start, j = [], i + 2, i + 1
+    while j < n:
+        raw = lines[j].expandtabs(4)
+        if quoted:
+            raw = _unquote(raw)
+        stripped = raw.lstrip(" ")
+        close = re.match(r"^(%s+)\s*$" % re.escape(mark[0]), stripped)
+        if (close and len(close.group(1)) >= len(mark)
+                and len(raw) - len(stripped) <= offset + 3):
+            break
+        body.append(raw[min(indent, len(raw) - len(raw.lstrip(" "))):])
+        j += 1
+    while body and not body[-1].strip():
+        body.pop()
+    if body:
+        item = _block(body, start, info)
+    else:                                  # an empty fenced block is still a block
+        item = {"kind": "code", "text": "", "language": _language(info, ""),
+                "first_line": "", "parses": None, "line_start": start,
+                "line_end": start - 1, "page": 0,
+                "page_start": start - 1, "page_end": start - 2}
+    return item, j + 1                       # past the closing fence (unclosed runs to the end)
+
+
+def _consume_indented(lines, i, in_list, paragraph):
+    """Indented code run after blank lines, or None when the context forbids it.
+
+    Returns (body_lines, next_index); body may be empty only when the run
+    was all blank, which the caller's conditions already exclude."""
+    n = len(lines)
+    j = i + 1
+    while j < n and not lines[j].strip():
+        j += 1
+    if not (j < n and not in_list and not paragraph
+            and re.match(r"^( {4}|\t)", lines[j]) and not _LIST.match(lines[j])):
+        return None
+    body, k = [], j
+    while k < n and (not lines[k].strip() or re.match(r"^( {4}|\t)", lines[k])):
+        body.append(lines[k].expandtabs(4)[4:] if lines[k].strip() else "")
+        k += 1
+    while body and not body[-1].strip():
+        body.pop()
+    return body, k, j
+
+
 def parse_markdown(source):
     """Parse Markdown text into the ordered item list described in the module docstring."""
     lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -106,89 +210,33 @@ def parse_markdown(source):
 
     def flush():
         nonlocal paragraph
-        if paragraph:
-            text = _inline(" ".join(s.strip() for s in paragraph))
-            if text:
-                items.append({"kind": "text", "text": text, "page": 0})
-        paragraph = []
+        paragraph = _flush_paragraph(items, paragraph)
 
     n = len(lines)
     in_comment = False
     while i < n:
         line = lines[i].expandtabs(4)
-        quoted = False
-        while _unquote(line) != line:          # nested blockquotes -> parse their content
-            line = _unquote(line)
-            quoted = True
-        offset = 0
-        if in_comment:
-            if "-->" in line:
-                line = line.split("-->", 1)[1]
-                in_comment = False
-            else:
-                i += 1
-                continue
-        if "<!--" in line:
-            head, _, rest = line.partition("<!--")
-            if "-->" in rest:
-                line = head + rest.split("-->", 1)[1]
-            else:
-                line = head
-                in_comment = True
-        fence = _FENCE.match(line)
-        if fence is None and in_list:
-            # a fenced block inside a list item is indented to the item's content
-            lead = len(line) - len(line.lstrip(" "))
-            if lead >= 4:
-                fence = _FENCE.match(line[lead:])
-                offset = lead if fence else 0
-        if fence and fence.group(2)[0] == "`" and "`" in fence.group(3):
-            fence = None                       # a backtick info string cannot hold a backtick
+        # nested blockquotes -> parse their content
+        line, quoted = _unquote_all(line)
+        line, in_comment = _strip_html_comment(line, in_comment)
+        if line is None:
+            i += 1
+            continue
+        fence, offset = _fence_at(line, in_list)
         if fence:
             flush()
-            indent = offset + len(fence.group(1))
-            mark, info = fence.group(2), fence.group(3)
-            body, start, j = [], i + 2, i + 1
-            while j < n:
-                raw = lines[j].expandtabs(4)
-                if quoted:
-                    raw = _unquote(raw)
-                stripped = raw.lstrip(" ")
-                close = re.match(r"^(%s+)\s*$" % re.escape(mark[0]), stripped)
-                if (close and len(close.group(1)) >= len(mark)
-                        and len(raw) - len(stripped) <= offset + 3):
-                    break
-                body.append(raw[min(indent, len(raw) - len(raw.lstrip(" "))):])
-                j += 1
-            while body and not body[-1].strip():
-                body.pop()
-            if body:
-                items.append(_block(body, start, info))
-            else:                                  # an empty fenced block is still a block
-                items.append({"kind": "code", "text": "", "language": _language(info, ""),
-                              "first_line": "", "parses": None, "line_start": start,
-                              "line_end": start - 1, "page": 0,
-                              "page_start": start - 1, "page_end": start - 2})
-            i = j + 1                       # past the closing fence (an unclosed fence runs to the end)
+            item, i = _consume_fenced(lines, i, fence, offset, quoted)
+            items.append(item)
             in_list = False
             continue
         if not line.strip():
             flush()
             # an indented run after a blank line is code, unless we are inside a list
-            j = i + 1
-            while j < n and not lines[j].strip():
-                j += 1
-            if (j < n and not in_list and not paragraph
-                    and re.match(r"^( {4}|\t)", lines[j]) and not _LIST.match(lines[j])):
-                body, k = [], j
-                while k < n and (not lines[k].strip() or re.match(r"^( {4}|\t)", lines[k])):
-                    body.append(lines[k].expandtabs(4)[4:] if lines[k].strip() else "")
-                    k += 1
-                while body and not body[-1].strip():
-                    body.pop()
+            consumed = _consume_indented(lines, i, in_list, paragraph)
+            if consumed is not None:
+                body, i, start = consumed
                 if body:
-                    items.append(_block(body, j + 1, ""))
-                i = k
+                    items.append(_block(body, start + 1, ""))
                 continue
             i += 1
             continue
