@@ -14,8 +14,9 @@ coderabbit review --uncommitted --include-untracked
 coderabbit review --committed --base-commit <sha>
 ```
 
-It uses the free CLI allowance, so run it once per meaningful batch, not per
-commit.
+It uses the free CLI allowance, so run it sparingly: once per meaningful
+batch or before a major release, not per commit and not between every
+release. Small targeted fixes after a review do not need a re-review.
 
 ## Triage policy
 
