@@ -70,6 +70,7 @@ class EditorMixin:
             "backup": self.backup_var.get(),
             "fold": self.fold_var.get(),
             "hide_blanks": self.skip_var.get(),
+            "show_page_numbers": self.show_page_numbers_var.get(),
             "editor_highlight": self.editor_highlight_var.get(),
             "editor_lines": self.editor_lines_var.get(),
             "editor_autopair": self.editor_autopair_var.get(),
@@ -237,6 +238,7 @@ class EditorMixin:
         self.backup_var.set(True)
         self.fold_var.set(False)
         self.skip_var.set(False)
+        self.show_page_numbers_var.set(False)
         self.preview_zoom_var.set(9)
         self.editor_highlight_var.set(True)
         self.editor_lines_var.set(True)

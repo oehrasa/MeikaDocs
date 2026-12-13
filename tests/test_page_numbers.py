@@ -1,0 +1,77 @@
+"""Page numbers from stored breaks: assignment logic and preview badges."""
+import zipfile
+
+from lxml import etree
+
+from meikadocs.engine import document as engine
+from test_engine import make_docx
+from test_preview_ux import _docx_with_code
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+NS = {"w": W}
+
+
+def _body(xml):
+    return etree.fromstring(xml).find("{%s}body" % W)
+
+
+def _para(xml):
+    return etree.fromstring(xml)
+
+
+def test_page_assignment_from_stored_breaks():
+    body = _body(
+        '<w:document xmlns:w="%s"><w:body>' % W
+        + '<w:p><w:r><w:t>one</w:t></w:r></w:p>'
+        + '<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>two</w:t></w:r></w:p>'
+        + '<w:p><w:r><w:t>three</w:t><w:lastRenderedPageBreak/><w:t>continued</w:t></w:r></w:p>'
+        + '<w:p><w:r><w:t>four</w:t></w:r></w:p>'
+        + '<w:p><w:r><w:br w:type="page"/><w:t>five</w:t></w:r></w:p>'
+        + '<w:p><w:r><w:t>six</w:t></w:r></w:p>'
+        + '</w:body></w:document>')
+    para_info = {i: {} for i in range(6)}
+    engine._assign_page_numbers(body, para_info)
+    pages = [(para_info[i]["page"], para_info[i]["page_start"]) for i in range(6)]
+    assert pages == [(1, True), (2, True), (2, False), (3, True), (3, False), (4, True)], pages
+
+
+def _doc_with_breaks(tmp_path):
+    doc = make_docx(tmp_path / "pages.docx")
+    with zipfile.ZipFile(str(doc)) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    root = etree.fromstring(parts["word/document.xml"])
+    body = root.find("{%s}body" % W)
+    paras = [el for el in body if el.tag == "{%s}p" % W]
+    assert len(paras) >= 3
+    ppr = paras[1].find("{%s}pPr" % W)
+    assert ppr is not None
+    etree.SubElement(ppr, "{%s}pageBreakBefore" % W)
+    run = etree.SubElement(paras[2], "{%s}r" % W)
+    etree.SubElement(run, "{%s}lastRenderedPageBreak" % W)
+    parts["word/document.xml"] = etree.tostring(root, xml_declaration=True,
+                                                encoding="UTF-8", standalone=True)
+    with zipfile.ZipFile(str(doc), "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    return doc
+
+
+def test_preview_page_badge_follows_setting(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        doc = _doc_with_breaks(tmp_path)
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        assert "[p.2]" not in app.preview.get("1.0", "end")
+        app.show_page_numbers_var.set(True)
+        app.rebuild_preview()
+        app.update()
+        text = app.preview.get("1.0", "end")
+        assert "[p.2]" in text, text
+        app.show_page_numbers_var.set(False)
+        app.rebuild_preview()
+        app.update()
+        assert "[p.2]" not in app.preview.get("1.0", "end")
+    finally:
+        app.destroy()

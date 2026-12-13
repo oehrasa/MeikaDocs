@@ -170,6 +170,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.mode_var.set(saved.get("mode", "backup"))
         self.backup_var.set(bool(saved.get("backup", True)))
         self.skip_var.set(bool(saved.get("hide_blanks", False)))
+        self.show_page_numbers_var.set(bool(saved.get("show_page_numbers", False)))
         self.fold_var.set(bool(saved.get("fold", False)))
         self.editor_highlight_var = tk.BooleanVar(
             value=bool(saved.get("editor_highlight", True)))
@@ -209,7 +210,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         for var in (self.theme_var, self.font_var, self.lang_var, self.place_var,
                     self.size_var, self.bg_var, self.mode_var, self.backup_var,
                     self.out_var, self.fold_var, self.skip_var,
-                    self.preview_zoom_var, self.editor_highlight_var,
+                    self.preview_zoom_var, self.show_page_numbers_var, self.editor_highlight_var,
                     self.editor_lines_var, self.editor_autopair_var,
                     self.editor_ghost_var, self.preview_highlight_var,
                     self.context_lines_var, self.editor_indent_var,
@@ -843,6 +844,14 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                             command=self.rebuild_preview),
             i18n._('Hide empty paragraphs in this preview only'))
         self.skip_check.grid(row=0, column=9)
+        self.show_page_numbers_var = tk.BooleanVar(value=False)
+        self.page_check = self._tip(
+            ttk.Checkbutton(bar, text=i18n._('Show page numbers'),
+                            variable=self.show_page_numbers_var,
+                            command=self.rebuild_preview),
+            i18n._('Show a page badge on the first paragraph of each page '
+                   '(from the stored page breaks)'))
+        self.page_check.grid(row=0, column=10, padx=(12, 0))
 
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))

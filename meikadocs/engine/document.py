@@ -1887,6 +1887,51 @@ def read_paragraph_info(data, body, index):
             "level": level, "format": fmt}
 
 
+def _page_break_count(el):
+    """Stored page breaks inside an element (rendered breaks + explicit page breaks)."""
+    count = 0
+    for node in el.iter():
+        local = etree.QName(node).localname
+        if local == "lastRenderedPageBreak":
+            count += 1
+        elif local == "br" and node.get(qn("w:type")) == "page":
+            count += 1
+    return count
+
+
+def _assign_page_numbers(body, para_info):
+    """Fill para_info[i]["page"]/["page_start"] from stored break markers.
+
+    Page numbers follow the breaks stored by the last editor: a
+    pageBreakBefore paragraph starts the new page, breaks inside a
+    paragraph (lastRenderedPageBreak, explicit page break) and section
+    breaks move *following* paragraphs to the next page. Documents that
+    were never rendered carry only their explicit breaks."""
+    page = 1
+    seen = set()
+    for i, el in enumerate(body):
+        info = para_info.get(i)
+        if el.tag == qn("w:p"):
+            ppr = el.find(qn("w:pPr"))
+            if ppr is not None and ppr.find(qn("w:pageBreakBefore")) is not None:
+                page += 1
+            if info is not None:
+                info["page"] = page
+                info["page_start"] = page not in seen
+            seen.add(page)
+            page += _page_break_count(el)
+            if ppr is not None and ppr.find(qn("w:sectPr")) is not None:
+                page += 1
+        elif el.tag == qn("w:tbl"):
+            if info is not None:
+                info["page"] = page
+                info["page_start"] = page not in seen
+            seen.add(page)
+            page += _page_break_count(el)
+        elif etree.QName(el).localname == "sectPr":
+            page += 1
+
+
 def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     """Return (rows, para_info, code_flags) from one load and one parse.
 
@@ -1933,6 +1978,7 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
                 rows.append((i, "[TABLE]", False))
         else:
             rows.append((i, "<%s>" % etree.QName(el).localname, False))
+    _assign_page_numbers(body, para_info)
     ranges, noise, members, scores = detect_code_block_ranges(
         data, manual_code=manual_code, manual_not_code=manual_not_code, root=root)
     code_flags = set(members)

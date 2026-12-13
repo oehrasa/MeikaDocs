@@ -588,6 +588,11 @@ _ID = {
     'Paragraph': 'Paragraf',
     'After': 'Sesudah',
     'Before': 'Sebelum',
+    'Show page numbers': 'Tampilkan nomor halaman',
+    'Show a page badge on the first paragraph of each'
+    ' page (from the stored page breaks)':
+    'Tampilkan badge halaman di paragraf pertama seti'
+    'ap halaman (dari pemisah halaman tersimpan)',
 }
 
 _ZH = {
@@ -1051,6 +1056,9 @@ _ZH = {
     'Paragraph': '段落',
     'After': '之后',
     'Before': '之前',
+    'Show page numbers': '显示页码',
+    'Show a page badge on the first paragraph of each'
+    ' page (from the stored page breaks)': '在每页第一段显示页码徽章（来自已存储的分页符）',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

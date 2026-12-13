@@ -444,6 +444,10 @@ class PreviewMixin:
         self.preview.insert("end", display_text(label), tag)
         if badge:
             self.preview.insert("end", "  " + badge, "hbadge")
+        pages_var = getattr(self, "show_page_numbers_var", None)
+        if (pages_var is not None and pages_var.get()
+                and info.get("page_start") and info.get("page")):
+            self.preview.insert("end", "  [p.%d]" % info["page"], "hbadge")
         self.preview.insert("end", "\n")
         if band_start is not None:
             self.preview.tag_add("codeband", band_start, "end-1c")
