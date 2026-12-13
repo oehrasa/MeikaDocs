@@ -622,6 +622,61 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True,
     return backup_path, svg_only
 
 
+def _plain_paragraph(text):
+    """One plain (non-code) paragraph: Normal spacing, optional single run."""
+    p = etree.Element(qn("w:p"))
+    ppr = etree.SubElement(p, qn("w:pPr"))
+    spacing = etree.SubElement(ppr, qn("w:spacing"))
+    spacing.set(qn("w:line"), "240")
+    spacing.set(qn("w:lineRule"), "auto")
+    if text:
+        run = etree.SubElement(p, qn("w:r"))
+        t = etree.SubElement(run, qn("w:t"))
+        t.set(XML_SPACE, "preserve")
+        t.text = text
+    return p
+
+
+def insert_text(docx_path, text, after_index, out=None, backup=True, position="after"):
+    """Insert plain text lines as Normal paragraphs. Returns (count, backup_path).
+
+    position="replace" swaps the paragraph at after_index for the new
+    paragraphs, keeping its properties on the first inserted paragraph.
+    """
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if text.endswith("\n"):
+        lines = lines[:-1]
+    paragraphs = [_plain_paragraph(line) for line in lines]
+    sect_pr = body.find(qn("w:sectPr"))
+    limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
+    if position == "replace":
+        base = max(0, min(int(after_index), limit - 1))
+        old = body[base]
+        old_ppr = old.find(qn("w:pPr")) if old.tag == qn("w:p") else None
+        if paragraphs and old_ppr is not None:
+            new_ppr = paragraphs[0].find(qn("w:pPr"))
+            if new_ppr is not None:
+                paragraphs[0].remove(new_ppr)
+            paragraphs[0].insert(0, copy.deepcopy(old_ppr))
+        body.remove(old)
+        at = base
+    else:
+        base = max(0, min(int(after_index), limit))
+        at = min(base + 1, limit) if position == "after" else base
+    for offset, paragraph in enumerate(paragraphs):
+        body.insert(at + offset, paragraph)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    target = out or docx_path
+    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    return len(paragraphs), backup_path
+
+
 def load(path, parts=None):
     """Read a .docx into (ZipInfo list, {name: bytes}). Validate the package.
 

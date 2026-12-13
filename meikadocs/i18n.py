@@ -598,6 +598,8 @@ _ID = {
     'Images': 'Gambar',
     'Inserted image.': 'Gambar disisipkan.',
     'The SVG was embedded without a PNG fallback.': 'SVG disematkan tanpa fallback PNG.',
+    'Insert text from code box': 'Sisipkan teks dari kotak kode',
+    'Inserted %d paragraph(s).': 'Disisipkan %d paragraf.',
 }
 
 _ZH = {
@@ -1069,6 +1071,8 @@ _ZH = {
     'Images': '图像',
     'Inserted image.': '图像已插入。',
     'The SVG was embedded without a PNG fallback.': 'SVG 已嵌入，但没有 PNG 后备图像。',
+    'Insert text from code box': '从代码框插入文本',
+    'Inserted %d paragraph(s).': '已插入 %d 个段落。',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

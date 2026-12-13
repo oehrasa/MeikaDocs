@@ -896,6 +896,36 @@ class PreviewMixin:
                 views.pop(next(iter(views)))
         return views
 
+    def insert_text_dialog(self):
+        """Insert the code-box text as plain paragraphs at the selected paragraph."""
+        if self.selected is None:
+            self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
+            return
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            self.status.set(i18n._('Choose a valid Word document first.'))
+            return
+        text = self._code_without_ghost()
+        if not text.strip():
+            self.status.set(i18n._("The code box is empty."))
+            return
+        position = self.place_var.get()
+        row_pos = next((k for k, row in enumerate(self.rows) if row[0] == self.selected), 0)
+        self._record_history(source, "insert text")
+        try:
+            count, _backup = engine.insert_text(
+                source, text, self.selected,
+                backup=self.backup_var.get(), position=position)
+        except Exception as exc:
+            messagebox.showerror(i18n._("Insert text from code box"), str(exc))
+            return
+        self.refresh()
+        self.update()
+        target_pos = row_pos + 1 if position == "after" else row_pos
+        if 0 <= target_pos < len(self.rows):
+            self.select_row(self.rows[target_pos][0], scroll=True)
+        self.status.set(i18n._("Inserted %d paragraph(s).") % count)
+
     def insert_image_dialog(self):
         """Insert an image file as an inline paragraph at the selected paragraph."""
         if self.selected is None:

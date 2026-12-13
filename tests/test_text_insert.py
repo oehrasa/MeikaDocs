@@ -1,0 +1,74 @@
+"""Insert plain text paragraphs (mirror of code/image insertion)."""
+import pytest
+
+from meikadocs.engine import document as engine
+from test_preview_ux import _docx_with_code
+
+docx = pytest.importorskip("docx")
+from lxml import etree  # noqa: E402
+
+
+def _plain_doc(tmp_path):
+    path = tmp_path / "plain.docx"
+    d = docx.Document()
+    d.add_heading("Title", level=1)
+    d.add_paragraph("After.")
+    d.save(str(path))
+    return path
+
+
+def _texts(path):
+    _infos, data = engine.load(str(path))
+    body = etree.fromstring(data["word/document.xml"]).find("{%s}body" % engine.W)
+    out = []
+    for el in body:
+        if el.tag == "{%s}p" % engine.W:
+            out.append("".join(t.text or "" for t in el.iter("{%s}t" % engine.W)))
+    return out
+
+
+def test_insert_text_after_and_before(tmp_path):
+    doc = _plain_doc(tmp_path)
+    engine.insert_text(str(doc), "Inserted one\n\n  indented line", 0,
+                       backup=False, position="after")
+    assert _texts(doc) == ["Title", "Inserted one", "", "  indented line", "After."], _texts(doc)
+    engine.insert_text(str(doc), "Front", 0, backup=False, position="before")
+    assert _texts(doc)[0] == "Front", _texts(doc)
+
+
+def test_insert_text_paragraphs_are_plain_not_code(tmp_path):
+    doc = _plain_doc(tmp_path)
+    engine.insert_text(str(doc), "plain prose", 0, backup=False)
+    _infos, data = engine.load(str(doc))
+    body = etree.fromstring(data["word/document.xml"]).find("{%s}body" % engine.W)
+    inserted = list(body)[1]
+    assert inserted.find("{%s}pPr/{%s}pStyle" % (engine.W, engine.W)) is None
+    assert inserted.find("{%s}pPr/{%s}shd" % (engine.W, engine.W)) is None
+
+
+def test_insert_text_replace_keeps_first_paragraph_style(tmp_path):
+    doc = _plain_doc(tmp_path)
+    engine.insert_text(str(doc), "New title", 0, backup=False, position="replace")
+    texts = _texts(doc)
+    assert texts == ["New title", "After."], texts
+    _infos, data = engine.load(str(doc))
+    body = etree.fromstring(data["word/document.xml"]).find("{%s}body" % engine.W)
+    style = list(body)[0].find("{%s}pPr/{%s}pStyle" % (engine.W, engine.W))
+    assert style is not None and style.get("{%s}val" % engine.W) == "Heading1"
+
+
+def test_gui_insert_text_from_code_box(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.code_text.delete("1.0", "end")
+        app.code_text.insert("1.0", "A prose paragraph.\nSecond line.")
+        app.select_row(app.rows[0][0])
+        app.place_var.set("after")
+        app.insert_text_dialog()
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert "A prose paragraph." in texts, texts
+        second = texts.index("A prose paragraph.")
+        assert texts[second + 1] == "Second line."
+    finally:
+        app.destroy()
