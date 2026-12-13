@@ -441,13 +441,13 @@ class PreviewMixin:
             tag = "h_" + (info.get("num_id") or "none")
         if idx in block_lang:
             label += "  [%s]" % block_lang[idx]
-        self.preview.insert("end", display_text(label), tag)
-        if badge:
-            self.preview.insert("end", "  " + badge, "hbadge")
         pages_var = getattr(self, "show_page_numbers_var", None)
         if (pages_var is not None and pages_var.get()
                 and info.get("page_start") and info.get("page")):
-            self.preview.insert("end", "  [p.%d]" % info["page"], "hbadge")
+            self.preview.insert("end", "[Page %d]  " % info["page"], "pagebadge")
+        self.preview.insert("end", display_text(label), tag)
+        if badge:
+            self.preview.insert("end", "  " + badge, "hbadge")
         self.preview.insert("end", "\n")
         if band_start is not None:
             self.preview.tag_add("codeband", band_start, "end-1c")
@@ -895,6 +895,74 @@ class PreviewMixin:
             while len(views) > 10:
                 views.pop(next(iter(views)))
         return views
+
+    def _selected_source(self):
+        """(source, selected) for quick actions, with a status note if unusable."""
+        if self.selected is None:
+            self.status.set(i18n._('Click a line in the document preview to choose where to insert.'))
+            return None, None
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            self.status.set(i18n._('Choose a valid Word document first.'))
+            return None, None
+        return source, self.selected
+
+    def set_selected_style(self, style):
+        """Apply a paragraph style to the selected paragraph (runs untouched)."""
+        source, selected = self._selected_source()
+        if source is None:
+            return "break"
+        self._record_history(source, "set style")
+        try:
+            engine.set_paragraph_style(source, selected, style,
+                                       backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror(i18n._("Set style"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        if selected in self.para_info:
+            self.select_row(selected, scroll=True)
+        return "break"
+
+    def _shift_selected_heading(self, step):
+        ladder = [None, "Heading1", "Heading2", "Heading3", "Heading4", "Heading5", "Heading6"]
+        _source, selected = self._selected_source()
+        if selected is None:
+            return "break"
+        current = self.para_info.get(selected, {}).get("style")
+        if current not in ladder:
+            return "break"
+        target = ladder[max(0, min(len(ladder) - 1, ladder.index(current) + step))]
+        if target == current:
+            return "break"
+        return self.set_selected_style(target)
+
+    def promote_selected(self):
+        return self._shift_selected_heading(-1)
+
+    def demote_selected(self):
+        return self._shift_selected_heading(1)
+
+    def _toggle_page_break(self):
+        source, selected = self._selected_source()
+        if source is None:
+            return "break"
+        enabled = bool(self._page_break_var.get())
+        self._record_history(source, "page break")
+        try:
+            engine.set_page_break_before(source, selected, enabled,
+                                         backup=self.backup_var.get())
+        except Exception as exc:
+            messagebox.showerror(i18n._("Page break before"), str(exc))
+            return "break"
+        self.refresh()
+        self.update()
+        if selected in self.para_info:
+            self.select_row(selected, scroll=True)
+            self._page_break_var.set(
+                bool(self.para_info[selected].get("page_break_before")))
+        return "break"
 
     def insert_text_dialog(self):
         """Insert the code-box text as plain paragraphs at the selected paragraph."""

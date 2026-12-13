@@ -852,6 +852,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             i18n._('Show a page badge on the first paragraph of each page '
                    '(from the stored page breaks)'))
         self.page_check.grid(row=0, column=10, padx=(12, 0))
+        self._page_break_var = tk.BooleanVar(value=False)
 
         options = ttk.Frame(f)
         options.pack(fill="x", pady=(0, 6))
@@ -904,6 +905,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.bind("<Control-Down>", lambda e: self._jump_heading(1))
         self.preview.bind("<Control-Shift-Up>", lambda e: self._jump_code_block(-1))
         self.preview.bind("<Control-Shift-Down>", lambda e: self._jump_code_block(1))
+        self.preview.bind("<Control-bracketleft>", lambda e: self.promote_selected())
+        self.preview.bind("<Control-bracketright>", lambda e: self.demote_selected())
         self.preview.bind("<ButtonRelease-1>", self._update_preview_selection_status)
         for sequence in ("<<Paste>>", "<<Cut>>", "<<PasteSelection>>"):
             self.preview.bind(sequence, self._preview_block_edit)
@@ -923,6 +926,13 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview_menu.add_separator()
         self.preview_menu.add_command(label=i18n._('Load table text into code box'), command=self.load_table_as_code)
         self.preview_menu.add_separator()
+        self.style_menu = tk.Menu(self.preview_menu, tearoff=0)
+        self.preview_menu.add_cascade(label=i18n._("Set style"), menu=self.style_menu)
+        self.preview_menu.add_command(label=i18n._("Promote heading"), command=self.promote_selected)
+        self.preview_menu.add_command(label=i18n._("Demote heading"), command=self.demote_selected)
+        self.preview_menu.add_checkbutton(label=i18n._("Page break before"),
+                                          variable=self._page_break_var,
+                                          command=self._toggle_page_break)
         self.preview_menu.add_command(label=i18n._('Insert text from code box'), command=self.insert_text_dialog)
         self.preview_menu.add_command(label=i18n._('Insert image…'), command=self.insert_image_dialog)
         self.preview_menu.add_command(label=i18n._('Load this PDF block into code box'), command=self.edit_code_block)
@@ -1082,6 +1092,19 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             f.columnconfigure(column, weight=1)
 
     def _show_preview_menu(self, event):
+        style_menu = getattr(self, "style_menu", None)
+        if style_menu is not None:
+            style_menu.delete(0, "end")
+            style_menu.add_command(label=i18n._("Normal"),
+                                   command=lambda: self.set_selected_style(None))
+            for level in range(1, 7):
+                style_menu.add_command(label="Heading %d" % level,
+                                       command=lambda s="Heading%d" % level: self.set_selected_style(s))
+            style_menu.add_command(label=i18n._("Title"),
+                                   command=lambda: self.set_selected_style("Title"))
+        if self.selected in getattr(self, "para_info", {}):
+            self._page_break_var.set(
+                bool(self.para_info[self.selected].get("page_break_before")))
         try:
             self.preview_menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -1282,6 +1305,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                          "bold" if bold_code else "normal"))
         self.preview.tag_configure("hbadge", foreground=pal["badge"],
                                    font=("TkDefaultFont", 8))
+        self.preview.tag_configure("pagebadge", background=pal["match_bg"],
+                                   foreground=pal["fg"],
+                                   font=("TkDefaultFont", self._preview_font_size(), "bold"))
         self._restyle_folded_label_tags()
         self.preview.configure(highlightthickness=1,
                                highlightbackground=pal["focus_border"],

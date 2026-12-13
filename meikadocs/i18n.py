@@ -600,6 +600,12 @@ _ID = {
     'The SVG was embedded without a PNG fallback.': 'SVG disematkan tanpa fallback PNG.',
     'Insert text from code box': 'Sisipkan teks dari kotak kode',
     'Inserted %d paragraph(s).': 'Disisipkan %d paragraf.',
+    'Set style': 'Atur gaya',
+    'Promote heading': 'Naikkan level judul',
+    'Demote heading': 'Turunkan level judul',
+    'Page break before': 'Pemisah halaman sebelum',
+    'Normal': 'Normal',
+    'Title': 'Judul',
 }
 
 _ZH = {
@@ -1073,6 +1079,12 @@ _ZH = {
     'The SVG was embedded without a PNG fallback.': 'SVG 已嵌入，但没有 PNG 后备图像。',
     'Insert text from code box': '从代码框插入文本',
     'Inserted %d paragraph(s).': '已插入 %d 个段落。',
+    'Set style': '设置样式',
+    'Promote heading': '提升标题级别',
+    'Demote heading': '降低标题级别',
+    'Page break before': '在之前分页',
+    'Normal': '正文',
+    'Title': '标题',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

@@ -2260,7 +2260,10 @@ def _assign_page_numbers(body, para_info):
         info = para_info.get(i)
         if el.tag == qn("w:p"):
             ppr = el.find(qn("w:pPr"))
-            if ppr is not None and ppr.find(qn("w:pageBreakBefore")) is not None:
+            break_before = ppr is not None and ppr.find(qn("w:pageBreakBefore")) is not None
+            if info is not None:
+                info["page_break_before"] = bool(break_before)
+            if break_before:
                 page += 1
             if info is not None:
                 info["page"] = page
@@ -2545,6 +2548,55 @@ def paragraph_info(data, index):
     if body is None or not 0 <= index < len(body):
         raise ValueError("Paragraph index out of range")
     return read_paragraph_info(data, body, index)
+
+
+def _editable_paragraph(docx_path, index, guard_rich):
+    """Load and validate one editable paragraph; returns (infos, data, root, p, ppr)."""
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    if not 0 <= index < len(body) or body[index].tag != qn("w:p"):
+        raise ValueError("Selected element is not a text paragraph")
+    p = body[index]
+    if guard_rich:
+        for tag in ("w:drawing", "w:pict", "w:hyperlink", "w:object", "w:fldSimple"):
+            if p.find(".//" + qn(tag)) is not None:
+                raise ValueError(
+                    "This paragraph contains an image, link, or field and cannot be "
+                    "edited safely here.")
+    ppr = p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = etree.Element(qn("w:pPr"))
+        p.insert(0, ppr)
+    return infos, data, root, p, ppr
+
+
+def set_paragraph_style(docx_path, index, style, out=None, backup=True):
+    """Change only the paragraph style (None removes it); runs stay untouched."""
+    infos, data, root, _p, ppr = _editable_paragraph(docx_path, index, guard_rich=True)
+    for child in list(ppr.findall(qn("w:pStyle"))):
+        ppr.remove(child)
+    if style:
+        element = etree.Element(qn("w:pStyle"))
+        element.set(qn("w:val"), style)
+        ppr.insert(0, element)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+
+
+def set_page_break_before(docx_path, index, enabled, out=None, backup=True):
+    """Set or clear pageBreakBefore on one paragraph."""
+    infos, data, root, _p, ppr = _editable_paragraph(docx_path, index, guard_rich=False)
+    for child in list(ppr.findall(qn("w:pageBreakBefore"))):
+        ppr.remove(child)
+    if enabled:
+        _insert_in_ppr_order(ppr, etree.Element(qn("w:pageBreakBefore")))
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup)
 
 
 def _resolve_edit_numbering(data, body, index, info, numbering, level):

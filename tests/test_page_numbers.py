@@ -63,15 +63,19 @@ def test_preview_page_badge_follows_setting(tmp_path):
         app.doc_var.set(str(doc))
         app.refresh()
         app.update()
-        assert "[p.2]" not in app.preview.get("1.0", "end")
+        assert "[Page 2]" not in app.preview.get("1.0", "end")
         app.show_page_numbers_var.set(True)
         app.rebuild_preview()
         app.update()
         text = app.preview.get("1.0", "end")
-        assert "[p.2]" in text, text
+        assert "[Page 2]" in text, text
+        assert "[p.2]" not in text
+        assert app.preview.tag_ranges("pagebadge"), "page badge has no distinct tag"
+        badge_line = next(ln for ln in text.splitlines() if "[Page 2]" in ln)
+        assert badge_line.index("[Page 2]") < len(badge_line) - len("[Page 2]")
         app.show_page_numbers_var.set(False)
         app.rebuild_preview()
         app.update()
-        assert "[p.2]" not in app.preview.get("1.0", "end")
+        assert "[Page 2]" not in app.preview.get("1.0", "end")
     finally:
         app.destroy()
