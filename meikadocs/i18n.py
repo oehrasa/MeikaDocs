@@ -635,7 +635,6 @@ _ID = {
     'uk menerapkan (Ctrl+Z membatalkan edit yang dite'
     'rapkan)',
     'Editing preview: toggle off to apply changes.': 'Mengedit pratinjau: matikan untuk menerapkan perubahan.',
-    'Preview edit cancelled: the line count changed.': 'Edit pratinjau dibatalkan: jumlah baris berubah.',
     'The PDF source is read-only in the preview.': 'Sumber PDF hanya-baca di pratinjau.',
     'Page number': 'Nomor halaman',
 }
@@ -1141,7 +1140,6 @@ _ZH = {
         'Edit the preview text directly; toggle off to ap'
     'ply (Ctrl+Z undoes the applied edit)': '直接编辑预览文本；关闭后应用（Ctrl+Z 可撤销已应用的编辑）',
     'Editing preview: toggle off to apply changes.': '正在编辑预览：关闭后应用更改。',
-    'Preview edit cancelled: the line count changed.': '预览编辑已取消：行数已更改。',
     'The PDF source is read-only in the preview.': 'PDF 源文件在预览中为只读。',
     'Page number': '页码',
 }
