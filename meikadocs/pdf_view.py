@@ -1,6 +1,9 @@
 """PDF (and Markdown) source view for the MeikaDocs preview."""
 import difflib
+import hashlib
 import os
+import shutil
+import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -28,6 +31,14 @@ def _remove_noise_occurrences(lines, noise):
             continue
         out.append(line)
     return out
+
+
+def _file_hash(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class PdfViewMixin:
@@ -65,9 +76,21 @@ class PdfViewMixin:
                                        % (os.path.basename(path), n))
 
     def _open_markdown_source(self, path):
+        self._cleanup_md_work()
+        try:
+            work, folder = self._make_work_copy(path)
+        except Exception as exc:
+            messagebox.showerror(i18n._('Markdown source'), i18n._('Could not read this Markdown file.\n%s') % exc)
+            return False
+        self._md_work_path, self._md_work_dir = work, folder
+        self._md_original_path = os.path.abspath(path)
+        try:
+            self._md_saved_hash = _file_hash(path)
+        except Exception:
+            self._md_saved_hash = None
         try:
             from meikadocs.engine import markdown as md_code
-            items = md_code.extract_markdown_items(path)
+            items = md_code.extract_markdown_items(work)
         except Exception as exc:
             messagebox.showerror(i18n._('Markdown source'), i18n._('Could not read this Markdown file.\n%s') % exc)
             return False
@@ -95,15 +118,106 @@ class PdfViewMixin:
         self.code_block_target = None
         self.multi_selection.clear()
         self.expanded_blocks.clear()
+        if hasattr(self, "_clear_block_lang_overrides"):
+            self._clear_block_lang_overrides()
         self._last_code_dir = os.path.dirname(path) or self._last_code_dir
         self.rebuild_preview()
         self.pdf_button.configure(text=i18n._('Back to document'), command=self.close_pdf_source)
         self.status.set(message)
         return True
 
+    def _ensure_work_copy(self, path):
+        """Create the working copy for `path` if this document has none yet.
+
+        Covers flows that load by setting doc_var + refresh() directly
+        instead of going through _activate_document."""
+        if not path or not os.path.isfile(path):
+            return
+        if getattr(self, "_work_path", None) and os.path.abspath(path) == os.path.abspath(self._work_path):
+            return  # already the working copy (post-insert doc_var)
+        original = getattr(self, "_doc_original", None)
+        if original and os.path.abspath(original) == os.path.abspath(path) \
+                and getattr(self, "_work_path", None) and os.path.isfile(self._work_path):
+            return
+        self._cleanup_work()
+        try:
+            self._work_path, self._work_dir = self._make_work_copy(os.path.abspath(path))
+            self._doc_original = os.path.abspath(path)
+            self._saved_hash = _file_hash(path)
+        except Exception:
+            self._work_path = self._work_dir = None
+            self._doc_original = os.path.abspath(path)
+            self._saved_hash = None
+
+    def _make_work_copy(self, path):
+        folder = tempfile.mkdtemp(prefix="meikadocs-work-")
+        work = os.path.join(folder, os.path.basename(path))
+        try:
+            shutil.copyfile(path, work)
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return work, folder
+
+    def _cleanup_work(self):
+        for attr in ("_work_dir", "_md_work_dir"):
+            folder = getattr(self, attr, None)
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
+                setattr(self, attr, None)
+        self._work_path = None
+        self._md_work_path = None
+
+    def _cleanup_md_work(self):
+        folder = getattr(self, "_md_work_dir", None)
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+            self._md_work_dir = None
+        self._md_work_path = None
+
+    def _is_dirty(self):
+        try:
+            if getattr(self, "pdf_view", None) and getattr(self, "_md_work_path", None):
+                return _file_hash(self._md_work_path) != getattr(self, "_md_saved_hash", None)
+            if getattr(self, "_work_path", None):
+                return _file_hash(self._work_path) != getattr(self, "_saved_hash", None)
+        except Exception:
+            pass
+        return False
+
+    def _confirm_unsaved(self):
+        """True to proceed (saved or discarded); False to abort the switch/close."""
+        if not self._is_dirty():
+            return True
+        result = messagebox.askyesnocancel(
+            i18n._("Unsaved changes"),
+            i18n._("The document has unsaved changes. Save them now?"))
+        if result is None:
+            return False
+        if result:
+            self.save()
+            return not self._is_dirty()
+        return True
+
+    def _reload_md_source(self):
+        from meikadocs.engine import markdown as md_code
+
+        items = md_code.extract_markdown_items(self._md_work_path)
+        n = sum(1 for i in items if i["kind"] == "code")
+        original = getattr(self, "_md_original_path", None) or self.pdf_view["path"]
+        return self._show_source_items(
+            original, items,
+            "Markdown %s: %d code block(s). Click a block, then "
+            "double-click (or right-click) to load it into the code box. Read-only."
+            % (os.path.basename(original), n))
+
     def close_pdf_source(self):
         if not self.pdf_view:
             return
+        if self.pdf_view and getattr(self, "_md_work_path", None) \
+                and not self._confirm_unsaved():
+            return
+        self._cleanup_md_work()
         # 13.x: commit mode + rows together; on refresh failure clear all preview state
         prev_view = self.pdf_view
         prev_rows = self.rows
@@ -476,15 +590,31 @@ class PdfViewMixin:
         return top
 
     def _output_target(self):
+        # Dialog apply paths honor saveas mode by writing there directly;
+        # the main Insert paths always write the working copy (Save decides).
         return self.out_var.get().strip() if self.mode_var.get() == "saveas" else None
 
     def _current_document_path(self):
+        work = getattr(self, "_work_path", None)
+        if work and os.path.isfile(work):
+            return work
         path = self.doc_var.get().strip()
         return path if path and os.path.isfile(path) else self.doc_var.get().strip()
 
     def _activate_document(self, path, keep_history=False):
         path = os.path.abspath(path)
+        self._cleanup_work()
+        try:
+            self._work_path, self._work_dir = self._make_work_copy(path)
+            self._doc_original = path
+            self._saved_hash = _file_hash(path)
+        except Exception:
+            self._work_path = self._work_dir = None
+            self._doc_original = path
+            self._saved_hash = None
         self.expanded_blocks.clear()        # body indexes belong to the previous document
+        if hasattr(self, "_clear_block_lang_overrides"):
+            self._clear_block_lang_overrides()
         self.last_output = None
         self._loaded_doc_path = path
         self.doc_var.set(path)
@@ -496,10 +626,20 @@ class PdfViewMixin:
         self.refresh()
         self._remember_recent(path)
 
+    def _on_close(self):
+        if not self._confirm_unsaved():
+            return
+        self._cleanup_work()
+        self.destroy()
+
     def _open_document(self, path, keep_history=None):
         path = path.strip()
         if not path or not os.path.isfile(path):
             self.status.set(i18n._('Document not found: %s') % path)
+            return
+        current_original = getattr(self, "_doc_original", None) or self.doc_var.get().strip()
+        if current_original and os.path.abspath(path) != os.path.abspath(current_original) \
+                and not self._confirm_unsaved():
             return
         self._last_doc_dir = os.path.dirname(path)
         if keep_history is None:

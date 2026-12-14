@@ -65,11 +65,11 @@ def test_gui_edit_v2_keeps_normal_rendering_and_applies(tmp_path):
     try:
         app.set_preview_edit(True)
         app.update()
-        first_line = app.preview.get("1.0", "1.end")
-        assert "Hello world" in first_line
-        assert app.preview.get("1.0", "end-1c").split("\n")[0].strip().startswith("0")
-        app.preview.delete("1.0", "1.end")
-        app.preview.insert("1.0", "Hello edited world")
+        # edit widget holds plain paragraph text; gutter is a separate widget
+        assert app.preview_edit_text.get("1.0", "1.end") == "Hello world"
+        assert app.preview_gutter.get("1.0", "1.end").strip() == "0"
+        app.preview_edit_text.delete("1.0", "1.end")
+        app.preview_edit_text.insert("1.0", "Hello edited world")
         app.set_preview_edit(False)
         app.update()
         texts = [t for _i, t, _im in app.rows]

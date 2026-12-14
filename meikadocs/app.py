@@ -29,7 +29,7 @@ from meikadocs.settings import resource_path as _resource_path  # noqa: E402
 from meikadocs.dialogs import (  # noqa: E402
     FORMAT_TO_LABEL, NUMBERING_LABELS, NUMBERING_MAP, BackupDialog, PagePreviewWindow,
     PdfBlockDialog, ReplaceDialog, StructuredDialog, TableCellDialog)
-from meikadocs.text_utils import _where  # noqa: E402
+from meikadocs.text_utils import KEYBIND_DEFAULTS, _validate_keybind, _where  # noqa: E402
 from meikadocs.widgets import Tooltip  # noqa: E402
 from meikadocs.pdf_view import PdfViewMixin, _remove_noise_occurrences  # noqa: E402
 from meikadocs.preview import PreviewMixin  # noqa: E402
@@ -139,6 +139,16 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.log_history = []         # timestamped status messages
         self.tooltips = {}            # widget -> help text
         self._document_views = {}     # path -> {scroll, selected, expanded}
+        self._work_path = None
+        self._work_dir = None
+        self._doc_original = None
+        self._saved_hash = None
+        self._md_work_path = None
+        self._md_work_dir = None
+        self._md_original_path = None
+        self._md_saved_hash = None
+        self._keybinds = dict(KEYBIND_DEFAULTS)
+        self._bound_keybinds = {}
         self._tooltip_objs = []       # Tooltip instances (for retranslation)
         self._settings_ready = False
         self._syntax_after = None
@@ -156,6 +166,12 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             value=i18n.language_name(saved.get("ui_language", "en")))
         self.bold_code_var = tk.BooleanVar(value=bool(saved.get("bold_code", False)))
         self.bold_fold_label_var = tk.BooleanVar(value=bool(saved.get("bold_fold_label", True)))
+        _saved_font_mode = saved.get("preview_font_mode", "follow")
+        self.preview_font_var = tk.StringVar(
+            value=_saved_font_mode if _saved_font_mode in ("follow", "ui") else "follow")
+        self.preview_font_name_var = tk.StringVar(
+            value=self._preview_font_labels()[0 if self.preview_font_var.get() == "follow" else 1])
+        self.preview_font_var.trace_add("write", lambda *_: self._sync_preview_font_display())
         self.code_label_color_var = tk.StringVar(value=saved.get("code_label_color", "auto"))
         self.code_label_auto_var = tk.BooleanVar(
             value=str(saved.get("code_label_color", "auto")).lower() == "auto")
@@ -200,6 +216,11 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                                  if isinstance(p, str)]
         saved_views = saved.get("document_views")
         self._document_views = saved_views if isinstance(saved_views, dict) else {}
+        saved_binds = saved.get("keybinds")
+        if isinstance(saved_binds, dict):
+            for action, sequence in saved_binds.items():
+                if action in self._keybinds and (not sequence or _validate_keybind(sequence)):
+                    self._keybinds[action] = sequence
         self._rebuild_recent_menu()
         self._last_doc_dir = saved.get("last_doc_dir") or None
         self._last_code_dir = saved.get("last_code_dir") or None
@@ -216,7 +237,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                     self.context_lines_var, self.editor_indent_var,
                     self.editor_run_var, self.batch_headers_var,
                     self.batch_insert_var, self.bold_code_var,
-                    self.bold_fold_label_var, self.code_label_color_var,
+                    self.bold_fold_label_var, self.preview_font_var, self.code_label_color_var,
                     self.ui_language_name_var):
             var.trace_add("write", lambda *_: self.save_settings())
         self.status.trace_add("write", lambda *_: self._on_status_changed())
@@ -237,6 +258,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                 ("<Control-y>", lambda e: self._maybe_document_redo()),
                 ("<Control-Shift-Z>", lambda e: self._maybe_document_redo())):
             self.bind(sequence, command)
+        self._apply_keybinds()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._schedule_syntax_check()
         self._update_action_states()
 
@@ -256,6 +279,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         if cls in ("Entry", "TEntry", "TCombobox", "Spinbox", "TSpinbox", "TkSpinbox"):
             return True
         if cls == "Text":
+            if widget is getattr(self, "preview", None) \
+                    and getattr(self, "preview_edit_var", None) is not None \
+                    and self.preview_edit_var.get():
+                return True  # draft undo belongs to the widget, not the document
             if getattr(widget, "_readonly", False):
                 return False
             try:
@@ -384,6 +411,10 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             if tag.startswith("h_"):
                 self.preview.tag_configure(tag, font=("TkDefaultFont", size, "bold"))
         self._restyle_folded_label_tags()
+        self._refresh_paragraph_font_tags()
+        if getattr(self, "preview_edit_text", None) is not None:
+            self.preview_edit_text.configure(font=("TkDefaultFont", size))
+            self.preview_gutter.configure(font=("TkDefaultFont", size))
         bold_code = bool(getattr(self, "bold_code_var", None) and self.bold_code_var.get())
         self.preview.tag_configure("codeband", font=("TkDefaultFont", size,
                                                      "bold" if bold_code else "normal"))
@@ -457,6 +488,27 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
     _PLACEMENT_TOKENS = ("after", "before", "replace")
 
+    _PREVIEW_FONT_TOKENS = ("follow", "ui")
+
+    def _preview_font_labels(self):
+        """Localized preview-font labels aligned with _PREVIEW_FONT_TOKENS."""
+        return [i18n._("Follow document"), i18n._("UI font")]
+
+    def _sync_preview_font_display(self):
+        display = getattr(self, "preview_font_name_var", None)
+        if display is None:
+            return
+        token = self.preview_font_var.get()
+        if token in self._PREVIEW_FONT_TOKENS:
+            display.set(self._preview_font_labels()[self._PREVIEW_FONT_TOKENS.index(token)])
+
+    def _on_preview_font_selected(self, _event=None):
+        label = self.preview_font_name_var.get()
+        labels = self._preview_font_labels()
+        if label in labels:
+            self.preview_font_var.set(self._PREVIEW_FONT_TOKENS[labels.index(label)])
+            self._rebuild_preview_keeping_view(anchor=self.selected)
+
     def _placement_labels(self):
         """Localized combobox labels aligned with _PLACEMENT_TOKENS."""
         return [i18n._("After"), i18n._("Before"), i18n._("Replace")]
@@ -476,6 +528,42 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         labels = self._placement_labels()
         if label in labels:
             self.place_var.set(self._PLACEMENT_TOKENS[labels.index(label)])
+
+    def _apply_keybinds(self):
+        def toggle_edit():
+            self.set_preview_edit(not self.preview_edit_var.get())
+
+        def toggle_page():
+            self.show_page_numbers_var.set(not self.show_page_numbers_var.get())
+            self._on_page_numbers_toggled()
+
+        def toggle_fold():
+            self.fold_var.set(not self.fold_var.get())
+            self._on_fold_changed()
+
+        handlers = {"edit_mode": lambda e: toggle_edit(),
+                    "page_number": lambda e: toggle_page(),
+                    "fold": lambda e: toggle_fold()}
+        for action, sequence in list(getattr(self, "_keybinds", {}).items()):
+            old = self._bound_keybinds.get(action)
+            if old:
+                try:
+                    self.unbind(old)
+                except Exception:
+                    pass
+                self._bound_keybinds.pop(action, None)
+            if sequence and action in handlers:
+                self.bind(sequence, handlers[action])
+                self._bound_keybinds[action] = sequence
+
+    def _set_keybind(self, action, sequence):
+        """Validate and apply one keybind; False when reserved/invalid."""
+        if action not in KEYBIND_DEFAULTS or not _validate_keybind(sequence):
+            return False
+        self._keybinds[action] = sequence
+        self._apply_keybinds()
+        self.save_settings()
+        return True
 
     def _source_lookup(self, previous_code=None):
         """Map a currently displayed string back to its English source.
@@ -857,7 +945,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._page_break_var = tk.BooleanVar(value=False)
         self.preview_edit_var = tk.BooleanVar(value=False)
         self.edit_check = self._tip(
-            ttk.Checkbutton(bar, text=i18n._('Edit preview'),
+            ttk.Checkbutton(bar, text=i18n._('Edit mode'),
                             variable=self.preview_edit_var,
                             command=lambda: self.set_preview_edit(self.preview_edit_var.get())),
             i18n._('Edit the preview text directly; toggle off to apply '
@@ -870,6 +958,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         specs = (
                 (i18n._("Edit block"), 10, self.edit_code_block,
                  i18n._("Load the clicked code block into the editor; Insert code then replaces it")),
+                (i18n._("Insert text"), 10, self.insert_text_dialog,
+                 i18n._("Insert the code-box text as plain paragraphs at the selected paragraph")),
                 (i18n._("Match head"), 10, self.match_previous_heading,
                  i18n._("Connect the selected heading to the previous heading's list")),
                 (i18n._("Fix heads"), 9, self.fix_heading_lists,
@@ -881,7 +971,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         )
         # English sources kept for retranslation: some labels share a
         # translation with other strings, so reverse lookup is ambiguous.
-        self._preview_action_sources = ["Edit block", "Match head", "Fix heads",
+        self._preview_action_sources = ["Edit block", "Insert text", "Match head", "Fix heads",
                                         "Copy style", "Table cell"]
         for column, (label, width, command, tip) in enumerate(specs):
             button = self._tip(ttk.Button(options, text=label, width=width,
@@ -900,6 +990,29 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview.configure(yscrollcommand=sb.set)
         self.preview.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+
+        # Edit-mode editor pair (like the code pane): gutter + plain text,
+        # swapped in for the normal preview while editing. Not packed
+        # until edit mode is turned on.
+        self.preview_edit_frame = ttk.Frame(wrap)
+        self.preview_gutter = tk.Text(self.preview_edit_frame, width=6, wrap="none",
+                                      font=("TkDefaultFont", 9), background="#f0f0f0",
+                                      relief="flat", padx=4, pady=4, state="disabled")
+        self.preview_edit_text = tk.Text(self.preview_edit_frame, wrap="none",
+                                         font=("TkDefaultFont", 9), padx=6, pady=4,
+                                         cursor="xterm", undo=True, autoseparators=True)
+        self.preview_edit_scrollbar = ttk.Scrollbar(
+            self.preview_edit_frame, orient="vertical", command=self._on_edit_scroll)
+        self.preview_edit_text.configure(yscrollcommand=self._on_edit_yscroll)
+        self.preview_gutter.configure(yscrollcommand=self._on_edit_yscroll)
+        self.preview_gutter.pack(side="left", fill="y")
+        self.preview_edit_text.pack(side="left", fill="both", expand=True)
+        self.preview_edit_scrollbar.pack(side="right", fill="y")
+        self.preview_edit_text.bind("<KeyRelease>", self._on_edit_motion)
+        self.preview_gutter.bind("<Button-1>", self._on_edit_gutter_click)
+        self.preview_edit_text.bind("<Escape>", lambda e: self._discard_edit_draft())
+        self.edit_lang_menu = tk.Menu(self.preview_edit_text, tearoff=0)
+        self.preview_edit_text.bind("<Button-3>", self._show_edit_lang_menu)
 
         self.preview._readonly = True          # selectable, but never treated as an editable input
         self._preview_token_tags = {}          # tag -> token type (for theme changes)
@@ -929,6 +1042,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.preview_menu.add_command(label=i18n._('Copy paragraph'), command=self._copy_selected_paragraph)
         self.preview_menu.add_command(label=i18n._('Copy block'), command=self._copy_selected_block)
         self.preview_menu.add_separator()
+        self.lang_menu = tk.Menu(self.preview_menu, tearoff=0)
+        self.preview_menu.add_cascade(label=i18n._('Set block language'), menu=self.lang_menu)
         self.preview_menu.add_command(label=i18n._('Mark selection as code'), command=self._mark_preview_as_code)
         self.preview_menu.add_command(label=i18n._('Not code'), command=self._mark_preview_not_code)
         self.preview_menu.add_command(label=i18n._('Deselect (Esc)'), command=self.deselect)
@@ -1093,10 +1208,6 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             (i18n._("Restore .bak"), self.restore_backup, "restore"),
             (i18n._("Replace…"), self.open_replace, "replace"),
             (i18n._("Open result"), self.open_result_action, "open"),
-            (i18n._("Insert image…"), self.insert_image_dialog, "image"),
-            (i18n._("Insert text from code box"), self.insert_text_dialog, "textinsert"),
-            (i18n._("Insert blank paragraph"), self.insert_blank_paragraph, "blankpara"),
-            (i18n._("Insert table…"), self.insert_table_dialog, "table"),
             (i18n._("Page preview"), self.open_page_preview, "pages"),
             (i18n._("Help / shortcuts"), self.show_help, "help"),
             (i18n._("About…"), self.show_about, "about"),
@@ -1105,8 +1216,9 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.more_menu.add_command(label=label, command=command)
             self.menu_index[key] = self.more_menu.index("end")
         self.more_btn = self._tip(
-            ttk.Menubutton(f, text=i18n._("More…"), menu=self.more_menu),
-            i18n._('More actions: Preview colors, Refresh, Undo/Redo, Open the result, Restore, Replace, Help, About'))
+            ttk.Menubutton(f, text=i18n._("Settings"), menu=self.more_menu),
+            i18n._('Settings: Editor settings, Preview colors, Refresh, Undo/Redo, '
+                   'Open the result, Restore, Replace, Help, About'))
         self.more_btn.grid(row=0, column=4, sticky="ew", padx=(0, 6))
         self.more_menu.add_separator()
         self.recent_menu = tk.Menu(self.more_menu, tearoff=0)
@@ -1118,6 +1230,16 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             f.columnconfigure(column, weight=1)
 
     def _show_preview_menu(self, event):
+        lang_menu = getattr(self, "lang_menu", None)
+        if lang_menu is not None:
+            lang_menu.delete(0, "end")
+            for language in LANGUAGES:
+                lang_menu.add_command(
+                    label=language,
+                    command=lambda l=language: self._set_selected_block_language(l))
+            lang_menu.add_separator()
+            lang_menu.add_command(label=i18n._('Clear override'),
+                                  command=lambda: self._set_selected_block_language(None))
         style_menu = getattr(self, "style_menu", None)
         if style_menu is not None:
             style_menu.delete(0, "end")
@@ -1354,8 +1476,11 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         tag = "ptok_" + str(ttype).replace("Token.", "").replace(".", "_")
         if tag not in self._preview_token_tags:
             self._preview_token_tags[tag] = ttype
-            self.preview.tag_configure(
-                tag, foreground="#" + engine.color_for(ttype, self._preview_theme_colors()))
+            for widget in (self.preview, getattr(self, "preview_edit_text", None),
+                           getattr(self, "preview_gutter", None)):
+                if widget is not None:
+                    widget.tag_configure(
+                        tag, foreground="#" + engine.color_for(ttype, self._preview_theme_colors()))
         return tag
 
     def _on_theme(self, *_):
@@ -1518,7 +1643,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         return engine.replace_code_block(
             source, start, old_count, code, out=out, theme=theme,
             font=font_name, size=size, fill=fill,
-            backup=self.backup_var.get(), language=self.lang_var.get())
+            backup=self.backup_var.get(), timestamped=False, language=self.lang_var.get())
 
     def _write_replaced_paragraph(self, source, inserted_at, code, out, font_name, size):
         info = self.para_info.get(self.selected, {}) or {}
@@ -1526,13 +1651,13 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             source, inserted_at, text=code, style=info.get("style") or None,
             numbering="keep", level=int(info.get("ilvl") or 0),
             font=font_name, size=size, bold=False, color=None, italic=False,
-            out=out, backup=self.backup_var.get())
+            out=out, backup=self.backup_var.get(), timestamped=False)
         return (1 if changed else 0), backup_path
 
     def _write_new_block(self, doc, code, inserted_at, out, theme, font_name, size, fill):
         return engine.insert_code(
             doc, code, inserted_at, out=out, theme=theme, font=font_name,
-            size=size, fill=fill, backup=self.backup_var.get(),
+            size=size, fill=fill, backup=self.backup_var.get(), timestamped=False,
             language=self.lang_var.get(), position=self.place_var.get())
 
     def _insert_code_batch(self, source, out, theme, font_name, size, fill):
@@ -1553,12 +1678,19 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             count, _backup = engine.replace_code_block(
                 source, entry["start"], entry["count"], segment, out=out, theme=theme,
                 font=font_name, size=size, fill=fill,
-                backup=self.backup_var.get() and n == 0,
+                backup=self.backup_var.get(), timestamped=False and n == 0,
                 language=self.lang_var.get())
             total += count
         return total
 
     def insert(self):
+        self._busy_begin(i18n._("Working…"))
+        try:
+            return self._insert_impl()
+        finally:
+            self._busy_end()
+
+    def _insert_impl(self):
         if self.pdf_view:
             messagebox.showinfo(
                 i18n._('Insert'),
@@ -1579,7 +1711,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             if self.code_batch:
                 self.status.set(i18n._("Batch insert works with code blocks only."))
                 return
-            self._insert_plain_from_code_box(out=self._output_target())
+            self._insert_plain_from_code_box(out=None)  # working copy; Save decides
             return
         replacing = self.code_block_target is not None
         start = self.code_block_target[0] if replacing else None
@@ -1590,7 +1722,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             if not self._confirm_python_syntax(code):
                 return
             theme, font_name, size, fill = self._style()
-            out = self._output_target()
+            out = None  # working copy; Save decides the on-disk target
             if not self.batch_insert_var.get():
                 self.code_batch = []
             batch_done = bool(self.code_batch)
@@ -1627,7 +1759,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.out_var.set("")
         else:
             self.last_output = None
-            self.doc_var.set(target)
+            # doc_var keeps showing the original path; source may be the
+            # session working copy, which refresh() reads through.
             self.code_block_target = None
             self._update_code_block_state()
             self.refresh()

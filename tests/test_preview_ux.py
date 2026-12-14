@@ -105,6 +105,141 @@ def _contrast(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
+def _headings_app(tmp_path):
+    import docx as _docx
+
+    doc = _docx.Document()
+    doc.add_heading("Top level", level=1)
+    doc.add_heading("Middle level", level=2)
+    doc.add_heading("Low level", level=3)
+    doc.add_paragraph("Body text.")
+    path = tmp_path / "heads.docx"
+    doc.save(str(path))
+    app = ready_app(tmp_path)
+    app.doc_var.set(str(path))
+    app.refresh()
+    app.update()
+    return app
+
+
+def _font_size(spec):
+    import re
+
+    numbers = [int(n) for n in re.findall(r"\d+", str(spec))]
+    return numbers[-1] if numbers else 0
+
+
+def _heading_line_size(widget, app, text):
+    line = next(k for k, idx in enumerate(app.display_rows, 1)
+                if app.para_info.get(idx, {}).get("text") == text)
+    tags = []
+    for col in range(0, 10):  # skip the gutter prefix characters
+        tags = [t for t in widget.tag_names("%d.%d" % (line, col)) if t.startswith("h_")]
+        if tags:
+            break
+    assert tags, (text, widget.tag_names("%d.3" % line))
+    return _font_size(widget.tag_cget(tags[0], "font"))
+
+
+def test_heading_font_sizes_decrease_by_level(tmp_path):
+    app = _headings_app(tmp_path)
+    try:
+        s1 = _heading_line_size(app.preview, app, "Top level")
+        s2 = _heading_line_size(app.preview, app, "Middle level")
+        s3 = _heading_line_size(app.preview, app, "Low level")
+        assert s1 > s2 > s3, (s1, s2, s3)
+    finally:
+        app.destroy()
+
+
+def test_heading_levels_distinguished_in_edit_mode(tmp_path):
+    app = _headings_app(tmp_path)
+    try:
+        app.set_preview_edit(True)
+        app.update()
+        s1 = _heading_line_size(app.preview_edit_text, app, "Top level")
+        s3 = _heading_line_size(app.preview_edit_text, app, "Low level")
+        assert s1 > s3, (s1, s3)
+        app.set_preview_edit(False)
+    finally:
+        app.destroy()
+
+
+def test_single_line_code_block_is_never_folded(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        doc = make_docx(tmp_path / "one.docx")
+        engine.insert_code(doc, "return 1\n", 0, backup=False, language="python")
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        text = app.preview.get("1.0", "end-1c")
+        assert "return 1" in text
+        assert "click to expand" not in text
+    finally:
+        app.destroy()
+
+
+def test_folded_likely_text_block_has_no_text_language_label(tmp_path, monkeypatch):
+    app = _docx_with_code(tmp_path)
+    try:
+        start = next(idx for idx, _t, _im in app.rows if idx in app.code_flags)
+        real_scan = app._scan_code_blocks
+
+        def fake_scan():
+            tokens, block_lang, block_language, likely = real_scan()
+            block_lang = dict(block_lang)
+            block_language = dict(block_language)
+            block_lang[start] = "text"
+            block_language[start] = "text"
+            return tokens, block_lang, block_language, set(likely) | {start}
+
+        monkeypatch.setattr(app, "_scan_code_blocks", fake_scan)
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        text = app.preview.get("1.0", "end-1c")
+        assert "CODE BLOCK" in text and "likely" in text
+        assert "[text] CODE BLOCK" not in text
+        assert "2 lines" in text
+    finally:
+        app.destroy()
+
+
+def test_fold_toggle_keeps_top_paragraph(tmp_path):
+    from helpers import engine as _engine
+
+    app = _docx_with_code(tmp_path)
+    try:
+        engine.insert_code(app.doc_var.get(),
+                           "\n".join("    x%d = %d" % (i, i) for i in range(60)),
+                           0, backup=False, language="python")
+        _engine.insert_text(app.doc_var.get(),
+                            "\n".join("Filler line %d" % i for i in range(200)),
+                            len(app.rows) - 1, backup=False)
+        app._open_document(app.doc_var.get())
+        app.update()
+        app.preview.yview_moveto(0.6)
+        app.update()
+        top_line = int(app.preview.index("@0,0").split(".")[0])
+        anchor = app.display_rows[top_line - 1]
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        top_line = int(app.preview.index("@0,0").split(".")[0])
+        assert app.display_rows[top_line - 1] == anchor
+        app.fold_var.set(False)
+        app._on_fold_changed()
+        app.update()
+        top_line = int(app.preview.index("@0,0").split(".")[0])
+        assert app.display_rows[top_line - 1] == anchor
+    finally:
+        app.destroy()
+
+
 def test_heading_badge_is_grey_metadata(tmp_path):
     app = _docx_with_code(tmp_path)
     try:

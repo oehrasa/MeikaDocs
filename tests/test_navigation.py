@@ -75,7 +75,7 @@ def test_view_memory_restores_selection_and_expanded_blocks(tmp_path):
         # make the document tall enough to scroll
         engine.insert_code(doc_path, "\n".join("x_%d = %d" % (i, i) for i in range(200)),
                            len(app.rows) - 1, backup=False, language="python")
-        app.refresh()
+        app._open_document(doc_path)  # reopen so the working copy picks up the external edit
         app.update()
         headings = _headings(app)
         assert headings

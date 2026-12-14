@@ -77,6 +77,7 @@ def test_normalize_then_replace_removes_confirmed_noise_and_is_undoable(tmp_path
     assert app.code_block_target is not None
     assert app.replace_normalized_block() is True
     assert any(corpus.HEADER in t for t in asked)
+    app.save()
     app.refresh()
     first = sorted(truth)[0]
     start, count, _ = app._detected_range(first)
@@ -85,6 +86,7 @@ def test_normalize_then_replace_removes_confirmed_noise_and_is_undoable(tmp_path
     assert count >= len(truth) - 1
     assert _bytes(path) != original
     app.undo()
+    app.save()
     assert _bytes(path) == original
     app.destroy()
 

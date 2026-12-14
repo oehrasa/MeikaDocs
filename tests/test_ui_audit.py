@@ -78,10 +78,13 @@ def test_redo_restores_last_change(tmp_path):
     app.select_row(0)
     app.code_text.insert("1.0", "REDO_MARK = True\n")
     app.insert()
+    app.save()
     assert "REDO_MARK" in text_of(doc)
     app.undo()
+    app.save()
     assert "REDO_MARK" not in text_of(doc)
     app.redo()
+    app.save()
     assert "REDO_MARK" in text_of(doc)
     app.destroy()
 

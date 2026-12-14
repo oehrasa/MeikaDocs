@@ -17,18 +17,21 @@ import copy
 import datetime
 import ast
 import functools
+import json
 import os
 import posixpath
 import pathlib
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import unicodedata
 import tempfile
 import zipfile
 
+from meikadocs.languages import LANGUAGES
 from meikadocs.settings import VERSION
 
 from lxml import etree
@@ -181,13 +184,36 @@ def make_paragraph(tokens, colors=None, font="Consolas", size=20,
 SHELL_COMMANDS = frozenset("""ls cd rm mkdir cp mv cat grep find chmod echo git pip pip3 python
 python3 apt apt-get sudo tar zip unzip head tail nano vi vim touch pwd curl wget ssh scp make gcc npm
 node docker brew conda source export history man less more diff sort uniq wc du df ps kill mount
-umount ping ip ifconfig systemctl service""".split())
+umount ping ip ifconfig systemctl service local rsync""".split())
 _SHELL_FIRST = re.compile(r"^\s*(?:\$\s+|>\s+|#\s+)?([A-Za-z0-9_.-]+)")
 _MARKUP_START = re.compile(r"^\s*<(?:!doctype|\?xml|html|head|body|div|span|p|table|ul|ol|script|style)\b",
                            re.I | re.M)
 _SQL_HINT = re.compile(
     r"^\s*(select\b.+|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(table|index|view)\b|"
     r"alter\s+table\b|drop\s+(table|index|view)\b)", re.I | re.M)
+# Strong foreign markers, checked before the Python keyword hint so that
+# e.g. a Java/Go "import" line is not claimed as Python.
+_LANG_MARKERS = (
+    ("cpp", re.compile(r"std::|namespace\s+\w+\s*\{|template\s*<|#include\s*<iostream>")),
+    ("c", re.compile(r"^\s*#include\s*[<\"]", re.M)),
+    ("java", re.compile(r"\bpublic\s+(?:final\s+)?class\b|^\s*package\s+[\w.]+;|"
+                        r"public\s+static\s+void\s+main|System\.out\.print", re.M)),
+    ("go", re.compile(r"^\s*package\s+\w+\s*$|\bfunc\s+(?:\w+\s+)?\w*\s*\(", re.M)),
+    ("php", re.compile(r"<\?php")),
+    ("javascript", re.compile(r"^\s*(?:const|let|var)\s+\w+\s*=|=>|\bfunction\s*\w*\s*\(", re.M)),
+)
+
+
+def _looks_json(code):
+    stripped = code.strip()
+    if stripped[:1] not in ("{", "["):
+        return False
+    try:
+        return isinstance(json.loads(stripped), (dict, list))
+    except Exception:
+        return False
+
+
 # A one-line snippet can make Pygments guess an obscure lexer; keep it only with real markers.
 _OBSCURE_MARKERS = {
     "objective-c": r"@interface|@implementation|@property|@end|#import|NSString|NSObject",
@@ -205,9 +231,12 @@ def _looks_shell(code):
         return True
     hits = 0
     for line in lines:
-        m = _SHELL_FIRST.match(_strip_invisible_prefix(line))
+        stripped = _strip_invisible_prefix(line)
+        m = _SHELL_FIRST.match(stripped)
         if m and m.group(1).lower() in SHELL_COMMANDS:
             hits += 1
+        elif re.match(r"\s*[A-Za-z_][\w-]*\s*\(\s*\)\s*\{", stripped):
+            hits += 1  # bash function definition: name() {
     return hits >= max(1, int(0.6 * len(lines) + 0.5))
 
 
@@ -226,6 +255,11 @@ def guess_language(code, fallback="python"):
         return "bash"                       # before ast: "ls -a" parses as a Python expression
     if _MARKUP_START.search(code):
         return "html"                       # before the keyword hint: HTML has class= and <p> etc.
+    if _looks_json(code):
+        return "json"                       # before ast: JSON objects parse as Python expressions
+    for language, marker in _LANG_MARKERS:
+        if marker.search(code):
+            return language                 # before the keyword hint: Java/Go imports say "import" too
     if re.search(r"\b(def|class|import|from|self|elif|lambda)\b", code):
         return "python"                     # also when the indentation is broken
     try:
@@ -545,7 +579,7 @@ def _image_paragraph(cx, cy, embed_rid, filename, docpr_id, svg_rid=None):
     return p
 
 
-def insert_image(docx_path, image_path, after_index, out=None, backup=True,
+def insert_image(docx_path, image_path, after_index, out=None, backup=True, timestamped=True,
                  position="after", max_width_fraction=1.0):
     """Insert an image as an inline own paragraph. Returns (backup_path, svg_only).
 
@@ -627,7 +661,7 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True,
     data["[Content_Types].xml"] = etree.tostring(
         types_root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
-    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    backup_path = _finish_write(docx_path, target, infos, data, backup=backup, timestamped=timestamped)
     return backup_path, svg_only
 
 
@@ -646,7 +680,7 @@ def _plain_paragraph(text):
     return p
 
 
-def insert_text(docx_path, text, after_index, out=None, backup=True, position="after"):
+def insert_text(docx_path, text, after_index, out=None, backup=True, timestamped=True, position="after"):
     """Insert plain text lines as Normal paragraphs. Returns (count, backup_path).
 
     position="replace" swaps the paragraph at after_index for the new
@@ -682,7 +716,7 @@ def insert_text(docx_path, text, after_index, out=None, backup=True, position="a
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
-    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    backup_path = _finish_write(docx_path, target, infos, data, backup=backup, timestamped=timestamped)
     return len(paragraphs), backup_path
 
 
@@ -726,7 +760,7 @@ def _make_table(rows, cols, text_width_twips, header):
     return tbl
 
 
-def insert_table(docx_path, rows, cols, after_index, out=None, backup=True,
+def insert_table(docx_path, rows, cols, after_index, out=None, backup=True, timestamped=True,
                  position="after", header=True):
     """Insert a bordered rows x cols table. Returns the backup path."""
     rows, cols = int(rows), int(cols)
@@ -745,7 +779,7 @@ def insert_table(docx_path, rows, cols, after_index, out=None, backup=True,
     body.insert(at, tbl)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
 def load(path, parts=None):
@@ -781,9 +815,38 @@ def _is_compressed_media(name):
     return os.path.splitext(name.lower())[1] in _COMPRESSED_EXTS
 
 
+def locks_present(path):
+    """Editor lock files beside `path` (LibreOffice `.~lock.<name>#`,
+    Word `~$<name>`): the file is likely open in another editor."""
+    path = os.path.abspath(os.fspath(path))
+    folder = os.path.dirname(path)
+    base = os.path.basename(path)
+    return [os.path.join(folder, name) for name in (".~lock.%s#" % base, "~$%s" % base)
+            if os.path.isfile(os.path.join(folder, name))]
+
+
+def _raise_if_locked(path):
+    locks = locks_present(path)
+    if locks:
+        raise PermissionError("Document appears open in another editor (lock file: %s)"
+                              % ", ".join(os.path.basename(p) for p in locks))
+
+
+def _preserve_mode(tmp, target):
+    """Give the temp file the target's permission bits (mkstemp makes 0600)."""
+    if os.name == "nt":
+        return
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode) if os.path.exists(target) else 0o644
+        os.chmod(tmp, mode)
+    except OSError:
+        pass
+
+
 def save(path, infos, data):
     """Write the package atomically, preserving per-entry ZIP metadata."""
     target = os.path.abspath(os.fspath(path))
+    _raise_if_locked(target)
     directory = os.path.dirname(target) or "."
     fd, tmp = tempfile.mkstemp(prefix=".meikadocs-", suffix=".tmp", dir=directory)
     os.close(fd)
@@ -804,6 +867,7 @@ def save(path, infos, data):
                 entry.create_version = info.create_version
                 entry.extract_version = info.extract_version
                 z.writestr(entry, data[info.filename])
+        _preserve_mode(tmp, target)
         os.replace(tmp, target)
     except Exception:
         if os.path.exists(tmp):
@@ -811,10 +875,11 @@ def save(path, infos, data):
         raise
 
 
-def create_backup(source, label="change"):
+def create_backup(source, label="change", folder=None):
     """Keep a timestamped copy in a 'backups' folder next to the document."""
     source = os.fspath(source)
-    folder = os.path.join(os.path.dirname(os.path.abspath(source)), "backups")
+    if folder is None:
+        folder = os.path.join(os.path.dirname(os.path.abspath(source)), "backups")
     os.makedirs(folder, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in label)[:40]
@@ -946,30 +1011,46 @@ def replace_text(docx_path, old, new, out=None, backup=True, match_case=False):
     return changed, backup_path
 
 
-def _finish_write(docx_path, target, infos, data, backup):
-    """Keep backups (latest .bak plus timestamped copy), then write atomically."""
+def _finish_write(docx_path, target, infos, data, backup, timestamped=True):
+    """Keep backups (latest .bak plus timestamped copy), then write atomically.
+
+    With timestamped, the .bak is a hardlink to the timestamped copy
+    (one copy instead of two); without, only the .bak copy is made
+    (callers that already recorded a history snapshot pass False)."""
     docx_path = os.fspath(docx_path)
     target = os.fspath(target) if target is not None else target
+    _raise_if_locked(target)  # before any backup churn on a refused write
     backup_path = None
     if backup and os.path.abspath(target) == os.path.abspath(docx_path):
         backup_path = docx_path + ".bak"
-        shutil.copyfile(docx_path, backup_path)
-        create_backup(docx_path, "before-change")
+        if timestamped:
+            stamp_path = create_backup(docx_path, "before-change")
+            try:
+                if os.path.exists(backup_path):
+                    os.unlink(backup_path)
+                os.link(stamp_path, backup_path)
+            except OSError:
+                shutil.copyfile(docx_path, backup_path)
+        else:
+            shutil.copyfile(docx_path, backup_path)
     save(target, infos, data)
     return backup_path
 
 
-def copy_document(source, dest):
+def copy_document(source, dest, ignore_locks=False):
     """Atomically copy the current document to a new path ("Save As")."""
     if not os.path.isfile(source):
         raise FileNotFoundError("Document not found: " + source)
     if os.path.abspath(source) == os.path.abspath(dest):
         return False
+    if not ignore_locks:
+        _raise_if_locked(dest)
     directory = os.path.dirname(os.path.abspath(dest)) or "."
     fd, tmp = tempfile.mkstemp(prefix=".meikadocs-", suffix=".tmp", dir=directory)
     os.close(fd)
     try:
         shutil.copyfile(source, tmp)
+        _preserve_mode(tmp, dest)
         os.replace(tmp, dest)
     except Exception:
         if os.path.exists(tmp):
@@ -1910,7 +1991,26 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
     noise |= _noise_before_paragraphs(paras, noise, ctx)
     blocks = _assemble_blocks(sorted(members), children, ctx, members, noise)
     _promote_bridged_blanks(blocks, children, ctx, members, noise)
+    blocks = _drop_isolated_text_singles(blocks, children, ctx, members, scores)
     return _ranges_from_blocks(blocks, noise), sorted(noise), sorted(members), scores
+
+
+def _drop_isolated_text_singles(blocks, children, ctx, members, scores):
+    """Drop one-paragraph blocks whose only evidence is a marginal score and
+    whose text guesses as plain prose (sentences starting with a keyword-like
+    word). Real one-liners guess as a language or score strong; certain
+    signals (CodeBlock style, shading+mono, manual marks) score 1.0."""
+    kept = []
+    for start, end, extra in blocks:
+        block_members = [k for k in range(start, end) if k in members]
+        if len(block_members) == 1 and end - start == 1:
+            idx = block_members[0]
+            if scores.get(idx, 0.0) < STRONG_CODE and children[idx] not in ctx.manual_code \
+                    and guess_language(_para_text(children[idx], ctx.para_text_cache)) == "text":
+                members.discard(idx)
+                continue
+        kept.append((start, end, extra))
+    return kept
 
 
 def detect_code_blocks(data):
@@ -2341,6 +2441,22 @@ def _section_page_increment(sect_pr):
     return 0 if value in ("continuous", "nextColumn") else 1
 
 
+def _dominant_run_style(p):
+    """(font_name, size_pt, bold) of the first styled run in a paragraph."""
+    for run in p.findall(qn("w:r")):
+        rpr = run.find(qn("w:rPr"))
+        if rpr is None:
+            continue
+        fonts = rpr.find(qn("w:rFonts"))
+        name = (fonts.get(qn("w:ascii")) or fonts.get(qn("w:hAnsi"))) if fonts is not None else None
+        sz = rpr.find(qn("w:sz"))
+        size = int(sz.get(qn("w:val"))) // 2 if sz is not None and (sz.get(qn("w:val")) or "").isdigit() else None
+        bold = _ooxml_bool_on(rpr.find(qn("w:b")))
+        if name or size or bold:
+            return name, size, bold
+    return None, None, False
+
+
 def _assign_page_numbers(body, para_info):
     """Fill para_info[i]["page"]/["page_start"] from stored break markers.
 
@@ -2432,6 +2548,60 @@ def rendered_page_numbers(docx_path, rows=None):
     return {idx: page for (idx, _t, _im), page in zip(rows, matched)}
 
 
+# A user-chosen block language persists as a hidden Word bookmark (leading
+# "_" = internal bookmark) on the block's first paragraph. Bookmark names
+# allow letters/digits/underscore only, so "objective-c" is stored as
+# "objective_c"; duplicated paragraphs get a "_copy" suffix (see
+# _fresh_copy_identities), which the parser strips.
+_LANG_BOOKMARK_PREFIX = "_MeikaDocsLang_"
+
+
+def _parse_lang_bookmark(name):
+    if not name or not name.startswith(_LANG_BOOKMARK_PREFIX):
+        return None
+    token = re.sub(r"_copy\d*$", "", name[len(_LANG_BOOKMARK_PREFIX):])
+    if token == "objective_c":
+        token = "objective-c"
+    return token if token in LANGUAGES else None
+
+
+def _paragraph_block_language(para):
+    """Persisted block language marked on this paragraph, or None (first wins)."""
+    for child in para:
+        if child.tag == qn("w:bookmarkStart"):
+            language = _parse_lang_bookmark(child.get(qn("w:name")))
+            if language:
+                return language
+    return None
+
+
+def _remove_lang_bookmarks(para):
+    doomed_ids = set()
+    for child in list(para):
+        if child.tag == qn("w:bookmarkStart") \
+                and _parse_lang_bookmark(child.get(qn("w:name"))) is not None:
+            doomed_ids.add(child.get(qn("w:id")))
+            para.remove(child)
+    if doomed_ids:
+        for child in list(para):
+            if child.tag == qn("w:bookmarkEnd") and child.get(qn("w:id")) in doomed_ids:
+                para.remove(child)
+
+
+def _insert_lang_bookmark(root, para, language):
+    used = {int(el.get(qn("w:id"))) for el in root.iter(qn("w:bookmarkStart"))
+            if (el.get(qn("w:id")) or "").isdigit()}
+    new_id = str(max(used, default=-1) + 1)
+    start_el = etree.Element(qn("w:bookmarkStart"))
+    start_el.set(qn("w:id"), new_id)
+    start_el.set(qn("w:name"), _LANG_BOOKMARK_PREFIX + language.replace("-", "_"))
+    end_el = etree.Element(qn("w:bookmarkEnd"))
+    end_el.set(qn("w:id"), new_id)
+    pos = 1 if len(para) and para[0].tag == qn("w:pPr") else 0
+    para.insert(pos, end_el)
+    para.insert(pos, start_el)
+
+
 def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     """Return (rows, para_info, code_flags) from one load and one parse.
 
@@ -2467,10 +2637,15 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
                     node = numpr.find(qn("w:ilvl"))
                     if node is not None and node.get(qn("w:val")):
                         ilvl = int(node.get(qn("w:val")))
+            run_font, run_size, run_bold = _dominant_run_style(el)
             para_info[i] = {"text": text, "image": image, "style": style,
-                            "num_id": num_id, "ilvl": ilvl,
+                            "num_id": num_id, "ilvl": ilvl, "font": run_font,
+                            "size": run_size, "bold": run_bold,
                             "image_anchor": any(
                                 etree.QName(node).localname == "anchor" for node in el.iter())}
+            marker = _paragraph_block_language(el)
+            if marker:
+                para_info[i]["block_language"] = marker
         elif el.tag == qn("w:tbl"):
             listing = _table_listing(body, i)
             if listing and guess_language(listing) != "text":
@@ -2522,7 +2697,7 @@ def _insert_code_lines(body, index, lines, colors, font, size, fill, indent,
 
 
 def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-like)",
-                font="Consolas", size=20, fill="F7F7F7", indent=360, backup=True,
+                font="Consolas", size=20, fill="F7F7F7", indent=360, backup=True, timestamped=True,
                 language="python", position="after"):
     """Insert highlighted code after a body index. Returns (line_count, backup_path).
 
@@ -2549,7 +2724,7 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
     target = out or docx_path
-    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    backup_path = _finish_write(docx_path, target, infos, data, backup=backup, timestamped=timestamped)
     return len(lines), backup_path
 
 
@@ -2590,7 +2765,7 @@ def code_block_text(data, start, count, skip_indexes=()):
 
 def replace_code_block(docx_path, start, count, code, out=None,
                        theme="Editor (Geany-like)", font="Consolas", size=20,
-                       fill="F7F7F7", indent=360, backup=True, language="python"):
+                       fill="F7F7F7", indent=360, backup=True, timestamped=True, language="python"):
     """Replace an existing highlighted code block with new highlighted code."""
     colors = THEMES.get(theme, {})
     infos, data = load(docx_path)
@@ -2612,7 +2787,7 @@ def replace_code_block(docx_path, start, count, code, out=None,
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
-    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    backup_path = _finish_write(docx_path, target, infos, data, backup=backup, timestamped=timestamped)
     return len(lines), backup_path
 
 
@@ -2725,7 +2900,7 @@ def _editable_paragraph(docx_path, index, guard_rich):
     return infos, data, root, p, ppr
 
 
-def make_image_inline(docx_path, index, out=None, backup=True):
+def make_image_inline(docx_path, index, out=None, backup=True, timestamped=True):
     """Convert anchored pictures in one paragraph to inline (own-paragraph) form.
 
     Extent and graphic are preserved; anchor positioning and wrap
@@ -2749,10 +2924,10 @@ def make_image_inline(docx_path, index, out=None, backup=True):
         parent.replace(anchor, inline)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
-def set_paragraph_style(docx_path, index, style, out=None, backup=True):
+def set_paragraph_style(docx_path, index, style, out=None, backup=True, timestamped=True):
     """Change only the paragraph style (None removes it); runs stay untouched."""
     infos, data, root, _p, ppr = _editable_paragraph(docx_path, index, guard_rich=True)
     for child in list(ppr.findall(qn("w:pStyle"))):
@@ -2763,10 +2938,10 @@ def set_paragraph_style(docx_path, index, style, out=None, backup=True):
         ppr.insert(0, element)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
-def set_page_break_before(docx_path, index, enabled, out=None, backup=True):
+def set_page_break_before(docx_path, index, enabled, out=None, backup=True, timestamped=True):
     """Set pageBreakBefore, or write an explicit false to override style inheritance."""
     infos, data, root, _p, ppr = _editable_paragraph(docx_path, index, guard_rich=False)
     for child in list(ppr.findall(qn("w:pageBreakBefore"))):
@@ -2777,10 +2952,10 @@ def set_page_break_before(docx_path, index, enabled, out=None, backup=True):
     _insert_in_ppr_order(ppr, element)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
-def move_paragraph(docx_path, index, step, out=None, backup=True):
+def move_paragraph(docx_path, index, step, out=None, backup=True, timestamped=True):
     """Swap a body element with its neighbour (step +/-1). Returns backup path."""
     if step not in (-1, 1):
         raise ValueError("Move step must be -1 or +1.")
@@ -2806,7 +2981,7 @@ def move_paragraph(docx_path, index, step, out=None, backup=True):
         body.insert(index, neighbour)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
 def _fresh_copy_identities(clone, root):
@@ -2859,7 +3034,33 @@ def _fresh_copy_identities(clone, root):
             el.set("id", str(next_cnv))
 
 
-def duplicate_paragraph(docx_path, index, out=None, backup=True):
+def set_block_language(docx_path, index, language, out=None, backup=True, timestamped=True):
+    """Set (or clear, with None) the persisted language marker on a paragraph.
+
+    The marker is a hidden bookmark on the paragraph itself; it travels with
+    the paragraph through moves/duplicates and is re-inserted when a code
+    block is rebuilt by apply_preview_edits. Returns the backup path."""
+    if language is not None and language not in LANGUAGES:
+        raise ValueError("Unknown language: %r" % (language,))
+    infos, data = load(docx_path)
+    root = etree.fromstring(data["word/document.xml"])
+    body = root.find(qn("w:body"))
+    if body is None:
+        raise ValueError("Invalid document.xml: no <w:body> element")
+    if not 0 <= index < len(body):
+        raise IndexError("Paragraph index out of range")
+    para = body[index]
+    if para.tag != qn("w:p"):
+        raise ValueError("Selected element is not a text paragraph")
+    _remove_lang_bookmarks(para)
+    if language:
+        _insert_lang_bookmark(root, para, language)
+    data["word/document.xml"] = etree.tostring(
+        root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
+
+
+def duplicate_paragraph(docx_path, index, out=None, backup=True, timestamped=True):
     """Insert a copy of a body element right after it. Returns backup path."""
     infos, data = load(docx_path)
     root = etree.fromstring(data["word/document.xml"])
@@ -2878,10 +3079,10 @@ def duplicate_paragraph(docx_path, index, out=None, backup=True):
     body.insert(at, clone)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
-def rewrite_paragraphs(docx_path, edits, out=None, backup=True):
+def rewrite_paragraphs(docx_path, edits, out=None, backup=True, timestamped=True):
     """Apply {body_index: new_text} paragraph rewrites in one write.
 
     Styles, numbering and unchanged run formatting are preserved
@@ -2897,11 +3098,11 @@ def rewrite_paragraphs(docx_path, edits, out=None, backup=True):
         _apply_text_keep_runs(body[index], text)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
 def apply_preview_edits(docx_path, plain_edits=None, deletions=(), insertions=(),
-                        code_replacements=(), out=None, backup=True):
+                        code_replacements=(), out=None, backup=True, timestamped=True):
     """Apply preview-edit operations in one load/write transaction.
 
     plain_edits: {body_index: new_text}; deletions: body indexes;
@@ -2945,6 +3146,8 @@ def apply_preview_edits(docx_path, plain_edits=None, deletions=(), insertions=()
             start, count, text, language, theme, font, size, fill = payload
             if start < 0 or start + count > len(body):
                 raise IndexError("Code block out of range")
+            marker = next((m for m in (_paragraph_block_language(body[start + k])
+                                       for k in range(count)) if m), None)
             for _ in range(count):
                 body.remove(body[start])
             lines = tokenize_lines(text, language)
@@ -2952,9 +3155,11 @@ def apply_preview_edits(docx_path, plain_edits=None, deletions=(), insertions=()
             for offset, line in enumerate(lines):
                 body.insert(start + offset,
                             make_paragraph(line, colors, font, size, fill, 360))
+            if marker and lines:
+                _insert_lang_bookmark(root, body[start], marker)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
-    return _finish_write(docx_path, out or docx_path, infos, data, backup)
+    return _finish_write(docx_path, out or docx_path, infos, data, backup=backup, timestamped=timestamped)
 
 
 def _resolve_edit_numbering(data, body, index, info, numbering, level):
@@ -3002,7 +3207,7 @@ def _restyle_runs(p, font, size, effective_bold, color, italic, require_text):
 
 def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
                    level=0, font=None, size=20, bold=False, color=None,
-                   italic=False, out=None, backup=True):
+                   italic=False, out=None, backup=True, timestamped=True):
     """Restyle and/or rewrite an existing paragraph. Returns (True, backup_path).
 
     numbering: None removes numbering, "keep" preserves it, "continue" uses a
@@ -3042,7 +3247,7 @@ def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
-    backup_path = _finish_write(docx_path, target, infos, data, backup)
+    backup_path = _finish_write(docx_path, target, infos, data, backup=backup, timestamped=timestamped)
     return True, backup_path
 
 

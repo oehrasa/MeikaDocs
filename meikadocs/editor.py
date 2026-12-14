@@ -17,7 +17,7 @@ from meikadocs import i18n
 from meikadocs.languages import EXT_LANG, LANGUAGES
 from meikadocs.settings import (LAYOUT_VERSION, default_font, erase_settings,
                                 is_markdown_path, write_settings)
-from meikadocs.text_utils import _normalize_newlines
+from meikadocs.text_utils import KEYBIND_DEFAULTS, _chord_display, _chord_sequence, _normalize_newlines
 
 
 HIGHLIGHT_MARGIN = 200
@@ -48,6 +48,11 @@ KEYWORDS = {
                    "while", "class", "new", "import", "export", "async", "await"],
     "sql": ["SELECT", "FROM", "WHERE", "INSERT", "UPDATE", "DELETE", "JOIN",
             "GROUP", "ORDER", "CREATE", "TABLE", "NULL"],
+    "bash": ["echo", "local", "export", "source", "function", "return", "if",
+             "then", "else", "elif", "fi", "for", "while", "do", "done",
+             "case", "esac", "cd", "ls", "mkdir", "rm", "cp", "mv", "cat",
+             "grep", "find", "chmod", "sudo", "tar", "curl", "wget", "read",
+             "test", "shift", "declare", "readonly"],
 }
 
 
@@ -87,6 +92,8 @@ class EditorMixin:
             "batch_insert": self.batch_insert_var.get(),
             "bold_code": self.bold_code_var.get(),
             "bold_fold_label": self.bold_fold_label_var.get(),
+            "preview_font_mode": self.preview_font_var.get(),
+            "keybinds": getattr(self, "_keybinds", {}),
             "ui_language": i18n.language_code(self.ui_language_name_var.get()),
             "recent_documents": getattr(self, "recent_documents", []),
             "document_views": self._capture_document_view(),
@@ -255,6 +262,9 @@ class EditorMixin:
         self.code_label_color_var.set("auto")
         self.code_label_auto_var.set(True)
         self._document_views = {}
+        self.preview_font_var.set("follow")
+        self._keybinds = dict(KEYBIND_DEFAULTS)
+        self._apply_keybinds()
         self.ui_language_name_var.set("English")
         previous_language = i18n.get_language()
         i18n.set_language("en")
@@ -266,12 +276,22 @@ class EditorMixin:
         self.status.set(i18n._('Settings reset to defaults'))
         self._settings_ready = True
 
+    def _backup_folder_for(self, source):
+        """Backups folder for a snapshot of `source` (beside the original
+        document when `source` is the session working copy, so snapshots
+        survive working-dir cleanup and undo keeps working after reopen)."""
+        if getattr(self, "_work_path", None) and getattr(self, "_doc_original", None) \
+                and os.path.abspath(source) == os.path.abspath(self._work_path):
+            return os.path.join(os.path.dirname(os.path.abspath(self._doc_original)), "backups")
+        return None
+
     def _record_history(self, source, description):
         """Keep a permanent timestamped snapshot before a change."""
         if not source or not os.path.isfile(source):
             return
         try:
-            path = engine.create_backup(source, description)
+            path = engine.create_backup(source, description,
+                                        folder=self._backup_folder_for(source))
         except Exception:
             return
         self.history.append((path, description))
@@ -279,15 +299,20 @@ class EditorMixin:
 
     def _undo_target(self):
         """File an undo/redo restore applies to (Markdown edit sessions included)."""
-        edit_source = getattr(self, "_edit_source_path", None)
-        if edit_source and getattr(self, "pdf_view", None) \
-                and os.path.abspath(self.pdf_view["path"]) == os.path.abspath(edit_source):
-            return edit_source
+        if getattr(self, "pdf_view", None) and getattr(self, "_md_work_path", None):
+            return self._md_work_path
         return self._current_document_path()
 
     def _after_history_restore(self):
+        # Restored snapshots may differ in block indexes/markers: session
+        # overrides no longer describe the document reliably.
+        if hasattr(self, "_clear_block_lang_overrides"):
+            self._clear_block_lang_overrides()
         if getattr(self, "pdf_view", None):
-            self.open_pdf_source(self.pdf_view["path"])
+            if getattr(self, "_md_work_path", None):
+                self._reload_md_source()
+            else:
+                self.open_pdf_source(self.pdf_view["path"])
         else:
             self.refresh()
 
@@ -299,7 +324,8 @@ class EditorMixin:
         path, description = self.history.pop()
         target = self._undo_target()
         try:
-            redo_path = engine.create_backup(target, "before-redo")
+            redo_path = engine.create_backup(target, "before-redo",
+                                             folder=self._backup_folder_for(target))
             self.redo_stack.append((redo_path, "redo point"))
             engine.copy_document(path, target)
         except Exception as exc:
@@ -316,7 +342,8 @@ class EditorMixin:
         path, _ = self.redo_stack.pop()
         target = self._undo_target()
         try:
-            snapshot = engine.create_backup(target, "before-redo-restore")
+            snapshot = engine.create_backup(target, "before-redo-restore",
+                                            folder=self._backup_folder_for(target))
             self.history.append((snapshot, "before redo"))
             engine.copy_document(path, target)
         except Exception as exc:
@@ -358,13 +385,13 @@ class EditorMixin:
                 'ch both panes; arrows jump live\n  Ctrl+Up/Down  previou'
                 's/next heading\n  Ctrl+Shift+Up/Down  previous/next code'
                 ' block\n  Ctrl+[ / Ctrl+]  promote/demote heading\n  Alt+'
-                'Up/Down  move paragraph\n  Edit preview  toggle edits te'
-                'xt in place (toggle off applies)\n\nButtons\n  Insert code'
-                '       add highlighted code at the chosen location\n  St'
-                'ructured text   add headings/lists or edit the selected'
-                ' paragraph\n  More…             preview colours, undo/re'
-                'do, open result, help\n\nEverything is written atomically'
-                '; backups are kept in backups/.')
+                'Up/Down  move paragraph\n  Edit mode  toggle edits text '
+                'in place (toggle off applies)\n\nButtons\n  Insert code   '
+                '    add highlighted code at the chosen location\n  Struc'
+                'tured text   add headings/lists or edit the selected pa'
+                'ragraph\n  Settings             editor settings, preview'
+                ' colours, undo/redo, open result, help\n\nEverything is w'
+                'ritten atomically; backups are kept in backups/.')
         )
         widget = tk.Text(top, wrap="word", padx=12, pady=12,
                          font=("TkDefaultFont", 10))
@@ -394,25 +421,150 @@ class EditorMixin:
 
     def reload_document(self):
         """Re-read the current document from disk (picks up external edits)."""
-        path = self._current_document_path()
+        if getattr(self, "pdf_view", None):
+            original = getattr(self, "_md_original_path", None) or self.pdf_view["path"]
+            if not original or not os.path.isfile(original):
+                messagebox.showwarning(i18n._('Refresh'), i18n._('No document on disk to reload.'))
+                return
+            self._cleanup_md_work()
+            self.open_pdf_source(original)
+            self.status.set(i18n._('Reloaded %s') % os.path.basename(original))
+            return
+        # Reload from the ORIGINAL file: the working copy would just be
+        # re-copied and (worse) adopted as the new "original" temp path.
+        path = getattr(self, "_doc_original", None) or self.doc_var.get().strip()
+        if getattr(self, "_work_path", None) and os.path.abspath(path or "") == \
+                os.path.abspath(self._work_path):
+            path = self.doc_var.get().strip()
         if not path or not os.path.isfile(path):
             messagebox.showwarning(i18n._('Refresh'), i18n._('No document on disk to reload.'))
             return
         self._activate_document(path, keep_history=True)
         self.status.set(i18n._('Reloaded %s') % os.path.basename(path))
 
+    def _confirm_overwrite_external(self, original, saved_hash):
+        """Guard Save against clobbering external edits to the original file.
+
+        Returns True (unchanged/unverifiable, or user chose Overwrite),
+        False (user chose Reload) or None (user cancelled)."""
+        if not saved_hash or not original or not os.path.isfile(original):
+            return True
+        try:
+            from meikadocs.pdf_view import _file_hash
+
+            if _file_hash(original) == saved_hash:
+                return True
+        except Exception:
+            return True
+        return messagebox.askyesnocancel(
+            i18n._('Save'),
+            i18n._('The file changed on disk since you opened it. Overwrite the on-disk '
+                   'version with your working copy? (No reloads the on-disk version, '
+                   'discarding working-copy edits.)'))
+
+    def _confirm_not_locked(self, path):
+        """False only when the user declines to write a file open elsewhere."""
+        locks = engine.locks_present(path)
+        if not locks:
+            return True
+        return bool(messagebox.askyesno(
+            i18n._('Save'),
+            i18n._('This file appears open in LibreOffice or Word (%s). Continue anyway?')
+            % ", ".join(os.path.basename(p) for p in locks)))
+
+    def _backup_before_save(self, original, work=None):
+        """Refresh the single rolling `.bak` beside the original — only when
+        the save will actually change the file and the `.bak` is stale. No
+        timestamped copies from this path, so repeated Saves stay quiet."""
+        try:
+            from meikadocs.pdf_view import _file_hash
+
+            if work and os.path.isfile(work) and _file_hash(work) == _file_hash(original):
+                return  # nothing will change: no backup churn
+            bak = original + ".bak"
+            if os.path.isfile(bak) and _file_hash(bak) == _file_hash(original):
+                return
+            engine.copy_document(original, bak, ignore_locks=True)
+        except Exception:
+            pass
+
     def save(self):
-        """Atomically re-save the current document to its own path."""
-        path = self._current_document_path()
-        if not path or not os.path.isfile(path):
+        """Copy the working copy over the original (or the Save-as target)."""
+        if getattr(self, "preview_edit_var", None) is not None and self.preview_edit_var.get() \
+                and getattr(self, "_edit_snapshot", None) is not None:
+            self._commit_preview_edit()
+            if self.preview_edit_var.get():
+                return  # commit failed; draft kept, nothing saved
+        if getattr(self, "pdf_view", None):
+            from meikadocs.settings import is_markdown_path
+
+            original = self.pdf_view["path"]
+            work = getattr(self, "_md_work_path", None)
+            if not is_markdown_path(original) or not work or not os.path.isfile(work):
+                messagebox.showerror(i18n._('Save'),
+                                     i18n._("The PDF source is read-only in the preview."))
+                return
+            choice = self._confirm_overwrite_external(original, getattr(self, "_md_saved_hash", None))
+            if choice is None:
+                self.status.set(i18n._('Save cancelled.'))
+                return
+            if choice is False:
+                self._cleanup_md_work()
+                self.open_pdf_source(original)
+                return
+            if not self._confirm_not_locked(original):
+                self.status.set(i18n._('Save cancelled.'))
+                return
+            if self.backup_var.get():
+                self._backup_before_save(original, work)
+            try:
+                engine.copy_document(work, original, ignore_locks=True)
+                from meikadocs.pdf_view import _file_hash
+
+                self._md_saved_hash = _file_hash(original)
+            except Exception as exc:
+                messagebox.showerror(i18n._('Save'), str(exc))
+                return
+            self.status.set(i18n._('Saved %s') % original)
+            return
+        original = getattr(self, "_doc_original", None) or self.doc_var.get().strip()
+        if not original or not os.path.isfile(original):
             messagebox.showerror(i18n._('Save'), i18n._('No saved document to write to.'))
             return
+        work = getattr(self, "_work_path", None) or original
+        target = original
+        if self.mode_var.get() == "saveas" and self.out_var.get().strip():
+            target = self.out_var.get().strip()
+        confirmed_original = False
+        if os.path.abspath(target) == os.path.abspath(original):
+            choice = self._confirm_overwrite_external(original, getattr(self, "_saved_hash", None))
+            if choice is None:
+                self.status.set(i18n._('Save cancelled.'))
+                return
+            if choice is False:
+                self.reload_document()
+                return
+            if not self._confirm_not_locked(original):
+                self.status.set(i18n._('Save cancelled.'))
+                return
+            if self.backup_var.get():
+                self._backup_before_save(original, work)
+            confirmed_original = True
+
         try:
-            engine.save_current(path)
+            engine.copy_document(work, target, ignore_locks=confirmed_original)
         except Exception as exc:
             messagebox.showerror(i18n._('Save'), str(exc))
             return
-        self.status.set(i18n._('Saved %s') % path)
+        if os.path.abspath(target) != os.path.abspath(original):
+            self.mode_var.set("backup")
+            self.out_var.set("")
+            self._activate_document(target, keep_history=True)
+        else:
+            from meikadocs.pdf_view import _file_hash
+
+            self._saved_hash = _file_hash(target)
+        self.status.set(i18n._('Saved %s') % target)
 
     def save_as(self):
         """Copy the current document to a new file without changing it."""
@@ -1479,7 +1631,9 @@ class EditorMixin:
         if following and (following.isalnum() or following == "_"):
             return
         prefix = match.group(0)
-        words = KEYWORDS.get(self.lang_var.get(), KEYWORDS["python"])
+        words = KEYWORDS.get(self.lang_var.get())
+        if not words:
+            return  # no keyword list for this language: never suggest another one's
         suggestion = next((word for word in words
                            if word.lower().startswith(prefix.lower())
                            and len(word) > len(prefix)), None)
@@ -1601,6 +1755,34 @@ class EditorMixin:
                                     values=list(i18n.LANGUAGES), state="readonly", width=18)
         language_box.grid(row=13, column=1, sticky="w", pady=(8, 0))
         language_box.bind("<<ComboboxSelected>>", lambda _e: self._on_ui_language())
+        ttk.Label(frame, text=i18n._("Preview font:")).grid(row=14, column=0, sticky="w", pady=(8, 0))
+        font_box = ttk.Combobox(frame, textvariable=self.preview_font_name_var,
+                                values=self._preview_font_labels(), state="readonly", width=18)
+        font_box.grid(row=14, column=1, sticky="w", pady=(8, 0))
+        font_box.bind("<<ComboboxSelected>>", self._on_preview_font_selected)
+        for offset, (action, label) in enumerate((
+                ("edit_mode", i18n._("Edit mode key:")),
+                ("page_number", i18n._("Page number key:")),
+                ("fold", i18n._("Fold code key:")))):
+            row = 15 + offset
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=(8, 0))
+            chord_var = tk.StringVar(value=_chord_display(self._keybinds.get(action, "")))
+            chord_entry = ttk.Entry(frame, textvariable=chord_var, state="readonly", width=18)
+            chord_entry.grid(row=row, column=1, sticky="w", pady=(8, 0))
+
+            def _arm(entry=chord_entry, var=chord_var, act=action):
+                def on_key(event):
+                    entry.unbind("<KeyPress>", funcid)
+                    sequence = _chord_sequence(event.state, event.keysym)
+                    if sequence and self._set_keybind(act, sequence):
+                        var.set(_chord_display(sequence))
+                    else:
+                        var.set(_chord_display(self._keybinds.get(act, "")))
+                    return "break"
+
+                funcid = entry.bind("<KeyPress>", on_key)
+
+            chord_entry.bind("<FocusIn>", lambda _e, f=_arm: f())
         ttk.Button(top, text=i18n._('Close'), command=top.destroy).pack(pady=8)
 
     def _on_code_edited(self, event=None):
@@ -1619,6 +1801,10 @@ class EditorMixin:
         self._syntax_error_line = 0
         if not code.strip():
             self.syntax_var.set("Syntax: empty")
+            self.syntax_label.configure(foreground="#666666")
+            return
+        if self.lang_var.get() == "text":
+            self.syntax_var.set(i18n._("Plain text"))
             self.syntax_label.configure(foreground="#666666")
             return
         if self.lang_var.get() != "python":

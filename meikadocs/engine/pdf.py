@@ -46,7 +46,7 @@ MONO_NAMES = ("mono", "courier", "consolas", "menlo", "monaco", "lucida console"
               "jetbrains")
 STATEMENT_STARTS = ("import ", "from ", "def ", "class ", "@", "#", "if ", "for ", "while ", "return",
                     "try", "except", "else", "elif", "with ", "print(")
-LANGUAGES = ("python", "javascript", "java", "c", "cpp", "sql", "bash", "html", "css", "json", "xml")
+LANGUAGES = ("python", "javascript", "java", "c", "cpp", "sql", "bash", "html", "css", "json", "xml", "go")
 PYTHON_HINT = re.compile(
     r"^\s*(def |class |import |from \w+ import |@\w+|elif |except\b|print\(|self\.)|\bself\b|:\s*$",
     re.M)
@@ -547,6 +547,8 @@ LANGUAGE_MARKERS = (
                        r"delete\s+from\b|create\s+table\b)",
                        re.I | re.M | re.S)),
     ("javascript", re.compile(r"\bfunction\s*\w*\s*\(|=>|\bconsole\.log\(|^\s*(const|let|var)\s+\w+\s*=", re.M)),
+    ("go", re.compile(r"^\s*package\s+\w+\s*$|\bfunc\s+(?:\w+\s+)?\w*\s*\(", re.M)),
+    ("bash", re.compile(r"^\s*(?:function\s+)?[A-Za-z_][\w-]*\s*\(\s*\)\s*\{", re.M)),
     ("json", re.compile(r"\A\s*[\[{]\s*\"[^\"]*\"\s*:")),
     ("html", re.compile(r"\A\s*<(!doctype|html|div|span|p|a|body|head|ul|table)\b", re.I)),
 )
@@ -569,11 +571,11 @@ def _guess_language(text):
         return "python"
     except SyntaxError:
         pass
-    if PYTHON_HINT.search(stripped):
-        return "python"
     for language, marker in LANGUAGE_MARKERS:
         if marker.search(stripped):
-            return language
+            return language  # before the Python hint: Java/Go imports say "import" too
+    if PYTHON_HINT.search(stripped):
+        return "python"
     if guess_lexer is not None:
         try:
             lexer = guess_lexer(stripped)

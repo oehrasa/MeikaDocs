@@ -27,6 +27,39 @@ def test_html_with_class_attributes_is_not_python():
     assert engine.guess_language(html) == "html"
 
 
+def test_java_import_is_not_python():
+    code = "import java.util.List;\npublic class Main {}"
+    assert engine.guess_language(code) == "java"
+
+
+def test_go_with_import_is_not_python():
+    code = 'package main\nimport "fmt"\nfunc main() {}'
+    assert engine.guess_language(code) == "go"
+
+
+def test_json_object_is_not_python():
+    assert engine.guess_language('{"name": "x", "version": 1}') == "json"
+    pretty = '{\n  "name": "x",\n  "tags": ["a", "b"]\n}'
+    assert engine.guess_language(pretty) == "json"
+
+
+def test_javascript_const_is_javascript():
+    code = "const app = express();\napp.listen(3000);"
+    assert engine.guess_language(code) == "javascript"
+    arrow = "const add = (a, b) => a + b;"
+    assert engine.guess_language(arrow) == "javascript"
+
+
+def test_c_include_and_php_open_tag():
+    assert engine.guess_language('#include <stdio.h>\nint main(void) { printf("hi"); }') == "c"
+    assert engine.guess_language("<?php\n$name = $_GET['name'];") == "php"
+
+
+def test_bash_function_with_local_and_rsync_is_bash():
+    code = 'deploy() {\n  local env=$1\n  rsync -av dist/ "$env:/srv/app"\n}'
+    assert engine.guess_language(code) == "bash"
+
+
 def test_icon_prefix_does_not_hide_shell_lines():
     assert engine.guess_language("\uec03pip install flask") == "bash"
     assert engine.guess_language("\uec03python app.py") == "bash"

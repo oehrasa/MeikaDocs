@@ -147,21 +147,24 @@ def test_doc_undo_redo_works_when_read_only_text_has_focus(tmp_path):
     app.select_row(0)
     app.code_text.insert("1.0", "alpha\n")
     app.insert()
+    app.save()
     app.select_row(0)
     after_change = _docx_bytes(doc)
     # read-only preview / log / run-output Text must NOT block document undo
     app.preview.focus_force()
     app.update()
     _key(app.preview, "<Control-z>")
+    app.save()
     assert _docx_bytes(doc) != after_change, "doc undo blocked by read-only preview focus"
     app.destroy()
 
     app = ready_app(tmp_path)
     doc = _open_doc(app, tmp_path, "doc2.docx")
-    app.select_row(0); app.code_text.insert("1.0","beta\n"); app.insert(); app.select_row(0)
+    app.select_row(0); app.code_text.insert("1.0","beta\n"); app.insert(); app.save(); app.select_row(0)
     after2 = _docx_bytes(doc)
     app.run_output_text.focus_force(); app.update()
     _key(app.run_output_text, "<Control-z>")
+    app.save()
     assert _docx_bytes(doc) != after2, "doc undo blocked by read-only run-output focus"
     app.destroy()
 
@@ -175,36 +178,45 @@ def test_undo_redo_three_steps_in_memory_including_after_reopening(tmp_path):
         app.code_text.insert("1.0", word)
         app.insert()
         app.select_row(0)
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" in text and "gamma" in text
     # undo restores one change at a time, latest first
     app.undo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" in text and "gamma" not in text, text
     app.undo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" not in text and "gamma" not in text, text
     app.undo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" not in text and "beta" not in text and "gamma" not in text, text
     # redo three times brings them back one at a time
     app.redo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" not in text and "gamma" not in text, text
     app.redo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" in text and "gamma" not in text, text
     app.redo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" in text and "gamma" in text, text
     # reopening the file must not rebuild undo history from the backups folder
     app._open_document(str(doc))
     for _ in range(3):
         app.undo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" not in text and "beta" not in text and "gamma" not in text, text
     for _ in range(3):
         app.redo()
+    app.save()
     text = engine.load(doc)[1]["word/document.xml"].decode("UTF-8")
     assert "alpha" in text and "beta" in text and "gamma" in text, text
     app.destroy()

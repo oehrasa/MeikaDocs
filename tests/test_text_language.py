@@ -38,6 +38,34 @@ def test_insert_in_text_mode_inserts_plain_paragraphs(tmp_path):
         app.destroy()
 
 
+def test_normal_flow_via_combobox_and_insert_button(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.lang_combo.set("text")
+        app.update()
+        # A real dropdown selection syncs the textvariable before firing
+        # <<ComboboxSelected>>; synthetic set() under full-suite load may
+        # not, so mirror that selection path explicitly.
+        if app.lang_var.get() != "text":
+            app.lang_var.set(app.lang_combo.get())
+        app.lang_combo.event_generate("<<ComboboxSelected>>")
+        app.update()
+        app._update_code_block_state()
+        assert app.lang_var.get() == "text"
+        assert app.insert_btn.cget("text") == "Insert text"
+        app.code_text.delete("1.0", "end")
+        app.code_text.insert("1.0", "Plain flow")
+        app.select_row(app.rows[0][0])
+        app.place_var.set("after")
+        app._update_action_states()  # the KeyRelease handler would do this for real keys
+        app.insert_btn.invoke()
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert "Plain flow" in texts, texts
+    finally:
+        app.destroy()
+
+
 def test_run_and_ghost_are_inert_in_text_mode(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
@@ -50,6 +78,29 @@ def test_run_and_ghost_are_inert_in_text_mode(tmp_path):
         assert getattr(app, "ghost_word", "") == ""
         app.run_code()
         assert app.run_output_text.get("1.0", "end-1c") == ""
+    finally:
+        app.destroy()
+
+
+def test_ghost_keywords_follow_selected_language(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        app.editor_ghost_var.set(True)
+        # bash: "ec" completes to the shell builtin, not a Python word
+        app.lang_var.set("bash")
+        app.code_text.delete("1.0", "end")
+        app.code_text.insert("1.0", "ec")
+        app.code_text.mark_set("insert", "end")
+        app._maybe_ghost()
+        assert app.ghost_word == "echo", app.ghost_word
+        app._clear_ghost()
+        # go has no keyword list: Python words must not leak in as suggestions
+        app.lang_var.set("go")
+        app.code_text.delete("1.0", "end")
+        app.code_text.insert("1.0", "imp")
+        app.code_text.mark_set("insert", "end")
+        app._maybe_ghost()
+        assert getattr(app, "ghost_word", "") == ""
     finally:
         app.destroy()
 

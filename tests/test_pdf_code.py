@@ -200,12 +200,21 @@ def test_javascript_is_not_called_python(tmp_path):
     ("sql", ["SELECT id, name FROM users", "WHERE id = 1;"]),
     ("c", ["#include <stdio.h>", "int main(void) {", "  return 0;", "}"]),
     ("java", ["public class Hello {", "  public static void main(String[] a) {", "  }", "}"]),
+    ("java", ["import java.util.List;", "public class Main {", "}"]),
+    ("go", ["package main", 'import "fmt"', "func main() {", "}"]),
     ("html", ["<div class=\"x\">", "  <p>hi</p>", "</div>"]),
     ("json", ["{\"name\": \"x\",", " \"size\": 3}"]),
 ])
 def test_language_guess_for_common_languages(tmp_path, language, lines):
     blocks = pdf_code.extract_pdf_code(make_pdf(tmp_path / (language + ".pdf"), [lines]))
     assert blocks and blocks[0]["language"] == language
+
+
+def test_guess_language_bash_function_unit():
+    # the guesser itself (extraction of synthetic bash listings is a
+    # separate, pre-existing heuristic in extract_pdf_items)
+    code = 'deploy() {\n  local env=$1\n  rsync -av dist/ "$env:/srv/app"\n}'
+    assert pdf_code._guess_language(code) == "bash"
 
 
 def test_scanned_page_without_text_gives_empty_list(tmp_path):

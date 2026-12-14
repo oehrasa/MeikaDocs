@@ -89,7 +89,7 @@ def test_page_badge_on_code_block_start(tmp_path):
     try:
         code_start = next(i for i, _t, _im in app.rows if i in app.code_flags)
         engine.set_page_break_before(app.doc_var.get(), code_start, True, backup=False)
-        app.refresh()
+        app._open_document(app.doc_var.get())  # reopen: external edit replaces the working copy
         app.show_page_numbers_var.set(True)
         app.rebuild_preview()
         app.update()
@@ -114,6 +114,134 @@ def test_rendered_pages_from_libreoffice(tmp_path):
     values = [pages[i] for i in sorted(pages)]
     assert values == sorted(values), values  # monotonic
     assert max(values) >= 2, values
+
+
+def test_para_info_carries_dominant_run_font(tmp_path):
+    path = tmp_path / "fonts.docx"
+    d = docx.Document()
+    p = d.add_paragraph()
+    run = p.add_run("Styled run text")
+    run.font.name = "Consolas"
+    run.font.size = docx.shared.Pt(14)
+    run.bold = True
+    d.save(str(path))
+    _rows, para_info, _flags = engine.read_document(str(path))
+    assert para_info[0]["font"] == "Consolas", para_info[0]
+    assert para_info[0]["size"] == 14, para_info[0]
+    assert para_info[0]["bold"] is True
+
+
+def test_preview_font_follow_and_ui_modes(tmp_path):
+    from meikadocs.settings import load_settings
+
+    path = tmp_path / "fonts.docx"
+    d = docx.Document()
+    p = d.add_paragraph()
+    run = p.add_run("Styled run text")
+    run.font.name = "Consolas"
+    run.font.size = docx.shared.Pt(14)
+    d.save(str(path))
+    from test_editor_advanced import ready_app
+
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(path))
+        app.refresh()
+        app.update()
+        pf_tags = [t for t in app.preview.tag_names() if t.startswith("pf_")]
+        assert pf_tags, app.preview.tag_names()
+        fonts = [str(app.preview.tag_cget(t, "font")) for t in pf_tags]
+        assert any("Consolas" in f for f in fonts), fonts
+        app.preview_font_var.set("ui")
+        app._sync_preview_font_display()
+        app.rebuild_preview()
+        app.update()
+        assert app.preview_font_var.get() == "ui"
+        app.save_settings()
+        assert load_settings().get("preview_font_mode") == "ui"
+    finally:
+        app.destroy()
+
+
+def test_page_badge_excluded_from_document_font_tag(tmp_path):
+    from test_editor_advanced import ready_app
+
+    path = tmp_path / "badge.docx"
+    d = docx.Document()
+    p = d.add_paragraph()
+    run = p.add_run("Styled first paragraph")
+    run.font.name = "Consolas"
+    run.font.size = docx.shared.Pt(14)
+    d.add_paragraph("Second paragraph.")
+    d.save(str(path))
+    engine.set_page_break_before(str(path), 1, True, backup=False)
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(path))
+        app.refresh()
+        app.show_page_numbers_var.set(True)
+        app.rebuild_preview()
+        app.update()
+        line = app.preview.get("1.0", "1.end")
+        assert "[Page 1]" in line, line
+        badge_end = line.index("[Page 1]") + len("[Page 1]")
+        for tag in app.preview.tag_names():
+            if not tag.startswith("pf_"):
+                continue
+            for start, _end in zip(app.preview.tag_ranges(tag)[::2],
+                                   app.preview.tag_ranges(tag)[1::2]):
+                if str(start).startswith("1."):
+                    col = int(str(start).split(".")[1])
+                    assert col >= badge_end, (tag, start, line)
+    finally:
+        app.destroy()
+
+
+def test_font_switch_keeps_scroll_anchor(tmp_path):
+    from test_preview_ux import _docx_with_code
+
+    app = _docx_with_code(tmp_path)
+    try:
+        from helpers import engine as _e
+
+        _e.insert_text(app.doc_var.get(),
+                       "\n".join("Filler line %d" % i for i in range(200)),
+                       len(app.rows) - 1, backup=False)
+        app.refresh()
+        app.update()
+        app.preview.yview_moveto(0.5)
+        app.update()
+        top_before = app.preview.index("@0,0")
+        top_line_before = int(top_before.split(".")[0])
+        app.preview_font_name_var.set("UI font")
+        app._on_preview_font_selected()
+        app.update()
+        top_line_after = int(app.preview.index("@0,0").split(".")[0])
+        assert abs(top_line_after - top_line_before) <= 1, (top_line_before, top_line_after)
+    finally:
+        app.destroy()
+
+
+def test_rendered_pages_apply_asynchronously(tmp_path, monkeypatch):
+    import time
+
+    app = _docx_with_code(tmp_path)
+    try:
+        rows = app.rows
+        fake = {rows[0][0]: 1, rows[3][0]: 2}
+        monkeypatch.setattr(engine, "rendered_page_numbers",
+                            lambda path, rows_arg=None: dict(fake))
+        app.show_page_numbers_var.set(True)
+        app._start_rendered_pages(app.doc_var.get())
+        app.rebuild_preview()
+        app.update()
+        deadline = time.time() + 5
+        while time.time() < deadline and "[Page 2]" not in app.preview.get("1.0", "end"):
+            app.update()
+            time.sleep(0.05)
+        assert "[Page 2]" in app.preview.get("1.0", "end")
+    finally:
+        app.destroy()
 
 
 def test_preview_page_badge_follows_setting(tmp_path):

@@ -1,4 +1,6 @@
 """Insert plain text paragraphs (mirror of code/image insertion)."""
+import os
+
 import pytest
 
 from meikadocs.engine import document as engine
@@ -160,6 +162,20 @@ def test_insert_text_clears_manual_marks(tmp_path):
         assert app._manual_not_code_idx == set()
     finally:
         app.destroy()
+
+
+def test_finish_write_timestamped_false_skips_timestamped_copy(tmp_path):
+    doc = _plain_doc(tmp_path)
+    backups_dir = tmp_path / "backups"
+    engine.insert_text(str(doc), "One.", 0, backup=True, timestamped=False)
+    assert (tmp_path / "plain.docx.bak").exists()
+    stamped = list(backups_dir.glob("*.bak-*")) if backups_dir.exists() else []
+    assert stamped == [], stamped
+    engine.insert_text(str(doc), "Two.", 0, backup=True, timestamped=True)
+    stamped = list(backups_dir.glob("*.bak-*"))
+    assert len(stamped) == 1
+    # .bak is a hardlink to the timestamped copy (same inode)
+    assert os.stat(stamped[0]).st_ino == os.stat(tmp_path / "plain.docx.bak").st_ino
 
 
 def test_gui_insert_text_from_code_box(tmp_path):

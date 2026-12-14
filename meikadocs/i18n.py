@@ -248,14 +248,14 @@ _ID = {
     ' Ctrl+Up/Down  previous/next heading\n  Ctrl+Shif'
     't+Up/Down  previous/next code block\n  Ctrl+[ / C'
     'trl+]  promote/demote heading\n  Alt+Up/Down  mov'
-    'e paragraph\n  Edit preview  toggle edits text in'
-    ' place (toggle off applies)\n\nButtons\n  Insert co'
-    'de       add highlighted code at the chosen loca'
-    'tion\n  Structured text   add headings/lists or e'
-    'dit the selected paragraph\n  More…             p'
-    'review colours, undo/redo, open result, help\n\nEv'
-    'erything is written atomically; backups are kept'
-    ' in backups/.':
+    'e paragraph\n  Edit mode  toggle edits text in pl'
+    'ace (toggle off applies)\n\nButtons\n  Insert code '
+    '      add highlighted code at the chosen locatio'
+    'n\n  Structured text   add headings/lists or edit'
+    ' the selected paragraph\n  Settings             e'
+    'ditor settings, preview colours, undo/redo, open'
+    ' result, help\n\nEverything is written atomically;'
+    ' backups are kept in backups/.':
     'Titik sisip\n  Klik sebuah paragraf di pratinjau.'
     ' Konten baru masuk setelahnya secara\n  default; '
     "pilih 'sebelum' di dropdown Sisipkan bila perlu."
@@ -271,15 +271,15 @@ _ID = {
     ' Ctrl+Atas/Bawah  judul sebelumnya/berikutnya\n  '
     'Ctrl+Shift+Atas/Bawah  blok kode sebelumnya/beri'
     'kutnya\n  Ctrl+[ / Ctrl+]  naikkan/turunkan judul'
-    '\n  Alt+Atas/Bawah  pindahkan paragraf\n  Edit pra'
-    'tinjau  alihkan untuk mengedit teks di tempat (m'
-    'atikan untuk menerapkan)\n\nTombol\n  Sisipkan kode'
-    '       tambahkan kode tersorot di lokasi yang di'
-    'pilih\n  Teks terstruktur   tambahkan judul/dafta'
-    'r atau edit paragraf yang dipilih\n  Lainnya…    '
-    '         warna pratinjau, urungkan/ulangi, buka '
-    'hasil, bantuan\n\nSemua ditulis secara atomik; cad'
-    'angan disimpan di backups/.',
+    '\n  Alt+Atas/Bawah  pindahkan paragraf\n  Mode edi'
+    't  alihkan untuk mengedit teks di tempat (matika'
+    'n untuk menerapkan)\n\nTombol\n  Sisipkan kode     '
+    '  tambahkan kode tersorot di lokasi yang dipilih'
+    '\n  Teks terstruktur   tambahkan judul/daftar ata'
+    'u edit paragraf yang dipilih\n  Pengaturan       '
+    '  pengaturan editor, warna pratinjau, urungkan/u'
+    'langi, buka hasil, bantuan\n\nSemua ditulis secara'
+    ' atomik; cadangan disimpan di backups/.',
     'JSON preset': 'Preset JSON',
     'Language of the code in the box': 'Bahasa kode di kotak',
 
@@ -341,12 +341,6 @@ _ID = {
     'ar, sel tabel, cadangan dan urungkan/ulangi.\n\nLi'
     'sensi MIT — lihat LICENSE.',
 
-    'More actions: Preview colors, Refresh, Undo/Redo'
-    ', Open the result, Restore, Replace, Help, About':
-    'Tindakan lain: Warna pratinjau, Muat ulang, Urun'
-    'gkan/Ulangi, Buka hasil, Pulihkan, Ganti, Bantua'
-    'n, Tentang',
-    'More…': 'Lainnya…',
 
     'Newest first. Restoring keeps a snapshot of the '
     'current file.':
@@ -628,7 +622,6 @@ _ID = {
     'Insert blank paragraph': 'Sisipkan paragraf kosong',
     'Plain text cannot be run.': 'Teks biasa tidak dapat dijalankan.',
     'Batch insert works with code blocks only.': 'Sisipan batch hanya untuk blok kode.',
-    'Edit preview': 'Edit pratinjau',
     'Edit the preview text directly; toggle off to ap'
     'ply (Ctrl+Z undoes the applied edit)':
     'Edit teks pratinjau secara langsung; matikan unt'
@@ -637,6 +630,52 @@ _ID = {
     'Editing preview: toggle off to apply changes.': 'Mengedit pratinjau: matikan untuk menerapkan perubahan.',
     'The PDF source is read-only in the preview.': 'Sumber PDF hanya-baca di pratinjau.',
     'Page number': 'Nomor halaman',
+    'Edit mode': 'Mode edit',
+    'Preview font:': 'Font pratinjau:',
+    'Follow document': 'Ikuti dokumen',
+    'UI font': 'Font UI',
+    'Edit mode key:': 'Tombol Mode edit:',
+    'Page number key:': 'Tombol Nomor halaman:',
+    'Fold code key:': 'Tombol Lipat kode:',
+    'Settings': 'Pengaturan',
+    'Settings: Editor settings, Preview colors, Refre'
+    'sh, Undo/Redo, Open the result, Restore, Replace'
+    ', Help, About':
+    'Pengaturan: Pengaturan editor, Warna pratinjau, '
+    'Muat ulang, Urungkan/Ulangi, Buka hasil, Pulihka'
+    'n, Ganti, Bantuan, Tentang',
+    'Insert the code-box text as plain paragraphs at '
+    'the selected paragraph':
+    'Sisipkan teks kotak kode sebagai paragraf biasa '
+    'pada paragraf yang dipilih',
+    'Plain text': 'Teks biasa',
+    'Working…': 'Memproses…',
+    'Unsaved changes': 'Perubahan belum disimpan',
+    'The document has unsaved changes. Save them now?':
+    'Dokumen memiliki perubahan yang belum disimpan. Simpan sekarang?',
+    'Editing preview: unsaved changes': 'Mengedit pratinjau: perubahan belum diterapkan',
+    'Discard the preview edits?': 'Buang edit pratinjau?',
+    'Set block language': 'Atur bahasa blok',
+    'Clear override': 'Hapus penimpaan manual',
+    'Select a line inside a code block first.': 'Pilih baris di dalam blok kode terlebih dahulu.',
+    'Block language set to %s for this session.': 'Bahasa blok diatur ke %s untuk sesi ini.',
+    'Block language override cleared.': 'Penimpaan bahasa blok dihapus.',
+    'Block language saved in the document '
+    '(use Save to keep it in the file).': 'Bahasa blok disimpan dalam dokumen '
+    '(gunakan Simpan agar tetap di berkas).',
+    'Block language marker cleared '
+    '(use Save to keep it in the file).': 'Penanda bahasa blok dihapus '
+    '(gunakan Simpan agar tetap di berkas).',
+    'CODE BLOCK · %d lines (likely, click to expand)\n': 'BLOK KODE · %d baris (kemungkinan, klik untuk membuka)\n',
+    'The file changed on disk since you opened it. Overwrite the on-disk '
+    'version with your working copy? (No reloads the on-disk version, '
+    'discarding working-copy edits.)': 'Berkas berubah di disk sejak Anda '
+    'membukanya. Timpa versi di disk dengan salinan kerja Anda? (Tidak '
+    'memuat ulang versi di disk, membuang edit salinan kerja.)',
+    'Save cancelled.': 'Penyimpanan dibatalkan.',
+    'This file appears open in LibreOffice or Word (%s). Continue anyway?':
+    'Berkas ini tampaknya terbuka di LibreOffice atau Word (%s). '
+    'Lanjutkan?',
 }
 
 _ZH = {
@@ -834,14 +873,14 @@ _ZH = {
     ' Ctrl+Up/Down  previous/next heading\n  Ctrl+Shif'
     't+Up/Down  previous/next code block\n  Ctrl+[ / C'
     'trl+]  promote/demote heading\n  Alt+Up/Down  mov'
-    'e paragraph\n  Edit preview  toggle edits text in'
-    ' place (toggle off applies)\n\nButtons\n  Insert co'
-    'de       add highlighted code at the chosen loca'
-    'tion\n  Structured text   add headings/lists or e'
-    'dit the selected paragraph\n  More…             p'
-    'review colours, undo/redo, open result, help\n\nEv'
-    'erything is written atomically; backups are kept'
-    ' in backups/.':
+    'e paragraph\n  Edit mode  toggle edits text in pl'
+    'ace (toggle off applies)\n\nButtons\n  Insert code '
+    '      add highlighted code at the chosen locatio'
+    'n\n  Structured text   add headings/lists or edit'
+    ' the selected paragraph\n  Settings             e'
+    'ditor settings, preview colours, undo/redo, open'
+    ' result, help\n\nEverything is written atomically;'
+    ' backups are kept in backups/.':
     '插入点\n  单击预览中的段落。新内容默认插入到其后；如需插入到前面，\n  请在插入下拉框中选择“'
     '之前”。\n\n标题\n  [H4 · N7] = 编号列表 7 中的标题 4。颜色和 N 相同表示\n'
     '  这些标题共用一个列表。使用“匹配标题”或“修复标题”。\n\n键盘\n  Ctrl+S  保存  '
@@ -849,10 +888,10 @@ _ZH = {
     '  查找\n  Esc     取消选择段落（或单击列表下方的空白区域）\n\n搜索与跳转\n  转到…'
     ' / Ctrl+Shift+F  搜索两个窗格；方向键实时跳转\n  Ctrl+上/下  上一个/'
     '下一个标题\n  Ctrl+Shift+上/下  上一个/下一个代码块\n  Ctrl+[ / Ct'
-    'rl+]  提升/降低标题\n  Alt+上/下  移动段落\n  编辑预览  切换为原位编辑文本（'
+    'rl+]  提升/降低标题\n  Alt+上/下  移动段落\n  编辑模式  切换为原位编辑文本（'
     '关闭后应用）\n\n按钮\n  插入代码       在所选位置添加高亮代码\n  结构化文本   添加'
-    '标题/列表或编辑所选段落\n  更多…             预览颜色、撤销/重做、打开结果、帮'
-    '助\n\n所有内容均原子写入；备份保存在 backups/ 中。',
+    '标题/列表或编辑所选段落\n  设置             编辑器设置、预览颜色、撤销/重做、打'
+    '开结果、帮助\n\n所有内容均原子写入；备份保存在 backups/ 中。',
     'JSON preset': 'JSON 预设',
     'Language of the code in the box': '代码框中代码的语言',
 
@@ -904,9 +943,6 @@ _ZH = {
     'MeikaDocs\n版本 %s\n\n跨平台实验室报告编辑器：高亮代码块、\n标题和列表、表格单元格、'
     '备份以及撤销/重做。\n\nMIT 许可证 — 见 LICENSE。',
 
-    'More actions: Preview colors, Refresh, Undo/Redo'
-    ', Open the result, Restore, Replace, Help, About': '更多操作：预览颜色、刷新、撤销/重做、打开结果、还原、替换、帮助、关于',
-    'More…': '更多…',
 
     'Newest first. Restoring keeps a snapshot of the '
     'current file.': '最新在前。还原时会保留当前文件的快照。',
@@ -1136,12 +1172,46 @@ _ZH = {
     'Insert blank paragraph': '插入空段落',
     'Plain text cannot be run.': '纯文本无法运行。',
     'Batch insert works with code blocks only.': '批量插入仅适用于代码块。',
-    'Edit preview': '编辑预览',
         'Edit the preview text directly; toggle off to ap'
     'ply (Ctrl+Z undoes the applied edit)': '直接编辑预览文本；关闭后应用（Ctrl+Z 可撤销已应用的编辑）',
     'Editing preview: toggle off to apply changes.': '正在编辑预览：关闭后应用更改。',
     'The PDF source is read-only in the preview.': 'PDF 源文件在预览中为只读。',
     'Page number': '页码',
+    'Edit mode': '编辑模式',
+    'Preview font:': '预览字体：',
+    'Follow document': '跟随文档',
+    'UI font': '界面字体',
+    'Edit mode key:': '编辑模式快捷键：',
+    'Page number key:': '页码快捷键：',
+    'Fold code key:': '折叠代码快捷键：',
+    'Settings': '设置',
+        'Settings: Editor settings, Preview colors, Refre'
+    'sh, Undo/Redo, Open the result, Restore, Replace'
+    ', Help, About': '设置：编辑器设置、预览颜色、刷新、撤销/重做、打开结果、还原、替换、帮助、关于',
+        'Insert the code-box text as plain paragraphs at '
+    'the selected paragraph': '将代码框文本作为普通段落插入到所选段落处',
+    'Plain text': '纯文本',
+    'Working…': '处理中…',
+    'Unsaved changes': '未保存的更改',
+    'The document has unsaved changes. Save them now?': '文档有未保存的更改。现在保存吗？',
+    'Editing preview: unsaved changes': '正在编辑预览：未应用更改',
+    'Discard the preview edits?': '放弃预览编辑？',
+    'Set block language': '设置代码块语言',
+    'Clear override': '清除手动覆盖',
+    'Select a line inside a code block first.': '请先选择代码块中的一行。',
+    'Block language set to %s for this session.': '已将会代码块语言设置为 %s（仅本次会话）。',
+    'Block language override cleared.': '已清除代码块语言覆盖。',
+    'Block language saved in the document (use Save to keep it in the file).': '代码块语言已保存到文档中（请使用“保存”保留到文件）。',
+    'Block language marker cleared (use Save to keep it in the file).': '代码块语言标记已清除（请使用“保存”保留到文件）。',
+    'CODE BLOCK · %d lines (likely, click to expand)\n': '代码块 · %d 行（可能是代码，点击展开）\n',
+    'The file changed on disk since you opened it. Overwrite the on-disk '
+    'version with your working copy? (No reloads the on-disk version, '
+    'discarding working-copy edits.)': '文件自打开以来已在磁盘上更改。'
+    '要使用工作副本覆盖磁盘上的版本吗？（选择“否”将重新加载磁盘版本，'
+    '并放弃工作副本的编辑。）',
+    'Save cancelled.': '已取消保存。',
+    'This file appears open in LibreOffice or Word (%s). Continue anyway?':
+    '此文件似乎已在 LibreOffice 或 Word 中打开（%s）。仍要继续吗？',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

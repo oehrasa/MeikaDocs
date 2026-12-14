@@ -40,9 +40,11 @@ def test_undo_history_kept_in_memory_not_rebuilt_from_backups(tmp_path):
     app.code_text.delete("1.0", "end")
     app.code_text.insert("1.0", "added = True\n")
     app.insert()
+    app.save()
     assert "added" in text_of(doc)
     assert app.history, "undo history was not kept in memory"
     app.undo()
+    app.save()
     assert "added" not in text_of(doc)
     app.destroy()
 

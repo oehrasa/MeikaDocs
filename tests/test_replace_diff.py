@@ -41,6 +41,7 @@ def test_replace_writes_when_confirmed(tmp_path, monkeypatch):
     try:
         monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: True)
         app.insert()
+        app.save()
         root = engine.etree.fromstring(engine.load(doc)[1]["word/document.xml"])
         text = "".join(t.text or "" for t in root.iter(engine.qn("w:t")))
         assert "return 2" in text and "return 1" not in text

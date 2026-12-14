@@ -64,6 +64,13 @@ def test_code_blocks_languages_and_lines():
     assert code[4]["language"] == "javascript" and code[4]["text"] == "const a = 1;"   # unclosed fence runs to the end
 
 
+def test_unfenced_blocks_guess_like_docx():
+    java = md_code.parse_markdown("```\nimport java.util.List;\npublic class Main {}\n```\n")
+    assert [i["language"] for i in java if i["kind"] == "code"] == ["java"]
+    bash = md_code.parse_markdown("```\ndeploy() {\n  local env=$1\n  rsync -av dist/ \"$env:/srv/app\"\n}\n```\n")
+    assert [i["language"] for i in bash if i["kind"] == "code"] == ["bash"]
+
+
 def test_indented_text_inside_a_list_is_not_code():
     items = md_code.parse_markdown("- one\n\n    still the list item\n\nAfter.\n")
     assert not [i for i in items if i["kind"] == "code"]

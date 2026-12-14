@@ -2,12 +2,15 @@
 import ast
 import os
 import re
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from meikadocs import i18n
 from meikadocs.engine import document as engine
 from meikadocs.dialogs import BackupDialog, PagePreviewWindow, ReplaceDialog, TableCellDialog
+from meikadocs.languages import LANGUAGES
+from meikadocs.settings import default_font
 from meikadocs.text_utils import display_text
 
 
@@ -97,6 +100,57 @@ def _aligned_current_lines(snapshot_texts, current_texts):
             extra = current_texts[j1 + (i2 - i1):j2]
             insertions.setdefault(i2, []).extend(extra)
     return mapping, insertions
+
+
+def _draft_block_language(lines):
+    """Language for a block newly typed/pasted in the edit draft, or None.
+
+    Multi-line groups only need a non-text guess; a single line must carry a
+    strong marker so ordinary inserted prose is never syntax-coloured."""
+    text = "\n".join(lines)
+    if not text.strip():
+        return None
+    language = engine.guess_language(text)
+    if language == "text":
+        return None
+    if len(lines) >= 2:
+        return language
+    if engine._looks_shell(text):
+        return language
+    for _lang, marker in getattr(engine, "_LANG_MARKERS", ()):
+        if marker.search(text):
+            return language
+    if re.search(r"\b(def|class|import|from|lambda)\b", text) and re.search(r"[({:=]", text):
+        return language
+    return None
+
+
+def _remapped_block_index(start, deletions, insertions, replacements):
+    """New body index of a block starting at `start` after edit ops, or None.
+
+    Insertions anchor *before* their index; a code replacement keeps its
+    start (adjusted by everything before it). Blocks starting inside a
+    replacement range other than its first line cannot be remapped."""
+    deleted = set(deletions)
+
+    def _new_count(text):
+        return (text.count("\n") + 1) if text else 0
+
+    def _shift_before(point):
+        shift = -sum(1 for d in deleted if d < point)
+        shift += sum(len(texts) for anchor, texts in insertions if anchor < point)
+        shift += sum(_new_count(text) - count
+                     for rstart, count, text in replacements if rstart < point)
+        return shift
+
+    for rstart, count, _text in replacements:
+        if rstart <= start < rstart + count:
+            return rstart + _shift_before(rstart) if start == rstart else None
+    if start in deleted:
+        return None
+    shift = _shift_before(start)
+    shift += sum(len(texts) for anchor, texts in insertions if anchor == start)
+    return start + shift
 
 
 def _plan_edit_ops(snapshot, current_texts):
@@ -193,9 +247,12 @@ class PreviewMixin:
                 self._manual_code_idx.clear()
                 self._manual_not_code_idx.clear()
                 self._manual_path = path
+            self._ensure_work_copy(path)
             self._detection = {}
+            read_path = getattr(self, "_work_path", None) or path
             self.rows, self.para_info, self.code_flags = engine.read_document(
-                path, self._manual_code_idx, self._manual_not_code_idx, detection=self._detection)
+                read_path, self._manual_code_idx, self._manual_not_code_idx, detection=self._detection)
+            self._scan_cache = None
             # NOTE: undo history is kept in memory in change order; it is never
             # rebuilt from the backups folder (and redo points stay out of it).
         except Exception as exc:
@@ -204,7 +261,7 @@ class PreviewMixin:
         self.selected = None
         self.hit_pos = -1
         self.code_block_target = None
-        self._apply_rendered_pages(path)
+        self._apply_rendered_pages(read_path)
         view = (getattr(self, "_document_views", None) or {}).get(path) or {}
         if view.get("expanded"):
             self.expanded_blocks = {i for i in view["expanded"] if isinstance(i, int)}
@@ -319,7 +376,7 @@ class PreviewMixin:
         try:
             backup_path = engine.set_paragraph_numbering(
                 source, idx, previous[1]["num_id"], previous[1]["ilvl"],
-                out=self._output_target(), backup=self.backup_var.get())
+                out=self._output_target(), backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._('Match heading'), str(exc))
             return
@@ -365,7 +422,7 @@ class PreviewMixin:
         self._record_history(source, "fix heading lists")
         try:
             fixed, master = engine.fix_heading_numbering(
-                source, out=self._output_target(), backup=self.backup_var.get())
+                source, out=self._output_target(), backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._('Fix headings'), str(exc))
             return
@@ -385,7 +442,7 @@ class PreviewMixin:
         try:
             changed, backup_path = engine.copy_paragraph_format(
                 source, self.selected, targets,
-                out=self._output_target(), backup=self.backup_var.get())
+                out=self._output_target(), backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._('Copy style'), str(exc))
             return
@@ -433,13 +490,27 @@ class PreviewMixin:
 
     def _on_fold_changed(self):
         """Toggling folding starts fresh: no block stays expanded."""
+        anchor = self._capture_top_anchor(self.preview, self.display_rows)
         self.expanded_blocks.clear()
-        self._rebuild_preview_keeping_view()
+        self.rebuild_preview()
+        self._restore_top_anchor(self.preview, anchor, self.display_rows)
+
+    def _heading_tag_name(self, num_key, level):
+        return "h_%s_%s" % (num_key or "none", level or "?")
+
+    def _heading_font_size_for_level(self, level):
+        """Preview size scaled by heading level (H1 largest); colour still
+        encodes the numbering list, size encodes the level."""
+        extra = {"1": 4, "2": 2, "3": 1}.get(str(level or ""), 0)
+        return self._preview_font_size() + extra
 
     def _configure_heading_tags(self):
-        """One colour per heading list (same list -> same colour)."""
+        """One colour per heading list (same list -> same colour), sized by level."""
         heading_colors = self._heading_palette()
         seen_lists = {}
+        widgets = [w for w in (getattr(self, "preview", None),
+                               getattr(self, "preview_edit_text", None),
+                               getattr(self, "preview_gutter", None)) if w is not None]
         for info in self.para_info.values():
             style = info.get("style") or ""
             if not style.startswith("Heading"):
@@ -447,11 +518,151 @@ class PreviewMixin:
             key = info.get("num_id") or "none"
             if key not in seen_lists:
                 seen_lists[key] = heading_colors[len(seen_lists) % len(heading_colors)]
-            self.preview.tag_configure("h_" + key, foreground=seen_lists[key],
-                                       font=("TkDefaultFont", self._preview_font_size(), "bold"))
+            level = style[len("Heading"):] or "?"
+            tag = self._heading_tag_name(key, level)
+            for widget in widgets:
+                widget.tag_configure(tag, foreground=seen_lists[key],
+                                     font=("TkDefaultFont",
+                                           self._heading_font_size_for_level(level), "bold"))
+
+    # ----- session-only per-block language overrides -----
+    # Storage seam: {block_start_index: (language, first_line_fingerprint)}.
+    # In-memory only (never written to the document); swapping this store
+    # for persisted storage later only touches these helpers.
+    def _lang_overrides(self):
+        return self.__dict__.setdefault("_block_lang_overrides", {})
+
+    def _override_language(self, start_idx, first_line=None):
+        entry = self._lang_overrides().get(start_idx)
+        if not entry:
+            return None
+        language, fingerprint = entry
+        if first_line is not None and fingerprint != first_line:
+            return None  # block changed under us: never apply a stale override
+        return language
+
+    def _set_block_language_override(self, start_idx, language, first_line):
+        if language:
+            self._lang_overrides()[start_idx] = (language, first_line)
+        else:
+            self._lang_overrides().pop(start_idx, None)
+        self._scan_cache = None
+
+    def _clear_block_lang_overrides(self):
+        self._lang_overrides().clear()
+        self._scan_cache = None
+
+    def _code_block_start_for(self, idx):
+        """(start paragraph index, first line text) of the code block holding idx."""
+        rows = getattr(self, "rows", None) or []
+        flags = getattr(self, "code_flags", set())
+        pos = next((k for k, row in enumerate(rows) if row[0] == idx), None)
+        if pos is None or idx not in flags:
+            return None
+        while pos > 0 and rows[pos - 1][0] in flags:
+            pos -= 1
+        return rows[pos][0], rows[pos][1]
+
+    def _set_selected_block_language(self, language):
+        found = self._code_block_start_for(self.selected) if self.selected is not None else None
+        if not found:
+            self.status.set(i18n._('Select a line inside a code block first.'))
+            return
+        start_idx, first_line = found
+        if self.pdf_view:
+            # Markdown/PDF source views are session-only (no marker storage).
+            self._set_block_language_override(start_idx, language, first_line)
+            self.rebuild_preview()
+            if language:
+                self.status.set(i18n._('Block language set to %s for this session.') % language)
+            else:
+                self.status.set(i18n._('Block language override cleared.'))
+            return
+        source = self._current_document_path()
+        if not source or not os.path.isfile(source):
+            self.status.set(i18n._('Choose a valid Word document first.'))
+            return
+        selected_before = self.selected
+        try:
+            self._record_history(source, "set block language")
+            engine.set_block_language(source, start_idx, language,
+                                      backup=self.backup_var.get(), timestamped=False)
+        except Exception as exc:
+            messagebox.showerror(i18n._('Set block language'), str(exc))
+            return
+        self._lang_overrides().pop(start_idx, None)  # persisted marker is authoritative now
+        self._scan_cache = None
+        self.refresh()
+        if selected_before is not None and selected_before in getattr(self, "para_info", {}):
+            self.select_row(selected_before)
+        if language:
+            self.status.set(i18n._('Block language saved in the document (use Save to keep it in the file).'))
+        else:
+            self.status.set(i18n._('Block language marker cleared (use Save to keep it in the file).'))
+
+    def _show_edit_lang_menu(self, event):
+        menu = getattr(self, "edit_lang_menu", None)
+        if menu is None:
+            return
+        try:
+            snap_pos = int(self.preview_edit_text.index("@%d,%d" % (event.x, event.y)).split(".")[0]) - 1
+        except Exception:
+            return
+        menu.delete(0, "end")
+        for language in LANGUAGES:
+            menu.add_command(label=language,
+                             command=lambda l=language, p=snap_pos: self._set_edit_block_language(l, p))
+        menu.add_separator()
+        menu.add_command(label=i18n._('Clear override'),
+                         command=lambda p=snap_pos: self._set_edit_block_language(None, p))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _set_edit_block_language(self, language, snap_pos):
+        snapshot = getattr(self, "_edit_snapshot", None) or []
+        block = next((b for b in getattr(self, "_edit_blocks", []) if b["lo"] <= snap_pos < b["hi"]), None)
+        if block is None or not (0 <= snap_pos < len(snapshot)):
+            self.status.set(i18n._('Select a line inside a code block first.'))
+            return
+        entry = snapshot[block["lo"]]
+        start_idx = entry["index"]
+        if start_idx is None and self.pdf_view:  # Markdown item: key by its first preview row
+            owner = self.pdf_view.get("owner") or {}
+            row_pos = next((k for k, item in owner.items() if item is entry.get("item")), None)
+            if row_pos is not None and row_pos < len(self.rows):
+                start_idx = self.rows[row_pos][0]
+        if start_idx is not None:
+            self._set_block_language_override(start_idx, language, entry["text"])
+        if language:
+            block["language"] = language
+            block["lang_override"] = True
+            self.status.set(i18n._('Block language set to %s for this session.') % language)
+        else:
+            block.pop("lang_override", None)
+            block["_reguess"] = True
+            self.status.set(i18n._('Block language override cleared.'))
+        self._rehighlight_edit_blocks()
 
     def _scan_code_blocks(self):
-        """Per code block: tokens, language label, raw language and the likely marker."""
+        """Per code block: tokens, language label, raw language and the likely marker.
+
+        Cached against the loaded rows/detection/highlight settings so
+        rebuilds (theme, zoom, edit-mode entry) do not retokenize."""
+        cache_key = (id(getattr(self, "rows", None)), id(getattr(self, "code_flags", None)),
+                     id(getattr(self, "_detection", None)),
+                     tuple(sorted(self._lang_overrides().items())),
+                     bool(getattr(self, "preview_highlight_var", None) is not None
+                          and self.preview_highlight_var.get()))
+        cache = getattr(self, "_scan_cache", None)
+        if cache is not None and cache[0] == cache_key:
+            return cache[1]
+        result = self._scan_code_blocks_uncached()
+        self._scan_cache = (cache_key, result)
+        return result
+
+    def _scan_code_blocks_uncached(self):
         scores = (getattr(self, "_detection", None) or {}).get("scores") or {}
         code_tokens = {}
         block_lang = {}
@@ -466,7 +677,11 @@ class PreviewMixin:
             while i < len(self.rows) and self.rows[i][0] in self.code_flags:
                 i += 1
             source = "\n".join(self.rows[k][1] for k in range(start, i))
-            language = engine.guess_language(source)
+            start_idx = self.rows[start][0]
+            persisted = (getattr(self, "para_info", {}) or {}).get(start_idx, {}).get("block_language")
+            language = (persisted
+                        or self._override_language(start_idx, self.rows[start][1])
+                        or engine.guess_language(source))
             label = language
             if language in ("python", "py", "python3"):
                 try:
@@ -484,32 +699,14 @@ class PreviewMixin:
                         code_tokens[index] = lines[offset]
         return code_tokens, block_lang, block_language, likely_start
 
-    def _apply_rendered_pages(self, path):
-        """Replace stored-break pages with LibreOffice-rendered pages when shown.
-
-        Documents never rendered by Word/LibreOffice carry no stored
-        breaks (every paragraph would read page 1); the rendered PDF
-        pagination is authoritative when LibreOffice is available."""
-        if getattr(self, "pdf_view", None):
-            return
-        pages_var = getattr(self, "show_page_numbers_var", None)
-        if pages_var is None or not pages_var.get() or not getattr(self, "rows", None):
-            return
+    def _rendered_pages_key(self, path):
         try:
-            if not engine.find_libreoffice():
-                return
             stat = os.stat(path)
-            key = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
-            cache = getattr(self, "_rendered_pages_cache", None)
-            if cache is None:
-                cache = self._rendered_pages_cache = {}
-            if key not in cache:
-                cache[key] = engine.rendered_page_numbers(path, self.rows)
-                while len(cache) > 4:
-                    cache.pop(next(iter(cache)))
-            rendered = cache[key]
         except Exception:
-            return
+            return None
+        return (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+
+    def _apply_page_map(self, rendered):
         seen = set()
         for idx, _text, _image in self.rows:
             if idx in rendered and idx in self.para_info:
@@ -517,10 +714,132 @@ class PreviewMixin:
                 self.para_info[idx]["page_start"] = rendered[idx] not in seen
                 seen.add(rendered[idx])
 
+    def _apply_rendered_pages(self, path):
+        """Apply cached rendered pages synchronously (cache miss: start async)."""
+        if getattr(self, "pdf_view", None):
+            return
+        pages_var = getattr(self, "show_page_numbers_var", None)
+        if pages_var is None or not pages_var.get() or not getattr(self, "rows", None):
+            return
+        key = self._rendered_pages_key(path)
+        if key is None:
+            return
+        cache = getattr(self, "_rendered_pages_cache", None)
+        if cache is not None and key in cache:
+            self._apply_page_map(cache[key])
+            return
+        self._start_rendered_pages(path, key)
+
+    def _start_rendered_pages(self, path, key=None):
+        """Compute rendered pages in background (LibreOffice render is slow)."""
+        work = getattr(self, "_work_path", None)
+        if work and getattr(self, "_doc_original", None) \
+                and os.path.abspath(path) == os.path.abspath(self._doc_original):
+            path = work
+        if getattr(self, "pdf_view", None) or not getattr(self, "rows", None):
+            return
+        try:
+            if not engine.find_libreoffice():
+                return
+        except Exception:
+            return
+        key = key or self._rendered_pages_key(path)
+        if key is None:
+            return
+        cache = getattr(self, "_rendered_pages_cache", None)
+        if cache is None:
+            cache = self._rendered_pages_cache = {}
+        if key in cache:
+            self._apply_page_map(cache[key])
+            return
+        pending = getattr(self, "_rendered_pages_pending", None)
+        if pending is None:
+            pending = self._rendered_pages_pending = {}
+        if key in pending:
+            return
+        pending[key] = None
+        rows = list(self.rows)
+
+        def work():
+            try:
+                pending[key] = engine.rendered_page_numbers(path, rows)
+            except Exception:
+                pending[key] = False
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(100, lambda: self._poll_rendered_pages(key))
+
+    def _poll_rendered_pages(self, key):
+        pending = getattr(self, "_rendered_pages_pending", {})
+        if key not in pending:
+            return
+        result = pending[key]
+        if result is None:
+            self.after(100, lambda: self._poll_rendered_pages(key))
+            return
+        del pending[key]
+        if not result:
+            return
+        cache = getattr(self, "_rendered_pages_cache", None)
+        if cache is None:
+            cache = self._rendered_pages_cache = {}
+        cache[key] = result
+        while len(cache) > 4:
+            cache.pop(next(iter(cache)))
+        pages_var = getattr(self, "show_page_numbers_var", None)
+        if pages_var is None or not pages_var.get() or getattr(self, "pdf_view", None):
+            return
+        if self._rendered_pages_key(self._current_document_path()) != key:
+            return
+        self._apply_page_map(result)
+        self.rebuild_preview()
+
     def _on_page_numbers_toggled(self):
         if self.show_page_numbers_var.get() and not getattr(self, "pdf_view", None):
-            self._apply_rendered_pages(self._current_document_path())
+            self._start_rendered_pages(self._current_document_path())
         self.rebuild_preview()
+
+    def _paragraph_font_tag(self, info):
+        """Cached tag carrying the paragraph's document font (follow mode)."""
+        mode = getattr(self, "preview_font_var", None)
+        if mode is None or mode.get() != "follow":
+            return None
+        font = info.get("font")
+        size = info.get("size")
+        if not font and not size:
+            return None
+        bold = bool(info.get("bold")) or (info.get("style") or "").startswith("Heading")
+        key = (font or default_font(), size or 0, bold)
+        registry = getattr(self, "_pf_tags", None)
+        if registry is None:
+            registry = self._pf_tags = {}
+        if key not in registry:
+            safe = "".join(ch if ch.isalnum() else "_" for ch in key[0])
+            registry[key] = "pf_%s_%d%s" % (safe, key[1], "_b" if bold else "")
+            self._configure_pf_tag(key, registry[key])
+        return registry[key]
+
+    def _configure_pf_tag(self, key, tag=None):
+        registry = getattr(self, "_pf_tags", {}) or {}
+        tag = tag or registry.get(key)
+        if tag is None:
+            return
+        font, size, bold = key
+        zoom = self._preview_font_size()
+        scaled = max(7, min(20, round(size * zoom / 9))) if size else zoom
+        for widget in (getattr(self, "preview", None), getattr(self, "preview_edit_text", None),
+                       getattr(self, "preview_gutter", None)):
+            if widget is not None:
+                widget.tag_configure(tag, font=(font, scaled, "bold" if bold else "normal"))
+
+    def _refresh_paragraph_font_tags(self):
+        for key in list(getattr(self, "_pf_tags", {}) or {}):
+            self._configure_pf_tag(key)
+
+    def _tag_line_font(self, idx, start_index):
+        tag = self._paragraph_font_tag(self.para_info.get(idx, {}))
+        if tag is not None:
+            self.preview.tag_add(tag, start_index, "end-1c")
 
     def _insert_page_badge(self, info):
         """Distinct [Page N] prefix when this paragraph starts a page."""
@@ -540,9 +859,13 @@ class PreviewMixin:
         self.preview.tag_configure(tag, foreground=self._language_label_color(raw),
                                    font=self._fold_label_font())
         self._insert_page_badge(self.para_info.get(idx, {}))
-        self.preview.insert(
-            "end", i18n._("[%s] CODE BLOCK · %d lines (%sclick to expand)\n")
-            % (lang or "text", line_count, i18n._("likely, ") if idx in likely_start else ""), tag)
+        if idx in likely_start and (lang or "text") == "text":
+            # a merely likely block guessed as prose: don't claim a language
+            label = i18n._("CODE BLOCK · %d lines (likely, click to expand)\n") % line_count
+        else:
+            label = i18n._("[%s] CODE BLOCK · %d lines (%sclick to expand)\n") \
+                % (lang or "text", line_count, i18n._("likely, ") if idx in likely_start else "")
+        self.preview.insert("end", label, tag)
         self.preview.tag_add("codeband", band_start, "end-1c")
         self.preview.tag_raise(tag)   # label font/colour win over the band on this range
 
@@ -566,6 +889,7 @@ class PreviewMixin:
     def _render_code_line(self, idx, code_tokens, block_lang):
         band_start = self.preview.index("end-1c")
         self._insert_page_badge(self.para_info.get(idx, {}))
+        content_start = self.preview.index("end-1c")
         for value, ttype in code_tokens[idx]:
             value = display_text(value)
             if value:
@@ -574,9 +898,11 @@ class PreviewMixin:
             self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
         self.preview.insert("end", "\n")
         self.preview.tag_add("codeband", band_start, "end-1c")
+        self._tag_line_font(idx, content_start)
 
     def _render_plain_row(self, idx, text, image, info, block_lang):
-        band_start = self.preview.index("end-1c") if idx in self.code_flags else None
+        line_start = self.preview.index("end-1c")
+        band_start = line_start if idx in self.code_flags else None
         style = info.get("style") or ""
         if image:
             label, tag = i18n._("[IMAGE]"), "image"
@@ -590,16 +916,18 @@ class PreviewMixin:
         if style.startswith("Heading"):
             level = style[len("Heading"):] or "?"
             badge = "[H%s · N%s]" % (level, info.get("num_id") or "none")
-            tag = "h_" + (info.get("num_id") or "none")
+            tag = self._heading_tag_name(info.get("num_id") or "none", level)
         if idx in block_lang:
             label += "  [%s]" % block_lang[idx]
         self._insert_page_badge(info)
+        content_start = self.preview.index("end-1c")
         self.preview.insert("end", display_text(label), tag)
         if badge:
             self.preview.insert("end", "  " + badge, "hbadge")
         self.preview.insert("end", "\n")
         if band_start is not None:
             self.preview.tag_add("codeband", band_start, "end-1c")
+        self._tag_line_font(idx, content_start)
 
     def rebuild_preview(self):
         if getattr(self, "_edit_snapshot", None) is not None \
@@ -613,6 +941,7 @@ class PreviewMixin:
         self.folded_rows = {}
         self._configure_heading_tags()
         code_tokens, block_lang, block_language, likely_start = self._scan_code_blocks()
+        self._last_block_lang = block_lang
 
         def add_prefix(idx):
             self.display_rows.append(idx)
@@ -627,7 +956,7 @@ class PreviewMixin:
                 j = i
                 while j < len(self.rows) and self.rows[j][0] in self.code_flags:
                     j += 1
-                if idx not in self.expanded_blocks:
+                if idx not in self.expanded_blocks and j - i > 1:  # never fold a single line
                     self._render_folded_block(idx, j - i, block_lang, block_language,
                                               likely_start, add_prefix)
                     i = j
@@ -661,6 +990,49 @@ class PreviewMixin:
         except Exception:
             pass
 
+    def _scroll_line_to_y(self, widget, line_no, y_px):
+        """Scroll so display line `line_no` sits at pixel y_px in the widget."""
+        try:
+            widget.yview("%d.0" % line_no)
+            widget.update_idletasks()
+            box = widget.bbox("%d.0" % line_no)
+        except Exception:
+            return
+        if not box or not box[3]:
+            return
+        delta = round((box[1] - y_px) / box[3])
+        if delta:
+            widget.yview("%d.0" % max(1, line_no + delta))
+
+    def _capture_top_anchor(self, widget, rows_values):
+        """(row value, pixel y) of the widget's top visible line."""
+        try:
+            top_line = int(widget.index("@0,0").split(".")[0])
+        except Exception:
+            return None
+        if not rows_values or not 1 <= top_line <= len(rows_values):
+            return None
+        box = widget.bbox("%d.0" % top_line)
+        return (rows_values[top_line - 1], box[1] if box else 0)
+
+    def _restore_top_anchor(self, widget, anchor, rows_values):
+        """Scroll `widget` so the captured top row is at its old pixel offset.
+
+        Falls back to the nearest preceding present row (e.g. the anchor was
+        inside a block that just folded)."""
+        if not anchor or not rows_values:
+            return False
+        value, y_px = anchor
+        pos = rows_values.index(value) if value in rows_values else None
+        if pos is None and isinstance(value, int):
+            before = [v for v in rows_values if isinstance(v, int) and v < value]
+            if before:
+                pos = rows_values.index(max(before))
+        if pos is None:
+            return False
+        self._scroll_line_to_y(widget, pos + 1, y_px)
+        return True
+
     def _rebuild_preview_keeping_view(self, anchor=None):
         """Rebuild, keeping `anchor` (a body index) at the same screen offset.
 
@@ -668,6 +1040,7 @@ class PreviewMixin:
         block expands or collapses; with it the clicked block stays put."""
         if anchor is not None and anchor in self.display_rows:
             line_before = self.display_rows.index(anchor) + 1
+            box_before = self.preview.bbox("%d.0" % line_before)
             try:
                 top_before = int(self.preview.index("@0,0").split(".")[0])
             except Exception:
@@ -676,7 +1049,11 @@ class PreviewMixin:
             self.rebuild_preview()
             if anchor in self.display_rows:
                 line_after = self.display_rows.index(anchor) + 1
-                self.preview.yview("%d.0" % max(1, line_after - offset))
+                if box_before:
+                    # pixel offset: exact even when line heights vary
+                    self._scroll_line_to_y(self.preview, line_after, box_before[1])
+                else:
+                    self.preview.yview("%d.0" % max(1, line_after - offset))
             return
         view = self.preview.yview()
         self.rebuild_preview()
@@ -811,11 +1188,15 @@ class PreviewMixin:
         if ctrl:
             return None                        # let app shortcuts (undo/redo/save/find) run;
             # paste/cut are blocked via <<Paste>>/<<Cut>>
+        if getattr(self, "preview_edit_var", None) is not None and self.preview_edit_var.get():
+            return None                        # edit mode uses its own widget; be permissive here too
         if key in self._PREVIEW_MOTION or key == "Escape":
             return None                        # normal motion, Shift selection included
         return "break"
 
     def _preview_block_edit(self, event=None):
+        if getattr(self, "preview_edit_var", None) is not None and self.preview_edit_var.get():
+            return None                        # edit mode: paste/cut apply to the draft
         return "break"
 
     def _copy_text(self, text, what):
@@ -852,12 +1233,10 @@ class PreviewMixin:
     def _on_preview_enter(self, event=None):
         """Enter expands/collapses the folded block under the caret.
 
-        In edit mode Enter moves to the next line instead (lines map
-        1:1 to paragraphs, so new lines are rejected at commit)."""
+        In edit mode Enter inserts a new line (a new paragraph at
+        commit); alignment maps inserted/deleted lines."""
         if getattr(self, "preview_edit_var", None) is not None and self.preview_edit_var.get():
-            self.preview.mark_set("insert", "insert+1l")
-            self.preview.see("insert")
-            return "break"
+            return None  # let the Text class insert the newline
         try:
             line = int(self.preview.index("insert").split(".")[0])
         except Exception:
@@ -1004,7 +1383,12 @@ class PreviewMixin:
         _on_preview_motion re-select the paragraph under the old caret."""
         if self.selected is not None and self.selected in self.display_rows:
             line = self.display_rows.index(self.selected) + 1
-            self.preview.mark_set("insert", "%d.0" % line)
+            if getattr(self, "preview_edit_var", None) is not None and self.preview_edit_var.get() \
+                    and getattr(self, "_edit_snapshot", None) is not None:
+                self.preview_edit_text.mark_set("insert", "%d.0" % line)
+                self.preview_edit_text.see("insert")
+            else:
+                self.preview.mark_set("insert", "%d.0" % line)
 
     def _jump_heading(self, step):
         """Ctrl+Up/Down: select the previous/next heading (no wrap)."""
@@ -1081,7 +1465,7 @@ class PreviewMixin:
         self._record_history(source, "set style")
         try:
             engine.set_paragraph_style(source, selected, style,
-                                       backup=self.backup_var.get())
+                                       backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._("Set style"), str(exc))
             return "break"
@@ -1118,7 +1502,7 @@ class PreviewMixin:
         self._record_history(source, "page break")
         try:
             engine.set_page_break_before(source, selected, enabled,
-                                         backup=self.backup_var.get())
+                                         backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._("Page break before"), str(exc))
             return "break"
@@ -1137,7 +1521,7 @@ class PreviewMixin:
             return "break"
         self._record_history(source, "make image inline")
         try:
-            engine.make_image_inline(source, selected, backup=self.backup_var.get())
+            engine.make_image_inline(source, selected, backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._("Make image inline"), str(exc))
             return "break"
@@ -1157,7 +1541,7 @@ class PreviewMixin:
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
         try:
-            engine.move_paragraph(source, selected, step, backup=self.backup_var.get())
+            engine.move_paragraph(source, selected, step, backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             # nothing changed on disk: keep the redo stack intact
             self.history[:] = saved_history
@@ -1179,7 +1563,7 @@ class PreviewMixin:
         self._manual_code_idx.clear()
         self._manual_not_code_idx.clear()
         try:
-            engine.duplicate_paragraph(source, selected, backup=self.backup_var.get())
+            engine.duplicate_paragraph(source, selected, backup=self.backup_var.get(), timestamped=False)
         except Exception as exc:
             messagebox.showerror(i18n._("Duplicate paragraph"), str(exc))
             return "break"
@@ -1226,36 +1610,6 @@ class PreviewMixin:
                 snapshot.append({"index": None, "kind": kind, "item": item, "text": item["text"]})
         return snapshot
 
-    @staticmethod
-    def _extract_edit_segment(line, kind_hint=None):
-        """Editable segment of a rendered preview line (gutter/badges stripped)."""
-        import re as _re
-
-        text = line
-        match = _re.match(r"^\s*\d+(?: \?|  )", text)
-        if match:
-            text = text[match.end():]
-        if text.startswith("[Page "):
-            close = text.find("]  ")
-            if close > 0:
-                text = text[close + 3:]
-        text = _re.sub(r"  \[H[^\]]*\]$", "", text)
-        if kind_hint == "code":
-            text = _re.sub(r"  \[[^\]]+\]$", "", text)
-        if text == "(blank paragraph)":
-            return ""
-        return text
-
-    def _widget_edit_lines(self, snapshot=None):
-        raw = self.preview.get("1.0", "end-1c")
-        if raw.endswith("\n"):
-            raw = raw[:-1]
-        lines = raw.split("\n") if raw else []
-        if snapshot is not None and len(lines) == len(snapshot):
-            return [self._extract_edit_segment(line, entry["kind"])
-                    for line, entry in zip(lines, snapshot)]
-        return [self._extract_edit_segment(line) for line in lines]
-
     def set_preview_edit(self, on):
         """Toggle edit mode (also used by tests); the checkbox calls the same path."""
         self.preview_edit_var.set(bool(on))
@@ -1263,6 +1617,279 @@ class PreviewMixin:
             self._enter_preview_edit()
         else:
             self._commit_preview_edit()
+
+    def _show_edit_widgets(self):
+        self.preview.pack_forget()
+        self.preview_scrollbar.pack_forget()
+        self.preview_edit_frame.pack(fill="both", expand=True)
+
+    def _hide_edit_widgets(self):
+        self.preview_edit_frame.pack_forget()
+        self.preview.pack(side="left", fill="both", expand=True)
+        self.preview_scrollbar.pack(side="right", fill="y")
+
+    def _render_edit_widgets(self, snapshot):
+        """Fill the gutter + editor widgets from the snapshot (one line each)."""
+        edit = self.preview_edit_text
+        gutter = self.preview_gutter
+        gutter.configure(state="normal")
+        edit.configure(state="normal")
+        edit.delete("1.0", "end")
+        gutter.delete("1.0", "end")
+        self.display_rows = []
+        for pos, entry in enumerate(snapshot):
+            number = entry["index"] if entry["index"] is not None else pos
+            self.display_rows.append(number)
+            gutter.insert("end", "%4d\n" % number)
+            edit.insert("end", entry["text"] + "\n")
+        self._configure_heading_tags()
+        for pos, entry in enumerate(snapshot):
+            if entry["index"] is None:
+                continue
+            info = self.para_info.get(entry["index"], {})
+            style = info.get("style") or ""
+            if style.startswith("Heading"):
+                htag = self._heading_tag_name(info.get("num_id") or "none",
+                                              style[len("Heading"):] or "?")
+                edit.tag_add(htag, "%d.0" % (pos + 1), "%d.end" % (pos + 1))
+                gutter.tag_add(htag, "%d.0" % (pos + 1), "%d.end" % (pos + 1))
+            tag = self._paragraph_font_tag(info)
+            if tag is not None:
+                edit.tag_add(tag, "%d.0" % (pos + 1), "%d.end" % (pos + 1))
+                gutter.tag_add(tag, "%d.0" % (pos + 1), "%d.end" % (pos + 1))
+        palette = self._preview_palette()
+        edit.tag_configure("current", background=palette["current_bg"])
+        gutter.tag_configure("current", background=palette["current_bg"])
+        self._apply_edit_highlighting(snapshot)
+        gutter.configure(state="disabled")
+        try:
+            edit.edit_reset()
+        except Exception:
+            pass
+
+    def _edit_code_blocks(self, snapshot):
+        """Contiguous code groups in the snapshot: [{lo, hi, language, text}]."""
+        blocks = []
+        pos = 0
+        while pos < len(snapshot):
+            if snapshot[pos]["kind"] != "code":
+                pos += 1
+                continue
+            start = pos
+            while pos < len(snapshot) and snapshot[pos]["kind"] == "code":
+                pos += 1
+            entry = snapshot[start]
+            language = None
+            if entry.get("item") is not None:
+                language = entry["item"].get("language")
+            blocks.append({"lo": start, "hi": pos, "language": language or "python",
+                           "text": "\n".join(e["text"] for e in snapshot[start:pos])})
+        if blocks and self.pdf_view is None:
+            _tokens, _lang, block_language, _likely = self._scan_code_blocks()
+            for block in blocks:
+                start_idx = snapshot[block["lo"]]["index"]
+                if start_idx in block_language:
+                    block["language"] = block_language[start_idx]
+                    block["start"] = start_idx
+                    if self._override_language(start_idx, snapshot[block["lo"]]["text"]) \
+                            or (getattr(self, "para_info", {}) or {}).get(start_idx, {}).get("block_language"):
+                        block["lang_override"] = True
+        return blocks
+
+    def _apply_edit_highlighting(self, snapshot, blocks=None):
+        """Syntax-colour the edit widget's code lines (initial render)."""
+        edit = self.preview_edit_text
+        for tag in self._preview_token_tags:
+            edit.tag_remove(tag, "1.0", "end")
+        self._edit_blocks = blocks if blocks is not None else self._edit_code_blocks(snapshot)
+        if self.pdf_view:
+            token_lines = {}
+            for block in self._edit_blocks:
+                item = snapshot[block["lo"]].get("item")
+                language = (item or {}).get("language") or block["language"]
+                for off, toks in enumerate(self._tokens_for(block["text"], language)):
+                    token_lines[block["lo"] + off] = toks
+        else:
+            scanned, _lang, _block_lang, _likely = self._scan_code_blocks()
+            pos_to_idx = {pos: row[0] for pos, row in enumerate(self.rows)}
+            token_lines = {}
+            for pos, toks in scanned.items():
+                idx = pos_to_idx.get(pos)
+                for snap_pos, entry in enumerate(snapshot):
+                    if entry["index"] == idx:
+                        token_lines[snap_pos] = toks
+                        break
+        for pos, toks in token_lines.items():
+            column = 0
+            for value, ttype in toks:
+                if value:
+                    edit.tag_add(self._preview_token_tag(ttype),
+                                 "%d.%d" % (pos + 1, column),
+                                 "%d.%d" % (pos + 1, column + len(value)))
+                    column += len(value)
+
+    def _rehighlight_edit_blocks(self):
+        self._edit_hl_after = None
+        snapshot = getattr(self, "_edit_snapshot", None)
+        if not snapshot:
+            return
+        current = self._edit_widget_lines()
+        mapping, insertions = _aligned_current_lines(
+            [entry["text"] for entry in snapshot], current)
+        edit = self.preview_edit_text
+        for tag in self._preview_token_tags:
+            edit.tag_remove(tag, "1.0", "end")
+        covered = set()
+        for block in getattr(self, "_edit_blocks", []):
+            mapped_positions = [p for p in range(block["lo"], block["hi"]) if p in mapping]
+            if not mapped_positions:
+                block["text"] = ""
+                continue
+            first_pos = mapped_positions[0]
+            last_pos = mapped_positions[-1]
+            first_cur = mapping[first_pos] - sum(
+                len(insertions.get(p, [])) for p in range(block["lo"] + 1, first_pos + 1))
+            new_lines = current[first_cur:mapping[last_pos] + 1]
+            covered.update(range(first_cur, mapping[last_pos] + 1))
+            new_text = "\n".join(new_lines)
+            if not self.pdf_view and not block.get("lang_override") \
+                    and new_text and (block.pop("_reguess", False) or new_text != block["text"]):
+                # the draft changed this block: follow the language of the
+                # new text instead of the language guessed at entry
+                block["language"] = engine.guess_language(new_text)
+            block["text"] = new_text
+            token_lines = self._tokens_for(block["text"], block["language"]) if new_lines else []
+            for off, toks in enumerate(token_lines):
+                line_no = first_cur + off + 1
+                column = 0
+                for value, ttype in toks:
+                    if value:
+                        edit.tag_add(self._preview_token_tag(ttype),
+                                     "%d.%d" % (line_no, column),
+                                     "%d.%d" % (line_no, column + len(value)))
+                        column += len(value)
+        # blocks fully deleted in the draft simply have no tags left
+        self._highlight_new_draft_blocks(current, mapping, insertions, covered)
+
+    def _highlight_new_draft_blocks(self, current, mapping, insertions, covered):
+        """Highlight code blocks typed/pasted as new lines during editing."""
+        spans = []
+        for anchor, lines in insertions.items():
+            if anchor in mapping:
+                start = mapping[anchor] - len(lines)
+            else:
+                later = [mapping[p] for p in mapping if p > anchor]
+                start = (min(later) - len(lines)) if later else len(current) - len(lines)
+            for off in range(len(lines)):
+                idx = start + off
+                if 0 <= idx < len(current) and idx not in covered:
+                    spans.append(idx)
+        groups = []
+        for idx in sorted(set(spans)):
+            if groups and idx == groups[-1][-1] + 1:
+                groups[-1].append(idx)
+            else:
+                groups.append([idx])
+        edit = self.preview_edit_text
+        for group in groups:
+            lines = [current[i] for i in group]
+            language = _draft_block_language(lines)
+            if not language:
+                continue
+            for off, toks in enumerate(self._tokens_for("\n".join(lines), language)):
+                line_no = group[0] + off + 1
+                if line_no - 1 >= group[-1] + 1:
+                    break
+                column = 0
+                for value, ttype in toks:
+                    if value:
+                        edit.tag_add(self._preview_token_tag(ttype),
+                                     "%d.%d" % (line_no, column),
+                                     "%d.%d" % (line_no, column + len(value)))
+                        column += len(value)
+
+    def _on_edit_gutter_click(self, event):
+        try:
+            line = int(self.preview_gutter.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+        except Exception:
+            return "break"
+        self.preview_edit_text.mark_set("insert", "%d.0" % line)
+        self.preview_edit_text.see("insert")
+        self.preview_edit_text.focus_force()
+        # break: stop the gutter's Text class binding from refocusing the
+        # (disabled) gutter, which would swallow subsequent keystrokes
+        return "break"
+
+    def _discard_edit_draft(self):
+        snapshot = getattr(self, "_edit_snapshot", None)
+        if snapshot is None:
+            return "break"
+        lines = self._edit_widget_lines()
+        dirty = lines != [entry["text"] for entry in snapshot]
+        if dirty and not messagebox.askyesno(i18n._("Edit mode"),
+                                             i18n._("Discard the preview edits?")):
+            return "break"
+        self._edit_snapshot = None
+        self._finish_edit_mode(None, reload=False)
+        return "break"
+
+    def _edit_widget_lines(self):
+        raw = self.preview_edit_text.get("1.0", "end-1c")
+        if raw.endswith("\n"):
+            raw = raw[:-1]
+        return raw.split("\n") if raw else []
+
+    def _on_edit_scroll(self, *args):
+        if getattr(self, "_syncing_edit_scroll", False):
+            return
+        self._syncing_edit_scroll = True
+        try:
+            self.preview_edit_text.yview(*args)
+            self.preview_gutter.yview(*args)
+        finally:
+            self._syncing_edit_scroll = False
+
+    def _on_edit_yscroll(self, first, last):
+        self.preview_edit_scrollbar.set(first, last)
+        if not getattr(self, "_syncing_edit_scroll", False):
+            self._syncing_edit_scroll = True
+            try:
+                self.preview_gutter.yview_moveto(float(first))
+            finally:
+                self._syncing_edit_scroll = False
+
+    def _on_edit_motion(self, event=None):
+        """Selection follows the edit caret (snapshot position -> paragraph)."""
+        snapshot = getattr(self, "_edit_snapshot", None)
+        if not snapshot:
+            return
+        try:
+            line = int(self.preview_edit_text.index("insert").split(".")[0])
+        except Exception:
+            return
+        if 1 <= line <= len(snapshot):
+            idx = snapshot[line - 1]["index"]
+            if idx is None:
+                idx = line - 1
+            if idx != self.selected and idx in self.para_info:
+                self.selected = idx
+                self._update_context()
+        try:
+            self.preview_edit_text.tag_remove("current", "1.0", "end")
+            self.preview_edit_text.tag_add("current", "%d.0" % line, "%d.end" % line)
+            self.preview_gutter.tag_add("current", "%d.0" % line, "%d.end" % line)
+        except Exception:
+            pass
+        dirty = self._edit_widget_lines() != [entry["text"] for entry in snapshot]
+        self.status.set(i18n._("Editing preview: unsaved changes") if dirty
+                        else i18n._("Editing preview: toggle off to apply changes."))
+        pending = getattr(self, "_edit_hl_after", None)
+        if pending:
+            try:
+                self.after_cancel(pending)
+            except Exception:
+                pass
+        self._edit_hl_after = self.after(250, self._rehighlight_edit_blocks)
 
     def _enter_preview_edit(self):
         from meikadocs.settings import is_markdown_path
@@ -1273,7 +1900,7 @@ class PreviewMixin:
             return
         if self.pdf_view:
             pre = self._md_edit_snapshot()
-            self._edit_source_path = self.pdf_view["path"]
+            self._edit_source_path = getattr(self, "_md_work_path", None) or self.pdf_view["path"]
         else:
             if not getattr(self, "rows", None):
                 self.preview_edit_var.set(False)
@@ -1281,24 +1908,45 @@ class PreviewMixin:
                 return
             pre = self._docx_edit_snapshot()
             self._edit_source_path = self._current_document_path()
-        self._edit_snapshot = pre
-        self._in_edit_render = True
         try:
-            self.rebuild_preview()
-        finally:
-            self._in_edit_render = False
-        # baseline segment texts from the rendered widget (gutter/badges in place)
-        if len(self._widget_edit_lines()) == len(pre):
-            for entry, segment in zip(pre, self._widget_edit_lines(pre)):
-                entry["text"] = segment
+            scroll_fraction = self.preview.yview()[0]
+            visible_count = max(5, int((self.preview.yview()[1] - self.preview.yview()[0])
+                                       * len(self.display_rows)))
+        except Exception:
+            scroll_fraction = None
+            visible_count = 30
+        view_anchor = self._capture_top_anchor(self.preview, self.display_rows)
         self._edit_snapshot = pre
+        self._show_edit_widgets()
+        self._render_edit_widgets(pre)
+        restored = self._restore_top_anchor(self.preview_edit_text, view_anchor, self.display_rows)
+        if not restored and scroll_fraction is not None:
+            try:
+                self.preview_edit_text.yview_moveto(scroll_fraction)
+            except Exception:
+                pass
+        # Caret: the selected row when it is in view, else the anchor line —
+        # never yank the viewport to a stale selection near the top.
+        caret_pos = None
+        if self.selected in self.display_rows:
+            sel_pos = self.display_rows.index(self.selected)
+            anchor_pos = (self.display_rows.index(view_anchor[0])
+                          if view_anchor and view_anchor[0] in self.display_rows else None)
+            if anchor_pos is None or anchor_pos <= sel_pos < anchor_pos + visible_count:
+                caret_pos = sel_pos
+        if caret_pos is None:
+            caret_pos = (self.display_rows.index(view_anchor[0])
+                         if view_anchor and view_anchor[0] in self.display_rows else 0)
+        if self.display_rows:
+            self.preview_edit_text.mark_set("insert", "%d.0" % (caret_pos + 1))
+        self.preview_edit_text.focus_force()
         self.status.set(i18n._("Editing preview: toggle off to apply changes."))
 
     def _commit_preview_edit(self):
         snapshot = getattr(self, "_edit_snapshot", None)
         if snapshot is None:
             return
-        lines = self._widget_edit_lines(snapshot)
+        lines = self._edit_widget_lines()
         source = getattr(self, "_edit_source_path", None)
         if not source or not os.path.isfile(source):
             self._edit_snapshot = None
@@ -1315,9 +1963,10 @@ class PreviewMixin:
                            or ops["insertions"] or ops["code_replacements"])
         if not changed:
             self._edit_snapshot = None
-            self._finish_edit_mode(None)
+            self._finish_edit_mode(None, reload=False)
             return
         history_before = len(self.history)
+        self._busy_begin(i18n._("Working…"))
         self._record_history(source, "edit preview")
         snapshot_path = self.history[-1][0] if len(self.history) > history_before else None
         self._manual_code_idx.clear()
@@ -1326,8 +1975,9 @@ class PreviewMixin:
         try:
             if self.pdf_view:
                 self._commit_markdown_edit(source, snapshot, lines)
+                self._clear_block_lang_overrides()  # source-item indexes shift on reload
             else:
-                self._commit_docx_edit(source, ops)
+                self._commit_docx_edit(source, ops, snapshot)
         except Exception as exc:
             if snapshot_path:
                 try:
@@ -1338,35 +1988,92 @@ class PreviewMixin:
             # keep the draft exactly as typed so the user can retry
             self._edit_snapshot = snapshot
             self.preview_edit_var.set(True)
-            messagebox.showerror(i18n._("Edit preview"), str(exc))
+            messagebox.showerror(i18n._("Edit mode"), str(exc))
             return
+        finally:
+            self._busy_end()
         first_changed = None
-        if ops and ops["plain_edits"]:
-            first_changed = next(iter(ops["plain_edits"]))
-        elif snapshot:
-            first_changed = snapshot[0]["index"]
+        if ops:
+            if ops["plain_edits"]:
+                first_changed = next(iter(ops["plain_edits"]))
+            elif ops["code_replacements"]:
+                first_changed = ops["code_replacements"][0][0]
+            elif ops["deletions"]:
+                first_changed = ops["deletions"][0]
+            elif ops["insertions"]:
+                first_changed = ops["insertions"][0][0]
         self._finish_edit_mode(first_changed)
 
-    def _finish_edit_mode(self, select_index):
+    def _finish_edit_mode(self, select_index, reload=True):
         self.preview_edit_var.set(False)
-        if self.pdf_view:
-            self.open_pdf_source(getattr(self, "_edit_source_path", None))
+        try:
+            fraction = self.preview_edit_text.yview()[0]
+        except Exception:
+            fraction = None
+        edit_anchor = self._capture_top_anchor(self.preview_edit_text, self.display_rows)
+        self._hide_edit_widgets()
+        if not reload:
+            self.rebuild_preview()
+        elif self.pdf_view:
+            if getattr(self, "_md_work_path", None):
+                self._reload_md_source()
+            else:
+                self.open_pdf_source(getattr(self, "_edit_source_path", None))
         else:
             self.refresh()
         self.update()
+        restored = self._restore_top_anchor(self.preview, edit_anchor, self.display_rows)
         if select_index is not None and select_index in self.para_info:
-            self.select_row(select_index, scroll=True)
+            # select for context, but keep the restored viewport where it was
+            self.select_row(select_index, scroll=False)
             self._move_caret_to_selected()
+        elif not restored and fraction is not None:
+            try:
+                self.preview.yview_moveto(fraction)
+            except Exception:
+                pass
 
-    def _commit_docx_edit(self, source, ops):
+    def _commit_docx_edit(self, source, ops, snapshot=None):
         theme, font_name, size, fill = self._style()
+        first_lines = {entry["index"]: entry["text"] for entry in (snapshot or [])}
         replacements = [
-            (start, count, text, engine.guess_language(text), theme, font_name, size, fill)
+            (start, count, text,
+             (getattr(self, "para_info", {}) or {}).get(start, {}).get("block_language")
+             or self._override_language(start, first_lines.get(start))
+             or engine.guess_language(text), theme, font_name, size, fill)
             for start, count, text in ops["code_replacements"]]
         engine.apply_preview_edits(
             source, plain_edits=ops["plain_edits"], deletions=ops["deletions"],
             insertions=ops["insertions"], code_replacements=replacements,
-            backup=self.backup_var.get())
+            backup=self.backup_var.get(), timestamped=False)
+        self._remap_lang_overrides(ops)
+        # Languages chosen explicitly during this edit session become
+        # persisted markers once the draft is committed to the working copy.
+        for start_idx, (language, _fp) in list(self._lang_overrides().items()):
+            try:
+                engine.set_block_language(source, start_idx, language, backup=False)
+            except Exception:
+                continue
+            self._lang_overrides().pop(start_idx, None)
+
+    def _remap_lang_overrides(self, ops):
+        """Carry session language overrides across a committed edit's index shifts."""
+        overrides = self._lang_overrides()
+        if not overrides:
+            return
+        replacement_text = {start: text for start, _count, text in ops["code_replacements"]}
+        remapped = {}
+        for start, (language, fingerprint) in overrides.items():
+            new_start = _remapped_block_index(start, ops["deletions"],
+                                              ops["insertions"], ops["code_replacements"])
+            if new_start is None:
+                continue
+            if start in replacement_text and replacement_text[start]:
+                fingerprint = replacement_text[start].split("\n")[0]
+            remapped[new_start] = (language, fingerprint)
+        overrides.clear()
+        overrides.update(remapped)
+        self._scan_cache = None
 
     def _commit_markdown_edit(self, source, snapshot, lines):
         import shutil as _shutil
@@ -1430,7 +2137,7 @@ class PreviewMixin:
         self._manual_not_code_idx.clear()
         try:
             engine.insert_text(source, caption, self.selected,
-                               backup=self.backup_var.get(), position="after")
+                               backup=self.backup_var.get(), timestamped=False, position="after")
         except Exception as exc:
             messagebox.showerror(i18n._("Insert caption"), str(exc))
             return "break"
@@ -1456,7 +2163,7 @@ class PreviewMixin:
         self._manual_not_code_idx.clear()
         try:
             engine.insert_table(source, rows, cols, selected,
-                                backup=self.backup_var.get(),
+                                backup=self.backup_var.get(), timestamped=False,
                                 position=position, header=header)
         except Exception as exc:
             messagebox.showerror(i18n._("Insert table…"), str(exc))
@@ -1502,8 +2209,33 @@ class PreviewMixin:
         top._rows_var, top._cols_var, top._header_var = rows_var, cols_var, header_var
         return "break"
 
+    def _busy_begin(self, message):
+        """Show a busy cursor + status while a synchronous heavy op runs."""
+        try:
+            self.status.set(message)
+            self.configure(cursor="watch")
+            self.update_idletasks()
+        except Exception:
+            pass
+
+    def _busy_end(self):
+        try:
+            self.configure(cursor="")
+        except Exception:
+            pass
+
     def _insert_plain_text(self, text, out=None, history_label="insert text",
-                           error_title=None):
+                           _busy=True, **kwargs):
+        if _busy:
+            self._busy_begin(i18n._("Working…"))
+            try:
+                return self._insert_plain_text(text, out=out, history_label=history_label,
+                                               _busy=False, **kwargs)
+            finally:
+                self._busy_end()
+        return self._insert_plain_text_inner(text, out=out, history_label=history_label, **kwargs)
+
+    def _insert_plain_text_inner(self, text, out=None, history_label="insert text", error_title=None):
         """Insert plain paragraphs; shared by the menu command and text mode."""
         source, selected = self._selected_source()
         if source is None:
@@ -1516,7 +2248,7 @@ class PreviewMixin:
         try:
             count, _backup = engine.insert_text(
                 source, text, selected, out=out,
-                backup=self.backup_var.get(), position=position)
+                backup=self.backup_var.get(), timestamped=False, position=position)
         except Exception as exc:
             messagebox.showerror(error_title or i18n._("Insert text from code box"), str(exc))
             return False
@@ -1579,7 +2311,7 @@ class PreviewMixin:
         try:
             _backup, svg_only = engine.insert_image(
                 source, chosen, selected_before,
-                backup=self.backup_var.get(), position=position)
+                backup=self.backup_var.get(), timestamped=False, position=position)
         except Exception as exc:
             messagebox.showerror(i18n._("Insert image"), str(exc))
             return

@@ -47,6 +47,7 @@ def test_insert_writes_every_batched_block(tmp_path):
         app.backup_var.set(False)
         app.insert()
         app.update()
+        app.save()
         _, data = engine.load(doc)
         listing = "\n".join(engine.code_block_text(data, s, c)
                            for s, c, _ in engine.detect_code_block_ranges(data)[0])

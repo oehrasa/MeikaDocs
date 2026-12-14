@@ -141,25 +141,26 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 **Read and navigate the preview**
 - Plain-text preview with paragraph numbers, search, click-to-select and font zoom
-- Code blocks are highlighted in the preview; fold them (click a folded block to expand) while keeping your scroll position
+- Code blocks are highlighted in the preview; fold them (click a folded block to expand) while keeping your scroll position — single-line blocks stay unfolded, and toggling folding keeps your place
 - Folded code labels show their language and use its identity colour (GitHub Linguist)
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
 - **Search & go to** (**Go to…** button or **Ctrl+Shift+F**; **Ctrl+F** in the code box opens the same popup): one popup searches both the document and the code box, groups the results, and jumps live as you move with the arrow keys — **Enter** confirms, **Esc** closes. With an empty query it lists the document outline (headings and code blocks)
 - **Page numbers (optional):** `Show page numbers` in the preview toolbar adds a distinct `[Page N]` badge at the start of the first paragraph of each page, from the page breaks stored in the file (Word/LibreOffice may paginate slightly differently after edits). **Page break before** in the preview menu toggles a break on the selected paragraph
-- **Insert image:** right-click a preview paragraph (or More…) → **Insert image…** puts the picture in its own paragraph, fitted to the text width — inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported. **Insert caption** below a selected image adds a numbered `Figure N` paragraph
+- **Insert image:** right-click a preview paragraph (or Settings) → **Insert image…** puts the picture in its own paragraph, fitted to the text width — inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported. **Insert caption** below a selected image adds a numbered `Figure N` paragraph
 - **Insert text:** **Insert text from code box** puts the code-box lines in as plain paragraphs (the prose counterpart of code/image insertion)
 - **Set style / Promote / Demote:** the preview menu restyles the selected paragraph (Normal, Heading 1–6, Title) without touching its runs; **Ctrl+[** / **Ctrl+]** promote/demote headings
 - **Insert table:** rows × columns with an optional shaded header row, inserted at the selected paragraph; edit its cells with the Table cell dialog
 - **Make image inline:** converts an anchored (floating) figure in the selected paragraph to inline, so its text sits above/below it in Word and LibreOffice alike
 - **Move / Duplicate paragraph:** reorder or copy the selected paragraph (Alt+Up/Down moves); the context strip shows its word count
-- **Edit preview:** toggle it in the preview toolbar to edit paragraph/code lines directly in the preview; toggling off applies everything as one undoable edit (Markdown sources commit by line span; PDF sources stay read-only)
+- **Edit mode:** toggle it in the preview toolbar to edit paragraph/code lines directly in the preview; toggling off applies everything as one undoable edit (Markdown sources commit by line span; PDF sources stay read-only). Your scroll position is kept when toggling on and off, including after a commit
 - Opt-in page preview rendered through headless LibreOffice
 - Session log with Clear/Copy
 
 **Work with code you did not write**
-- Document-relative code detection (certain vs likely), with pasted running headers and page furniture filtered out as noise
+- Document-relative code detection (certain vs likely), with pasted running headers and page furniture filtered out as noise; a lone marginal line that reads as plain prose stays prose
 - **Mark selection as code** / **Not code** overrides the detector for the session
+- **Set block language** (right-click a code block, also in Edit mode) overrides the guessed language: in Word documents the choice is stored in the file itself (use **Save** to keep it there), in Markdown/PDF views it lasts for the session; **Clear override** removes it
 - Import code from a **PDF or Markdown** file via **From PDF/MD…** (read-only; sources are never written)
 - **PDF / MD source…** shows the whole file in the preview with every code block clickable; fenced and indented Markdown blocks keep their language tag
 
@@ -169,6 +170,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - Select all / copy all with Ctrl+A or the code box's right-click menu
 
 **Keep it safe**
+- Edits stay in a working copy until **Save**; if the file changed on disk or appears open in Word/LibreOffice, Save asks before overwriting. A single rolling `.bak` beside the document is refreshed only when a save actually changes the file
 - Timestamped backups are kept; Undo, Redo and Restore are always available
 - Style presets export/import as JSON
 - Standard shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+R refresh, Ctrl+F find
@@ -191,7 +193,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
    example — decimal, lower-letter, Roman and bullet formats are also available.
    Click **Apply**, then save from the main window.
 6. If a heading sequence looks wrong, see **Headings and lists** below. Use
-   **More… → Refresh** after editing the file in LibreOffice, and **Undo** / **Redo**
+   **Settings → Refresh** after editing the file in LibreOffice, and **Undo** / **Redo**
    / **Restore .bak** if a change goes wrong. **Open result** launches the file.
 
 ## Everyday how-to
@@ -201,16 +203,16 @@ for headings and lists, **Save** / **Save As…** to write the result.
 - **Edit a code block:** click a line inside it → **Edit block** → edit the text → **Insert code** replaces that block instead of adding another.
 - **Structured text:** each row is one paragraph. Set Text, Style, Numbering and Level, then **Apply**. Save from the main window, not the dialog.
 - **Table cells:** **Table cell** lists every paragraph inside tables; insert code after it or replace its text.
-- **Foreign code:** right-click a preview paragraph for **Mark selection as code**, **Not code** or **Normalize this block…**; **From PDF/MD…** in the code-box menu imports a block from a PDF or Markdown file.
+- **Foreign code:** right-click a preview paragraph for **Mark selection as code**, **Not code**, **Set block language** or **Normalize this block…**; **From PDF/MD…** in the code-box menu imports a block from a PDF or Markdown file.
 - **Page preview:** needs LibreOffice; nothing is rendered until you click the button.
 
 <details>
 <summary><strong>Settings and reference</strong></summary>
 
 - **Live syntax check:** the code box shows `Syntax: OK` or the error line; invalid Python asks for confirmation before inserting.
-- **More… menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore, Replace, Open result, Recent documents and Help. The bottom bar keeps only primary actions.
+- **Settings menu:** Editor settings, Preview colors, Refresh, Undo/Redo, Restore, Replace, Open result, Recent documents and Help. The bottom bar keeps only primary actions.
 - **Editor settings:** toggles for live highlighting, line numbers, pairing, preview highlighting and inline ghost suggestions, plus `Context lines`, the code-block label colour, **Bold code blocks** / **Bold folded-block label**, opt-in batch editing, and the **UI language** (English, Bahasa Indonesia or 简体中文； switching applies immediately and is remembered). The editor toggles are on by default **except ghost suggestions (off)** and batch editing (off). While ghost suggestions are enabled, type a keyword prefix, press **Tab** to accept the grey inline completion or **Esc** to dismiss it; the suggestion is never written into the document unless accepted.
-- **Tooltips / Help:** hover a control for a short explanation, or open **More… → Help / shortcuts** / **About…** for the full list and version.
+- **Tooltips / Help:** hover a control for a short explanation, or open **Settings → Help / shortcuts** / **About…** for the full list and version.
 
 <img width="600" src="docs/editor-settings.png" alt="Editor settings dialog" align="center">
 
@@ -228,7 +230,9 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 Each heading in the preview shows `[H4 · N7]`: `H4` is the style level, `N7` is
 the numbering instance. Headings with the same N and colour share a list;
-different N values mean they look alike but are not connected.
+different N values mean they look alike but are not connected. In the preview
+colour encodes the list while font size encodes the level (H1 largest); the
+same distinction applies in Edit mode.
 
 - **Match head** connects the selected heading to the previous one.
 - **Fix heads** unifies every heading style onto one list.
