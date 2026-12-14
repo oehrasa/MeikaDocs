@@ -24,7 +24,7 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
 
 <img width="750" src="docs/main-preview.png" alt="Main window with heading badges" align="center">
 
-<video src="docs/demo.mp4" controls width="750"></video>
+<a href="https://github.com/oehrasa/MeikaDocs/blob/master/docs/demo.mp4"><img width="750" src="docs/demo-poster.jpg" alt="Demo video — click to play" align="center"></a>
 
 *Demo: page badges, search & go-to, in-place edit with undo/redo, image + caption insertion.*
 
