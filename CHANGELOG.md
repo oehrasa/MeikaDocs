@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.26.0
+
+- Working-copy save model: edits stay in a session copy until Save
+  (Save As adopts its target); closing or opening another document
+  with unsaved edits prompts Save / Discard / Cancel. Save warns
+  when the file changed on disk or appears open in Word/LibreOffice,
+  and a single rolling `.bak` beside the document is refreshed only
+  when a save actually changes the file. All writes are atomic and
+  preserve file permissions; Refresh now really reloads external edits.
+- Edit mode reworked as a split gutter + editor pair (like the code
+  pane): real typing, Enter creates paragraphs, deleting a line
+  deletes it (numbering regenerates on commit), syntax colours
+  follow the draft language and newly pasted blocks highlight,
+  gutter clicks place the caret, Esc discards with confirmation,
+  and Ctrl+S commits then saves. Toggling Edit mode or folding
+  keeps your scroll anchor; single-line blocks are never folded.
+- Headings: font size now encodes the level (H1 largest) in the
+  preview and Edit mode; colour still encodes the numbering list.
+- Block language can be set manually (right-click → Set block
+  language): in Word documents the choice is stored in the file
+  itself via a hidden bookmark (Save to keep it; Undo or Clear
+  override removes it); in Markdown/PDF views it lasts for the
+  session. The language guesser now handles Java/Go imports, JSON,
+  JavaScript, C/PHP and bash functions correctly across DOCX,
+  Markdown and PDF sources, and ghost suggestions follow the
+  selected language.
+- Detection: an isolated marginal line that reads as plain prose
+  is no longer treated as a code block.
+- Fix: opening a missing Markdown file now reports the error
+  instead of crashing.
+
 ## 1.25.0
 
 - Edit preview reworked: edit text and code lines directly in the
