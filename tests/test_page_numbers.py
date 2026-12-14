@@ -231,6 +231,9 @@ def test_rendered_pages_apply_asynchronously(tmp_path, monkeypatch):
         fake = {rows[0][0]: 1, rows[3][0]: 2}
         monkeypatch.setattr(engine, "rendered_page_numbers",
                             lambda path, rows_arg=None: dict(fake))
+        # the async path first checks for a LibreOffice install (absent on
+        # Windows CI): pretend one exists so the mocked render runs
+        monkeypatch.setattr(engine, "find_libreoffice", lambda: "soffice")
         app.show_page_numbers_var.set(True)
         app._start_rendered_pages(app.doc_var.get())
         app.rebuild_preview()
