@@ -37,19 +37,22 @@ def test_keyboard_chord_menu_applies_language(tmp_path):
     try:
         start = _code_start(app)
         app.select_row(start)
+
+        def invoke_bash():
+            # tk_popup blocks inside its own event loop on some platforms
+            # (Windows): schedule the choice so it fires while posted.
+            menu = app.caret_lang_menu
+            for i in range(menu.index("end")):
+                try:
+                    if menu.entrycget(i, "label") == "bash":
+                        menu.invoke(i)
+                        return
+                except Exception:
+                    continue
+
+        app.after(60, invoke_bash)
         app._show_block_language_menu_at_caret()
-        app.update()
-        menu = app.caret_lang_menu
-        labels = []
-        for i in range(menu.index("end")):
-            try:
-                labels.append(menu.entrycget(i, "label"))
-            except Exception:
-                labels.append("")  # separator entry
-        assert "bash" in labels
-        menu.invoke(labels.index("bash"))
-        app.update()
-        assert app._scan_code_blocks()[2][start] == "bash"
+        assert _wait_for(app, lambda: app._scan_code_blocks()[2][start] == "bash")
     finally:
         app.destroy()
 
@@ -62,9 +65,8 @@ def test_language_menu_dismissal_changes_nothing(tmp_path):
         work = app._current_document_path()
         before = Path(work).read_bytes()
         assert not app._is_dirty()
+        app.after(60, lambda: app.caret_lang_menu.unpost())  # dismiss during popup
         app._show_block_language_menu_at_caret()
-        app.update()
-        app.caret_lang_menu.unpost()  # Esc / click-away semantics: no choice made
         app.update()
         assert Path(work).read_bytes() == before
         assert not app._is_dirty()
