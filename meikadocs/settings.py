@@ -8,7 +8,7 @@ import os
 import platform
 import sys
 
-VERSION = "1.26.0"
+VERSION = "1.27.0"
 LAYOUT_VERSION = 3
 
 MARKDOWN_EXTS = (".md", ".markdown", ".mdown", ".mkd")

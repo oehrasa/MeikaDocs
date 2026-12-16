@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.27.0
+
+- Block languages completed: blocks inserted from the code box
+  carry the pane language automatically; manual choices persist
+  in Markdown fence tags too (indented blocks stay session-only);
+  Ctrl+Shift+L (configurable in Editor settings) opens the
+  language menu for the block under the caret, in preview and
+  Edit mode. Dismissing the menu or re-picking the active
+  language changes nothing.
+- Heading styles in Follow-document preview mode: heading font
+  and size now come from the document's Heading styles (basedOn
+  chains and theme fonts) when runs carry no direct formatting.
+- Folding reworked: double-click a block (or press Enter in it)
+  to fold/unfold — single click always selects, including the
+  first line of an expanded block. Fold toggles update in place
+  (no whole-preview repaint; selection and caret survive), and
+  scroll anchoring is pixel-exact across fold toggles, Edit-mode
+  toggles, and background rebuilds such as the async page-number
+  rendering landing after a fresh load.
+- Review fixes: unique language bookmark names so Word keeps
+  every marker, theme fonts taking precedence over direct fonts,
+  Markdown fence writes that refuse lossy decoding (non-UTF-8
+  files are never corrupted) and preserve line endings, file
+  modes and symlinks.
+- CI now also runs the test suite on macOS.
+
 ## 1.26.0
 
 - Working-copy save model: edits stay in a session copy until Save
