@@ -1729,7 +1729,7 @@ class EditorMixin:
         ttk.Label(frame, text=i18n._('Context lines:')).grid(row=7, column=0, sticky="w", pady=(8, 0))
         ttk.Spinbox(frame, from_=0, to=4, width=4,
                     textvariable=self.context_lines_var,
-                    command=lambda: (self._refresh_context_width(), self.rebuild_preview())
+                    command=lambda: (self._refresh_context_width(), self._rebuild_preview_preserving_top())
                     ).grid(row=7, column=1, sticky="w", pady=(8, 0))
         ttk.Label(frame, text=i18n._('Code block label:')).grid(row=8, column=0, sticky="w", pady=(8, 0))
         colour = ttk.Frame(frame)
@@ -1763,7 +1763,8 @@ class EditorMixin:
         for offset, (action, label) in enumerate((
                 ("edit_mode", i18n._("Edit mode key:")),
                 ("page_number", i18n._("Page number key:")),
-                ("fold", i18n._("Fold code key:")))):
+                ("fold", i18n._("Fold code key:")),
+                ("block_language", i18n._("Block language key:")))):
             row = 15 + offset
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=(8, 0))
             chord_var = tk.StringVar(value=_chord_display(self._keybinds.get(action, "")))

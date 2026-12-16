@@ -141,7 +141,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 **Read and navigate the preview**
 - Plain-text preview with paragraph numbers, search, click-to-select and font zoom
-- Code blocks are highlighted in the preview; fold them (click a folded block to expand) while keeping your scroll position — single-line blocks stay unfolded, and toggling folding keeps your place
+- Code blocks are highlighted in the preview; fold them (double-click a block to fold/unfold) while keeping your scroll position — single-line blocks stay unfolded, and toggling folding keeps your place
 - Folded code labels show their language and use its identity colour (GitHub Linguist)
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
@@ -160,7 +160,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 **Work with code you did not write**
 - Document-relative code detection (certain vs likely), with pasted running headers and page furniture filtered out as noise; a lone marginal line that reads as plain prose stays prose
 - **Mark selection as code** / **Not code** overrides the detector for the session
-- **Set block language** (right-click a code block, also in Edit mode) overrides the guessed language: in Word documents the choice is stored in the file itself (use **Save** to keep it there), in Markdown/PDF views it lasts for the session; **Clear override** removes it
+- **Set block language** (right-click a code block, also in Edit mode, or the configurable **Ctrl+Shift+L** key) overrides the guessed language: in Word documents the choice is stored in the file itself (use **Save** to keep it there), in Markdown it is stored in the block's fence tag, and in PDF views it lasts for the session; **Clear override** removes it. Blocks inserted from the code box carry the pane language automatically
 - Import code from a **PDF or Markdown** file via **From PDF/MD…** (read-only; sources are never written)
 - **PDF / MD source…** shows the whole file in the preview with every code block clickable; fenced and indented Markdown blocks keep their language tag
 
@@ -232,7 +232,10 @@ Each heading in the preview shows `[H4 · N7]`: `H4` is the style level, `N7` is
 the numbering instance. Headings with the same N and colour share a list;
 different N values mean they look alike but are not connected. In the preview
 colour encodes the list while font size encodes the level (H1 largest); the
-same distinction applies in Edit mode.
+same distinction applies in Edit mode. With the preview font set to
+**Follow document**, heading font and size come from the document's Heading
+styles (following `basedOn` chains and theme fonts) when the runs carry no
+direct formatting of their own.
 
 - **Match head** connects the selected heading to the previous one.
 - **Fix heads** unifies every heading style onto one list.

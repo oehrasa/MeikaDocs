@@ -443,6 +443,12 @@ BASH_LINES = ["deploy() {", "  local env=$1", '  rsync -av dist/ "$env:/srv/app"
 def test_edit_mode_bash_block_language_follows_rewrite(tmp_path):
     app = _docx_with_code(tmp_path)
     try:
+        # the insert was auto-marked "python" (persisted): clearing it is
+        # what allows draft re-detection to follow the rewrite below
+        start = next(i for i, _t, _im in app.rows if i in app.code_flags)
+        app.select_row(start)
+        app._set_selected_block_language(None)
+        app.update()
         app.set_preview_edit(True)
         app.update()
         code_row = next(k for k, s in enumerate(app._edit_snapshot) if s["kind"] == "code")

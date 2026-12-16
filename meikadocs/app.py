@@ -543,7 +543,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
 
         handlers = {"edit_mode": lambda e: toggle_edit(),
                     "page_number": lambda e: toggle_page(),
-                    "fold": lambda e: toggle_fold()}
+                    "fold": lambda e: toggle_fold(),
+                    "block_language": lambda e: self._show_block_language_menu_at_caret()}
         for action, sequence in list(getattr(self, "_keybinds", {}).items()):
             old = self._bound_keybinds.get(action)
             if old:
@@ -1232,14 +1233,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
     def _show_preview_menu(self, event):
         lang_menu = getattr(self, "lang_menu", None)
         if lang_menu is not None:
-            lang_menu.delete(0, "end")
-            for language in LANGUAGES:
-                lang_menu.add_command(
-                    label=language,
-                    command=lambda l=language: self._set_selected_block_language(l))
-            lang_menu.add_separator()
-            lang_menu.add_command(label=i18n._('Clear override'),
-                                  command=lambda: self._set_selected_block_language(None))
+            self._fill_block_language_menu(
+                lang_menu, lambda lang: (lambda l=lang: self._set_selected_block_language(l)))
         style_menu = getattr(self, "style_menu", None)
         if style_menu is not None:
             style_menu.delete(0, "end")
@@ -1375,7 +1370,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.code_label_color_var.set(self._code_label_color())
         self._update_code_label_button()
         self._apply_preview_palette()
-        self.rebuild_preview()
+        self._rebuild_preview_preserving_top()
         self.save_settings()
 
     def _pick_code_label_color(self):
@@ -1493,7 +1488,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.bg_var.set("F7F7F7")
         if getattr(self, "preview", None) is not None:
             self._apply_preview_palette()
-            self.rebuild_preview()
+            self._rebuild_preview_preserving_top()
 
     def pick_color(self):
         chosen = colorchooser.askcolor(

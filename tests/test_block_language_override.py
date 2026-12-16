@@ -1,5 +1,6 @@
 """Session-only per-block language overrides: set, clear, precedence, remap."""
 import time
+from pathlib import Path
 
 from meikadocs.engine import document as engine
 from test_preview_ux import _docx_with_code
@@ -18,6 +19,79 @@ def _wait_for(app, predicate, timeout=4):
             return True
         time.sleep(0.1)
     return predicate()
+
+
+def test_block_language_default_keybind_registered(tmp_path):
+    from meikadocs.text_utils import KEYBIND_DEFAULTS
+
+    assert KEYBIND_DEFAULTS["block_language"] == "<Control-Shift-L>"
+    app = _docx_with_code(tmp_path)
+    try:
+        assert app._keybinds["block_language"] == "<Control-Shift-L>"
+    finally:
+        app.destroy()
+
+
+def test_keyboard_chord_menu_applies_language(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        start = _code_start(app)
+        app.select_row(start)
+        app._show_block_language_menu_at_caret()
+        app.update()
+        menu = app.caret_lang_menu
+        labels = []
+        for i in range(menu.index("end")):
+            try:
+                labels.append(menu.entrycget(i, "label"))
+            except Exception:
+                labels.append("")  # separator entry
+        assert "bash" in labels
+        menu.invoke(labels.index("bash"))
+        app.update()
+        assert app._scan_code_blocks()[2][start] == "bash"
+    finally:
+        app.destroy()
+
+
+def test_language_menu_dismissal_changes_nothing(tmp_path):
+    app = _docx_with_code(tmp_path)
+    try:
+        start = _code_start(app)
+        app.select_row(start)
+        work = app._current_document_path()
+        before = Path(work).read_bytes()
+        assert not app._is_dirty()
+        app._show_block_language_menu_at_caret()
+        app.update()
+        app.caret_lang_menu.unpost()  # Esc / click-away semantics: no choice made
+        app.update()
+        assert Path(work).read_bytes() == before
+        assert not app._is_dirty()
+        assert app._scan_code_blocks()[2][start] == "python"
+    finally:
+        app.destroy()
+
+
+def test_session_set_language_keeps_scroll_position(tmp_path):
+    from test_block_language_persist import _open_md
+
+    app, md = _open_md(tmp_path, "# T\n\n" + "\n\n".join(
+        "Filler paragraph %d with enough text to scroll." % i for i in range(120))
+        + "\n\n    x = 1\n")
+    try:
+        pos = next(k for k, row in enumerate(app.rows) if row[1] == "x = 1")
+        app.select_row(app.rows[pos][0])
+        app.preview.yview_moveto(0.6)
+        app.update()
+        top_line = int(app.preview.index("@0,0").split(".")[0])
+        anchor = app.display_rows[top_line - 1]
+        app._set_selected_block_language("bash")  # indented MD: session path
+        app.update()
+        top_line = int(app.preview.index("@0,0").split(".")[0])
+        assert app.display_rows[top_line - 1] == anchor
+    finally:
+        app.destroy()
 
 
 def test_session_override_changes_scan_language_and_label(tmp_path):

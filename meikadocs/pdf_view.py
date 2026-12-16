@@ -268,13 +268,30 @@ class PdfViewMixin:
         return True
 
     def _on_preview_double(self, event):
-        if not self.pdf_view:
+        try:
+            line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+        except Exception:
             return None
-        line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
-        if 1 <= line <= len(self.display_rows):
-            idx = self.display_rows[line - 1]
+        if not (1 <= line <= len(self.display_rows)):
+            return None
+        idx = self.display_rows[line - 1]
+        if self.pdf_view:
             if self._pdf_item_at(idx) is not None:
                 self._load_pdf_block(idx)
+                return "break"
+            return None
+        # DOCX: double-click toggles folding for the clicked block
+        # (single click always selects — see on_preview_click).
+        if self.fold_var.get() and idx in self.code_flags:
+            found = self._code_block_start_for(idx)
+            if found:
+                anchor = found[0]
+                if not self._toggle_fold_block(anchor):
+                    if anchor in self.expanded_blocks:
+                        self.expanded_blocks.discard(anchor)
+                    else:
+                        self.expanded_blocks.add(anchor)
+                    self._rebuild_preview_keeping_view(anchor=anchor)
                 return "break"
         return None
 

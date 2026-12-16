@@ -800,7 +800,8 @@ def load(path, parts=None):
 
 
 # Every package part the read-only analysis (read_document + detector) can touch.
-_READ_PARTS = ("word/document.xml", "word/styles.xml", "word/numbering.xml")
+_READ_PARTS = ("word/document.xml", "word/styles.xml", "word/numbering.xml",
+               "word/theme/theme1.xml")
 
 
 _COMPRESSED_EXTS = {
@@ -1080,26 +1081,79 @@ def save_current(path):
     save(path, infos, data)
 
 
+THEME_PART = "word/theme/theme1.xml"
+
+
+def _theme_fonts(data):
+    """Theme latin typefaces keyed by theme-font slot name (major/minor × script)."""
+    raw = data.get(THEME_PART) if data else None
+    if not raw:
+        return {}
+    try:
+        root = etree.fromstring(raw)
+    except Exception:
+        return {}
+    a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    scheme = root.find(".//%sfontScheme" % a)
+    if scheme is None:
+        return {}
+    out = {}
+    for slot, tag in (("major", "majorFont"), ("minor", "minorFont")):
+        latin = scheme.find("%s%s/%slatin" % (a, tag, a))
+        typeface = latin.get("typeface") if latin is not None else None
+        if typeface:
+            for suffix in ("Ascii", "HAnsi", "EastAsia", "Cs"):
+                out[slot + suffix] = typeface
+    return out
+
+
 def read_style_fonts(data, root=None):
-    """Map styleId -> (font name, size in half-points) from styles.xml."""
+    """Map styleId -> (font name, size in half-points) from styles.xml.
+
+    Fonts/sizes inherit through `w:basedOn` chains; theme font references
+    (`w:asciiTheme="majorHAnsi"` etc.) resolve via theme1.xml when present."""
     if root is None:
+        if STYLES_PART not in data:
+            return {}
         root = etree.fromstring(data[STYLES_PART])
-    result = {}
+    theme_fonts = _theme_fonts(data)
+    raw = {}
     for style in root.iter(qn("w:style")):
         sid = style.get(qn("w:styleId"))
         if not sid:
             continue
+        based_on = style.find(qn("w:basedOn"))
+        base = based_on.get(qn("w:val")) if based_on is not None else None
         rpr = style.find(qn("w:rPr"))
         font, size = None, None
         if rpr is not None:
             fonts = rpr.find(qn("w:rFonts"))
             if fonts is not None:
-                font = fonts.get(qn("w:ascii")) or fonts.get(qn("w:hAnsi"))
+                # OOXML: a theme attribute supersedes the direct font for
+                # the same script; direct fonts remain the fallback.
+                font = (theme_fonts.get(fonts.get(qn("w:asciiTheme")))
+                        or fonts.get(qn("w:ascii"))
+                        or theme_fonts.get(fonts.get(qn("w:hAnsiTheme")))
+                        or fonts.get(qn("w:hAnsi"))
+                        or theme_fonts.get(fonts.get(qn("w:eastAsiaTheme")))
+                        or theme_fonts.get(fonts.get(qn("w:csTheme"))))
             sz = rpr.find(qn("w:sz"))
             if sz is not None and sz.get(qn("w:val")):
                 size = int(sz.get(qn("w:val")))
-        result[sid] = (font, size)
-    return result
+        raw[sid] = (font, size, base)
+    resolved = {}
+
+    def _resolve(sid, seen=()):
+        if sid in resolved:
+            return resolved[sid]
+        font, size, base = raw.get(sid, (None, None, None))
+        bfont = bsize = None
+        if base and base in raw and base not in seen:
+            bfont, bsize = _resolve(base, seen + (sid,))
+        resolved[sid] = (font or bfont, size if size is not None else bsize)
+        return resolved[sid]
+
+    return {sid: _resolve(sid) for sid in raw}
 
 
 MONO_FONT_HINTS = ("mono", "courier", "consol", "menlo", "monaco", "fira", "jetbrains",
@@ -2559,7 +2613,7 @@ _LANG_BOOKMARK_PREFIX = "_MeikaDocsLang_"
 def _parse_lang_bookmark(name):
     if not name or not name.startswith(_LANG_BOOKMARK_PREFIX):
         return None
-    token = re.sub(r"_copy\d*$", "", name[len(_LANG_BOOKMARK_PREFIX):])
+    token = re.sub(r"(_copy\d*)+$", "", name[len(_LANG_BOOKMARK_PREFIX):])
     if token == "objective_c":
         token = "objective-c"
     return token if token in LANGUAGES else None
@@ -2592,9 +2646,20 @@ def _insert_lang_bookmark(root, para, language):
     used = {int(el.get(qn("w:id"))) for el in root.iter(qn("w:bookmarkStart"))
             if (el.get(qn("w:id")) or "").isdigit()}
     new_id = str(max(used, default=-1) + 1)
+    # Bookmark names must be unique document-wide (Word keeps only the last
+    # of a repeated name); allocate _copyN suffixes the parser strips.
+    existing = {el.get(qn("w:name")) for el in root.iter(qn("w:bookmarkStart"))}
+    base_name = _LANG_BOOKMARK_PREFIX + language.replace("-", "_")
+    name = base_name
+    if name in existing:
+        name = base_name + "_copy"
+        suffix = 2
+        while name in existing:
+            name = "%s_copy%d" % (base_name, suffix)
+            suffix += 1
     start_el = etree.Element(qn("w:bookmarkStart"))
     start_el.set(qn("w:id"), new_id)
-    start_el.set(qn("w:name"), _LANG_BOOKMARK_PREFIX + language.replace("-", "_"))
+    start_el.set(qn("w:name"), name)
     end_el = etree.Element(qn("w:bookmarkEnd"))
     end_el.set(qn("w:id"), new_id)
     pos = 1 if len(para) and para[0].tag == qn("w:pPr") else 0
@@ -2616,6 +2681,14 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     rows = []
     para_info = {}
     code_flags = set()
+    try:
+        # Build the detector context once: its style-font resolution
+        # (styles.xml parse) serves both para_info below and detection.
+        detect_ctx = _build_detect_context(data, body)
+        style_fonts = detect_ctx.style_fonts or {}
+    except Exception:
+        detect_ctx = None
+        style_fonts = {}
     for i, el in enumerate(body):
         if el.tag == qn("w:p"):
             image = any(a.endswith("}embed")
@@ -2646,6 +2719,12 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
             marker = _paragraph_block_language(el)
             if marker:
                 para_info[i]["block_language"] = marker
+            if style:
+                sfont, ssize = style_fonts.get(style, (None, None))
+                if sfont:
+                    para_info[i]["style_font"] = sfont
+                if ssize:
+                    para_info[i]["style_size"] = ssize // 2
         elif el.tag == qn("w:tbl"):
             listing = _table_listing(body, i)
             if listing and guess_language(listing) != "text":
@@ -2657,7 +2736,8 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
             rows.append((i, "<%s>" % etree.QName(el).localname, False))
     _assign_page_numbers(body, para_info)
     ranges, noise, members, scores = detect_code_block_ranges(
-        data, manual_code=manual_code, manual_not_code=manual_not_code, root=root)
+        data, context=detect_ctx, manual_code=manual_code,
+        manual_not_code=manual_not_code, root=root)
     code_flags = set(members)
     if detection is not None:
         detection.update(ranges=ranges, noise=set(noise), scores=scores)
@@ -2694,6 +2774,7 @@ def _insert_code_lines(body, index, lines, colors, font, size, fill, indent,
         limit = list(body).index(sect_pr) if sect_pr is not None else len(body)
         at = max(0, min(start + offset, limit))
         body.insert(at, make_paragraph(line, colors, font, size, fill, indent))
+    return start
 
 
 def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-like)",
@@ -2717,8 +2798,11 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
     # insertion index is clamped to before any body-level sectPr (item 6)
 
     lines = tokenize_lines(code, language)
-    _insert_code_lines(body, after_index, lines, colors, font, size, fill, indent,
-                       position)
+    start = _insert_code_lines(body, after_index, lines, colors, font, size, fill, indent,
+                               position)
+    if lines and language in LANGUAGES and language != "text":
+        # the pane language is an explicit choice: persist it on the block
+        _insert_lang_bookmark(root, body[start], language)
 
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
@@ -2765,8 +2849,11 @@ def code_block_text(data, start, count, skip_indexes=()):
 
 def replace_code_block(docx_path, start, count, code, out=None,
                        theme="Editor (Geany-like)", font="Consolas", size=20,
-                       fill="F7F7F7", indent=360, backup=True, timestamped=True, language="python"):
-    """Replace an existing highlighted code block with new highlighted code."""
+                       fill="F7F7F7", indent=360, backup=True, timestamped=True, language=None):
+    """Replace an existing highlighted code block with new highlighted code.
+
+    An explicit `language` wins the block marker; omitting it tokenizes as
+    Python (legacy default) and preserves any existing marker."""
     colors = THEMES.get(theme, {})
     infos, data = load(docx_path)
     root = etree.fromstring(data["word/document.xml"])
@@ -2778,12 +2865,22 @@ def replace_code_block(docx_path, start, count, code, out=None,
     for i in range(start, start + count):
         if body[i].tag != qn("w:p"):
             raise ValueError("Code block contains a non-paragraph element")
+    marker = next((m for m in (_paragraph_block_language(body[start + k])
+                               for k in range(count)) if m), None)
     for _ in range(count):
         body.remove(body[start])
 
-    lines = tokenize_lines(code, language)
-    _insert_code_lines(body, start - 1 if start > 0 else -1, lines,
-                       colors, font, size, fill, indent)
+    lines = tokenize_lines(code, language or "python")
+    new_start = _insert_code_lines(body, start - 1 if start > 0 else -1, lines,
+                                   colors, font, size, fill, indent)
+    if language is None:
+        chosen = marker
+    elif language in LANGUAGES and language != "text":
+        chosen = language
+    else:
+        chosen = None
+    if lines and chosen:
+        _insert_lang_bookmark(root, body[new_start], chosen)
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
@@ -3052,6 +3149,9 @@ def set_block_language(docx_path, index, language, out=None, backup=True, timest
     para = body[index]
     if para.tag != qn("w:p"):
         raise ValueError("Selected element is not a text paragraph")
+    if _paragraph_block_language(para) == language and (
+            out is None or os.path.abspath(out) == os.path.abspath(docx_path)):
+        return None  # already the chosen state in-place: no rewrite, no backup churn
     _remove_lang_bookmarks(para)
     if language:
         _insert_lang_bookmark(root, para, language)

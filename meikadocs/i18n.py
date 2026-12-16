@@ -570,7 +570,8 @@ _ID = {
     's. Heading 4 = 13 pt)',
     'Where the code in the box came from': 'Asal kode di kotak',
     'Word document': 'Dokumen Word',
-    '[%s] CODE BLOCK · %d lines (%sclick to expand)\n': '[%s] BLOK KODE · %d baris (%sklik untuk memperluas)\n',
+    '[%s] CODE BLOCK · %d lines (%sdouble-click to expand)\n': '[%s] BLOK KODE '
+    '· %d baris (%sklik dua kali untuk memperluas)\n',
     '[IMAGE]': '[GAMBAR]',
     '[TABLE]': '[TABEL]',
     'likely, ': 'kemungkinan, ',
@@ -666,13 +667,15 @@ _ID = {
     'Block language marker cleared '
     '(use Save to keep it in the file).': 'Penanda bahasa blok dihapus '
     '(gunakan Simpan agar tetap di berkas).',
-    'CODE BLOCK · %d lines (likely, click to expand)\n': 'BLOK KODE · %d baris (kemungkinan, klik untuk membuka)\n',
+    'CODE BLOCK · %d lines (likely, double-click to expand)\n': 'BLOK KODE '
+    '· %d baris (kemungkinan, klik dua kali untuk membuka)\n',
     'The file changed on disk since you opened it. Overwrite the on-disk '
     'version with your working copy? (No reloads the on-disk version, '
     'discarding working-copy edits.)': 'Berkas berubah di disk sejak Anda '
     'membukanya. Timpa versi di disk dengan salinan kerja Anda? (Tidak '
     'memuat ulang versi di disk, membuang edit salinan kerja.)',
     'Save cancelled.': 'Penyimpanan dibatalkan.',
+    'Block language key:': 'Tombol bahasa blok:',
     'This file appears open in LibreOffice or Word (%s). Continue anyway?':
     'Berkas ini tampaknya terbuka di LibreOffice atau Word (%s). '
     'Lanjutkan?',
@@ -1122,7 +1125,7 @@ _ZH = {
     'e.g. Heading 4 = 13 pt)': '使用文档 Heading 样式的字体和字号（例如 Heading 4 = 13 磅）',
     'Where the code in the box came from': '代码框中代码的来源',
     'Word document': 'Word 文档',
-    '[%s] CODE BLOCK · %d lines (%sclick to expand)\n': '[%s] 代码块 · 共 %d 行（%s单击展开）\n',
+    '[%s] CODE BLOCK · %d lines (%sdouble-click to expand)\n': '[%s] 代码块 · 共 %d 行（%s双击展开）\n',
     '[IMAGE]': '[图像]',
     '[TABLE]': '[表格]',
     'likely, ': '疑似，',
@@ -1203,13 +1206,14 @@ _ZH = {
     'Block language override cleared.': '已清除代码块语言覆盖。',
     'Block language saved in the document (use Save to keep it in the file).': '代码块语言已保存到文档中（请使用“保存”保留到文件）。',
     'Block language marker cleared (use Save to keep it in the file).': '代码块语言标记已清除（请使用“保存”保留到文件）。',
-    'CODE BLOCK · %d lines (likely, click to expand)\n': '代码块 · %d 行（可能是代码，点击展开）\n',
+    'CODE BLOCK · %d lines (likely, double-click to expand)\n': '代码块 · %d 行（可能是代码，双击展开）\n',
     'The file changed on disk since you opened it. Overwrite the on-disk '
     'version with your working copy? (No reloads the on-disk version, '
     'discarding working-copy edits.)': '文件自打开以来已在磁盘上更改。'
     '要使用工作副本覆盖磁盘上的版本吗？（选择“否”将重新加载磁盘版本，'
     '并放弃工作副本的编辑。）',
     'Save cancelled.': '已取消保存。',
+    'Block language key:': '代码块语言快捷键：',
     'This file appears open in LibreOffice or Word (%s). Continue anyway?':
     '此文件似乎已在 LibreOffice 或 Word 中打开（%s）。仍要继续吗？',
 }

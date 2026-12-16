@@ -247,6 +247,64 @@ def test_rendered_pages_apply_asynchronously(tmp_path, monkeypatch):
         app.destroy()
 
 
+def _deep_app(tmp_path):
+    app = _docx_with_code(tmp_path)
+    engine.insert_text(app.doc_var.get(),
+                       "\n".join("Filler %d." % i for i in range(120)),
+                       len(app.rows) - 1, backup=False)
+    app._open_document(app.doc_var.get())
+    app.update()
+    return app
+
+
+def _top_idx(app):
+    line = int(app.preview.index("@0,0").split(".")[0])
+    return app.display_rows[line - 1]
+
+
+def test_async_rendered_poll_keeps_scroll_position(tmp_path, monkeypatch):
+    import time
+
+    app = _deep_app(tmp_path)
+    try:
+        def slow(path, rows_arg=None):
+            time.sleep(0.4)
+            return {rows_arg[0][0]: 1}
+
+        monkeypatch.setattr(engine, "rendered_page_numbers", slow)
+        monkeypatch.setattr(engine, "find_libreoffice", lambda: "soffice")
+        app.show_page_numbers_var.set(True)
+        app._start_rendered_pages(app._current_document_path())
+        app.preview.yview_moveto(0.6)
+        app.update()
+        anchor = _top_idx(app)
+        assert anchor > 50, anchor
+        deadline = time.time() + 6
+        while time.time() < deadline and not getattr(app, "_rendered_pages_cache", None):
+            app.update()
+            time.sleep(0.05)
+        assert getattr(app, "_rendered_pages_cache", None), "poll never applied"
+        app.update()
+        assert _top_idx(app) == anchor
+    finally:
+        app.destroy()
+
+
+def test_page_numbers_toggle_keeps_scroll_position(tmp_path):
+    app = _deep_app(tmp_path)
+    try:
+        app.preview.yview_moveto(0.6)
+        app.update()
+        anchor = _top_idx(app)
+        assert anchor > 50, anchor
+        app.show_page_numbers_var.set(True)
+        app._on_page_numbers_toggled()
+        app.update()
+        assert _top_idx(app) == anchor
+    finally:
+        app.destroy()
+
+
 def test_preview_page_badge_follows_setting(tmp_path):
     app = _docx_with_code(tmp_path)
     try:

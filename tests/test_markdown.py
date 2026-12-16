@@ -71,6 +71,64 @@ def test_unfenced_blocks_guess_like_docx():
     assert [i["language"] for i in bash if i["kind"] == "code"] == ["bash"]
 
 
+def test_set_fence_language_rewrites_info_string(tmp_path):
+    md = tmp_path / "note.md"
+    md.write_text("# T\n\n```python\nx = 1\n```\n\n    indented = 2\n", encoding="utf-8")
+    items = md_code.parse_markdown(md.read_text(encoding="utf-8"))
+    code = [i for i in items if i["kind"] == "code"]
+    fenced, indented = code[0], code[1]
+    assert fenced.get("fenced") is True
+    assert indented.get("fenced") in (False, None)
+    assert md_code.set_fence_language(str(md), fenced, "bash") is True
+    assert md.read_text(encoding="utf-8").split("\n")[2] == "```bash"
+    assert md_code.set_fence_language(str(md), fenced, None) is True
+    assert md.read_text(encoding="utf-8").split("\n")[2] == "```"
+    before = md.read_text(encoding="utf-8")
+    assert md_code.set_fence_language(str(md), indented, "bash") is False
+    assert md.read_text(encoding="utf-8") == before
+
+
+def test_set_fence_language_noop_and_crlf_preserved(tmp_path):
+    md = tmp_path / "crlf.md"
+    md.write_bytes(b"# T\r\n\r\n```python\r\nx = 1\r\n```\r\n")
+    items = md_code.parse_markdown(md.read_bytes().decode("utf-8"))
+    code = [i for i in items if i["kind"] == "code"][0]
+    assert md_code.set_fence_language(str(md), code, "python") is True
+    assert md.read_bytes() == b"# T\r\n\r\n```python\r\nx = 1\r\n```\r\n"  # unchanged
+    assert md_code.set_fence_language(str(md), code, "bash") is True
+    data = md.read_bytes()
+    assert b"```bash\r\n" in data and data.count(b"\r\n") == 5
+
+
+def test_set_fence_language_rejects_non_utf8_without_corruption(tmp_path):
+    import pytest
+
+    md = tmp_path / "latin.md"
+    raw = b"# Caf\xe9\n\n```python\nx = 1\n```\n"  # Latin-1 byte, invalid UTF-8
+    md.write_bytes(raw)
+    items = md_code.parse_markdown(raw.decode("utf-8", errors="replace"))
+    code = [i for i in items if i["kind"] == "code"][0]
+    with pytest.raises(UnicodeDecodeError):
+        md_code.set_fence_language(str(md), code, "bash")
+    assert md.read_bytes() == raw
+
+
+def test_set_fence_language_preserves_mode_and_symlink(tmp_path):
+    import os
+
+    real = tmp_path / "real.md"
+    real.write_text("# T\n\n```python\nx = 1\n```\n", encoding="utf-8")
+    os.chmod(real, 0o640)
+    link = tmp_path / "link.md"
+    os.symlink(real, link)
+    items = md_code.parse_markdown(real.read_text(encoding="utf-8"))
+    code = [i for i in items if i["kind"] == "code"][0]
+    assert md_code.set_fence_language(str(link), code, "bash") is True
+    assert link.is_symlink()
+    assert "```bash" in real.read_text(encoding="utf-8")
+    assert os.stat(real).st_mode & 0o777 == 0o640
+
+
 def test_indented_text_inside_a_list_is_not_code():
     items = md_code.parse_markdown("- one\n\n    still the list item\n\nAfter.\n")
     assert not [i for i in items if i["kind"] == "code"]

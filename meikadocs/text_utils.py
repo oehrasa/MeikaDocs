@@ -21,6 +21,7 @@ KEYBIND_DEFAULTS = {
     "edit_mode": "<Control-Shift-E>",
     "page_number": "<Control-Shift-P>",
     "fold": "",
+    "block_language": "<Control-Shift-L>",
 }
 _RESERVED_KEYBINDS = {
     "<control-s>", "<control-z>", "<control-y>", "<control-c>",

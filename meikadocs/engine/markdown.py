@@ -10,7 +10,10 @@ Supported: fenced blocks (``` and ~~~, any length >= 3, closing fence must match
 YAML front matter (skipped), and plain paragraphs. Inline markup is flattened for display.
 """
 import ast
+import os
 import re
+import shutil
+import tempfile
 
 _FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
 _ATX = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+\s*)?$")
@@ -78,7 +81,7 @@ def _strip_front_matter(lines):
     return 0
 
 
-def _block(lines, start, language_info):
+def _block(lines, start, language_info, fenced=False):
     """A code item from `lines` (already dedented) beginning at 1-based line `start`."""
     text = "\n".join(lines)
     language = _language(language_info, text)
@@ -92,6 +95,7 @@ def _block(lines, start, language_info):
             parses = False
     end = start + len(lines) - 1
     return {"kind": "code", "text": text, "language": language, "first_line": first, "parses": parses,
+            "fenced": fenced,
             "line_start": start, "line_end": end, "page": 0,
             "page_start": start - 1, "page_end": end - 1}
 
@@ -178,10 +182,10 @@ def _consume_fenced(lines, i, fence, offset, depth):
     while body and not body[-1].strip():
         body.pop()
     if body:
-        item = _block(body, start, info)
+        item = _block(body, start, info, fenced=True)
     else:                                  # an empty fenced block is still a block
         item = {"kind": "code", "text": "", "language": _language(info, ""),
-                "first_line": "", "parses": None, "line_start": start,
+                "first_line": "", "parses": None, "fenced": True, "line_start": start,
                 "line_end": start - 1, "page": 0,
                 "page_start": start - 1, "page_end": start - 2}
     return item, j + 1                       # past the closing fence (unclosed runs to the end)
@@ -314,6 +318,77 @@ def extract_markdown_items(path):
     """The whole Markdown file as an ordered list for the preview (prose, headings, code blocks)."""
     with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         return parse_markdown(fh.read())
+
+
+def _fence_line(lines, item):
+    """(index, match, line) of the item's opening fence, or (None, None, None)."""
+    if not item or not item.get("fenced"):
+        return None, None, None
+    fence_idx = item["line_start"] - 2  # 0-based line of the opening fence
+    if not 0 <= fence_idx < len(lines):
+        return None, None, None
+    match = re.search(r"(`{3,}|~{3,})", lines[fence_idx])
+    if not match:
+        return None, None, None
+    return fence_idx, match, lines[fence_idx]
+
+
+def fence_info_word(path, item):
+    """Current info-string word of a fenced item in `path` ('' when bare),
+    or None when the item is not fenced / cannot be located."""
+    if not item or not item.get("fenced"):
+        return None
+    with open(path, "r", encoding="utf-8", errors="replace", newline="") as fh:
+        lines = fh.read().split("\n")
+    _idx, match, line = _fence_line(lines, item)
+    if match is None:
+        return None
+    rest = line[match.end():].strip()
+    return rest.split()[0] if rest.split() else ""
+
+
+def set_fence_language(path, item, language):
+    """Rewrite a fenced block's info string in the file at `path`.
+
+    `language` None clears it to a bare fence. Indented (fenceless) items
+    have nowhere to store a language: returns False and leaves the file
+    untouched. Already-equal info strings are a no-op (file untouched).
+    Line endings (CRLF/LF) and a BOM are preserved. Writes atomically."""
+    if not item or not item.get("fenced"):
+        return False
+    if language is not None and not re.fullmatch(r"[A-Za-z0-9_+-]+", language or ""):
+        raise ValueError("Invalid fence language: %r" % (language,))
+    # Strict decoding: rewriting with errors="replace" would silently
+    # corrupt unrelated non-UTF-8 content (e.g. Latin-1 accents).
+    with open(path, "r", encoding="utf-8", newline="") as fh:
+        lines = fh.read().split("\n")
+    fence_idx, match, line = _fence_line(lines, item)
+    if match is None:
+        return False
+    rest = line[match.end():].strip()
+    current = rest.split()[0] if rest.split() else ""
+    if current == (language or ""):
+        return True  # already stored: no rewrite, no churn
+    crlf = line.endswith("\r")
+    lines[fence_idx] = line[:match.start()] + match.group(1) + (language or "") + ("\r" if crlf else "")
+    # Write through symlinks and keep the target's permission bits
+    # (mkstemp alone would replace the link with a private regular file).
+    target = os.path.realpath(path)
+    folder = os.path.dirname(target) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".meikadocs-", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write("\n".join(lines))
+        try:
+            shutil.copymode(target, tmp)
+        except OSError:
+            pass
+        os.replace(tmp, target)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return True
 
 
 def extract_markdown_code(path):

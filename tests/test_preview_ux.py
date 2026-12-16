@@ -209,6 +209,201 @@ def test_folded_likely_text_block_has_no_text_language_label(tmp_path, monkeypat
         app.destroy()
 
 
+def _click_line(app, text):
+    line = next(k for k, idx in enumerate(app.display_rows, 1)
+                if app.para_info.get(idx, {}).get("text") == text)
+    box = app.preview.bbox("%d.0" % line)
+    assert box, "line %r has no bbox" % text
+    app.preview.event_generate("<Button-1>", x=box[0] + 30, y=box[1] + box[3] // 2)
+    app.update()
+    return line, box
+
+
+def _double_click_line(app, text):
+    # Tk refuses synthetic <Double-Button-1> generation; invoke the same
+    # handler the binding dispatches to, with real widget coordinates.
+    from types import SimpleNamespace
+
+    line = next(k for k, idx in enumerate(app.display_rows, 1)
+                if app.para_info.get(idx, {}).get("text") == text)
+    box = app.preview.bbox("%d.0" % line)
+    assert box, "line %r has no bbox" % text
+    app._on_preview_double(SimpleNamespace(x=box[0] + 30, y=box[1] + box[3] // 2))
+    app.update()
+    return line, box
+
+
+def test_single_click_expanded_first_line_selects_without_collapsing(tmp_path):
+    app = _fold_doc_app(tmp_path)
+    try:
+        first_code = next(t for _i, t, _im in app.rows if t.strip().startswith("x0 ="))
+        _double_click_line(app, first_code)  # expand via double-click
+        app.update()
+        assert app.expanded_blocks
+        _click_line(app, first_code)  # single click on the first code line
+        app.update()
+        assert app.expanded_blocks, "single click collapsed the block"
+        start = next(i for i, t, _im in app.rows if t == first_code)
+        assert app.selected == start
+    finally:
+        app.destroy()
+
+
+def _fold_doc_app(tmp_path):
+    app = ready_app(tmp_path)
+    doc = make_docx(tmp_path / "foldpx.docx")
+    for text in ("Filler one.", "Filler two.", "Filler three."):
+        n = len(engine.read_document(str(doc))[0])
+        engine.insert_text(str(doc), text, n - 1, backup=False)
+    engine.insert_code(str(doc), "\n".join("    x%d = %d" % (i, i) for i in range(30)) + "\n",
+                       6, backup=False, language="python")
+    engine.insert_text(str(doc), "\n".join("Tail line %d." % i for i in range(80)),
+                       100, backup=False)
+    app.doc_var.set(str(doc))
+    app.refresh()
+    app.update()
+    app.fold_var.set(True)
+    app._on_fold_changed()
+    app.update()
+    return app
+
+
+def test_fold_expand_writes_gutter_numbers(tmp_path):
+    app = _fold_doc_app(tmp_path)
+    try:
+        first_code = next(t for _i, t, _im in app.rows if t.strip().startswith("x0 ="))
+        _double_click_line(app, first_code)  # expand
+        app.update()
+        start_line = next(k for k, idx in enumerate(app.display_rows, 1)
+                          if app.para_info.get(idx, {}).get("text") == first_code)
+        for off in range(3):
+            line_no = start_line + off
+            idx = app.display_rows[line_no - 1]
+            text = app.preview.get("%d.0" % line_no, "%d.end" % line_no)
+            assert text.startswith("%4d" % idx), (line_no, text)
+    finally:
+        app.destroy()
+
+
+def test_fold_expand_without_highlight_still_shows_code(tmp_path):
+    app = _fold_doc_app(tmp_path)
+    try:
+        app.preview_highlight_var.set(False)
+        app._on_fold_changed()
+        app.update()
+        first_code = next(t for _i, t, _im in app.rows if t.strip().startswith("x0 ="))
+        _double_click_line(app, first_code)  # expand with highlighting off
+        app.update()
+        text = app.preview.get("1.0", "end-1c")
+        assert "x0 = 0" in text and "x29 = 29" in text
+    finally:
+        app.destroy()
+
+
+def test_fold_expand_preserves_selection_and_insert_mark(tmp_path):
+    app = _fold_doc_app(tmp_path)
+    try:
+        first_code = next(t for _i, t, _im in app.rows if t.strip().startswith("x0 ="))
+        # selection + insert mark on a line ABOVE the block
+        above_line = next(k for k, idx in enumerate(app.display_rows, 1)
+                          if app.para_info.get(idx, {}).get("text") == "Filler one.")
+        app.preview.mark_set("insert", "%d.2" % above_line)
+        app.preview.tag_add("sel", "%d.0" % above_line, "%d.end" % above_line)
+        _double_click_line(app, first_code)  # expand via the folded label
+        app.update()
+        assert app.preview.index("insert") == "%d.2" % above_line
+        sel = [str(s) for s in app.preview.tag_ranges("sel")]
+        assert sel and sel[0].startswith("%d." % above_line), sel
+        assert "Filler one." in app.preview.get("sel.first", "sel.last")
+    finally:
+        app.destroy()
+
+
+def test_fold_collapse_preserves_selection_below(tmp_path):
+    app = _fold_doc_app(tmp_path)
+    try:
+        first_code = next(t for _i, t, _im in app.rows if t.strip().startswith("x0 ="))
+        _double_click_line(app, first_code)  # expand
+        app.update()
+        assert app.expanded_blocks
+        # selection on the line right after the block, insert mark above it
+        sel_line = next(k for k, idx in enumerate(app.display_rows, 1)
+                        if app.para_info.get(idx, {}).get("text", "").startswith("Tail line 0"))
+        app.preview.mark_set("insert", "%d.2" % sel_line)
+        app.preview.tag_add("sel", "%d.0" % sel_line, "%d.end" % sel_line)
+        _double_click_line(app, first_code)  # collapse via double-click
+        app.update()
+        assert not app.expanded_blocks
+        assert "Tail line 0." in app.preview.get("sel.first", "sel.last")
+        assert app.preview.index("insert").startswith("%d." % (sel_line - 29))
+    finally:
+        app.destroy()
+
+
+def test_fold_expand_collapse_keeps_block_pixel_exact(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        doc = make_docx(tmp_path / "foldpx.docx")
+        for text in ("Filler one.", "Filler two.", "Filler three."):
+            engine.insert_text(str(doc), text, len(engine.read_document(str(doc))[0]) - 1,
+                               backup=False)
+        engine.insert_code(str(doc), "\n".join("    x%d = %d" % (i, i) for i in range(30)) + "\n",
+                           6, backup=False, language="python")
+        engine.insert_text(str(doc), "\n".join("Tail line %d." % i for i in range(80)),
+                           100, backup=False)
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        first_code = next(t for _i, t, _im in app.rows if t.strip().startswith("x0 ="))
+        _line, box = _double_click_line(app, first_code)  # expands the folded block
+        app.update()
+        box_after = app.preview.bbox("%d.0" % _line)
+        assert box_after, "expanded block start has no bbox"
+        assert abs(box_after[1] - box[1]) <= 2, (box, box_after)
+        # collapse it again by double-clicking its first code line: pixel-exact
+        _line2, box2 = _double_click_line(app, first_code)
+        app.update()
+        folded_starts = set(app.folded_rows.values())
+        assert folded_starts, "block did not collapse"
+        end_line = next(k for k, idx in enumerate(app.display_rows, 1)
+                        if idx in folded_starts)
+        box_end = app.preview.bbox("%d.0" % end_line)
+        assert box_end, "collapsed label has no bbox"
+        assert abs(box_end[1] - box2[1]) <= 2, (box2, box_end)
+    finally:
+        app.destroy()
+
+
+def test_scroll_line_to_y_is_pixel_exact(tmp_path):
+    from helpers import engine as _engine
+
+    app = _docx_with_code(tmp_path)
+    try:
+        _engine.insert_text(app.doc_var.get(),
+                            "\n".join("Filler line %d" % i for i in range(200)),
+                            len(app.rows) - 1, backup=False)
+        app._open_document(app.doc_var.get())
+        app.update()
+        for fraction in (0.23, 0.37, 0.51, 0.73):
+            app.preview.yview_moveto(fraction)
+            app.update()
+            line = int(app.preview.index("@0,40").split(".")[0])
+            box = app.preview.bbox("%d.0" % line)
+            assert box, "probe line has no bbox"
+            app.preview.yview_moveto(0.0)
+            app.update()
+            app._scroll_line_to_y(app.preview, line, box[1])
+            app.update()
+            box_after = app.preview.bbox("%d.0" % line)
+            assert box_after, "restored line has no bbox"
+            assert abs(box_after[1] - box[1]) <= 2, (fraction, box, box_after)
+    finally:
+        app.destroy()
+
+
 def test_fold_toggle_keeps_top_paragraph(tmp_path):
     from helpers import engine as _engine
 

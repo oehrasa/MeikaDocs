@@ -570,9 +570,46 @@ class PreviewMixin:
             return
         start_idx, first_line = found
         if self.pdf_view:
-            # Markdown/PDF source views are session-only (no marker storage).
+            from meikadocs.settings import is_markdown_path
+
+            if is_markdown_path(self.pdf_view["path"]) and getattr(self, "_md_work_path", None):
+                # Fenced Markdown blocks persist the choice in the fence tag
+                # itself (working copy; Save keeps it in the file).
+                from meikadocs.engine import markdown as md_engine
+
+                owner = self.pdf_view.get("owner") or {}
+                item = owner.get(start_idx)
+                if item is not None and item.get("fenced"):
+                    work = self._md_work_path
+                    try:
+                        if md_engine.fence_info_word(work, item) == (language or ""):
+                            self.status.set(i18n._(
+                                'Block language saved in the document (use Save to keep it in the file).')
+                                if language else i18n._(
+                                'Block language marker cleared (use Save to keep it in the file).'))
+                            return
+                        self._record_history(work, "set block language")
+                        written = md_engine.set_fence_language(work, item, language)
+                    except Exception as exc:
+                        messagebox.showerror(i18n._('Set block language'), str(exc))
+                        return
+                    if written:
+                        self._lang_overrides().pop(start_idx, None)
+                        self._scan_cache = None
+                        self._reload_md_source()
+                        self.update()
+                        if any(row[0] == start_idx for row in self.rows):
+                            self.select_row(start_idx)
+                        if language:
+                            self.status.set(i18n._(
+                                'Block language saved in the document (use Save to keep it in the file).'))
+                        else:
+                            self.status.set(i18n._(
+                                'Block language marker cleared (use Save to keep it in the file).'))
+                        return
+            # PDF sources and indented Markdown blocks are session-only.
             self._set_block_language_override(start_idx, language, first_line)
-            self.rebuild_preview()
+            self._rebuild_preview_preserving_top()
             if language:
                 self.status.set(i18n._('Block language set to %s for this session.') % language)
             else:
@@ -581,6 +618,12 @@ class PreviewMixin:
         source = self._current_document_path()
         if not source or not os.path.isfile(source):
             self.status.set(i18n._('Choose a valid Word document first.'))
+            return
+        if language == (getattr(self, "para_info", {}) or {}).get(start_idx, {}).get("block_language") \
+                and start_idx not in self._lang_overrides():
+            self.status.set(i18n._('Block language saved in the document (use Save to keep it in the file).')
+                            if language else
+                            i18n._('Block language marker cleared (use Save to keep it in the file).'))
             return
         selected_before = self.selected
         try:
@@ -600,6 +643,50 @@ class PreviewMixin:
         else:
             self.status.set(i18n._('Block language marker cleared (use Save to keep it in the file).'))
 
+    def _fill_block_language_menu(self, menu, make_command):
+        """(Re)build a block-language menu; make_command(lang) -> callback."""
+        menu.delete(0, "end")
+        for language in LANGUAGES:
+            menu.add_command(label=language, command=make_command(language))
+        menu.add_separator()
+        menu.add_command(label=i18n._('Clear override'), command=make_command(None))
+
+    def _show_block_language_menu_at_caret(self):
+        """Keyboard entry point (keybind) for setting the block language."""
+        editing = bool(getattr(self, "preview_edit_var", None) is not None
+                       and self.preview_edit_var.get()
+                       and getattr(self, "_edit_snapshot", None) is not None)
+        if editing:
+            widget = self.preview_edit_text
+            try:
+                snap_pos = int(widget.index("insert").split(".")[0]) - 1
+            except Exception:
+                return "break"
+            block = next((b for b in getattr(self, "_edit_blocks", [])
+                          if b["lo"] <= snap_pos < b["hi"]), None)
+            if block is None:
+                self.status.set(i18n._('Select a line inside a code block first.'))
+                return "break"
+            make = lambda lang: (lambda p=snap_pos, l=lang: self._set_edit_block_language(l, p))
+        else:
+            widget = self.preview
+            if self.selected is None or not self._code_block_start_for(self.selected):
+                self.status.set(i18n._('Select a line inside a code block first.'))
+                return "break"
+            make = lambda lang: (lambda l=lang: self._set_selected_block_language(l))
+        menu = getattr(self, "caret_lang_menu", None)
+        if menu is None:
+            menu = self.caret_lang_menu = tk.Menu(self, tearoff=0)
+        self._fill_block_language_menu(menu, make)
+        box = widget.bbox("insert")
+        x = widget.winfo_rootx() + (box[0] if box else 0)
+        y = widget.winfo_rooty() + (box[1] + box[3] if box else 20)
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+        return "break"
+
     def _show_edit_lang_menu(self, event):
         menu = getattr(self, "edit_lang_menu", None)
         if menu is None:
@@ -608,13 +695,8 @@ class PreviewMixin:
             snap_pos = int(self.preview_edit_text.index("@%d,%d" % (event.x, event.y)).split(".")[0]) - 1
         except Exception:
             return
-        menu.delete(0, "end")
-        for language in LANGUAGES:
-            menu.add_command(label=language,
-                             command=lambda l=language, p=snap_pos: self._set_edit_block_language(l, p))
-        menu.add_separator()
-        menu.add_command(label=i18n._('Clear override'),
-                         command=lambda p=snap_pos: self._set_edit_block_language(None, p))
+        self._fill_block_language_menu(
+            menu, lambda lang: (lambda p=snap_pos, l=lang: self._set_edit_block_language(l, p)))
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -635,6 +717,12 @@ class PreviewMixin:
                 start_idx = self.rows[row_pos][0]
         if start_idx is not None:
             self._set_block_language_override(start_idx, language, entry["text"])
+        if self.pdf_view and entry.get("item") is not None and entry["item"].get("fenced") \
+                and getattr(self, "_md_work_path", None):
+            # Defer the fence write to commit: discarding the draft must
+            # leave the working copy untouched (see _commit_markdown_edit).
+            pending = self.__dict__.setdefault("_md_pending_fence", {})
+            pending[id(entry["item"])] = (entry["item"], language)
         if language:
             block["language"] = language
             block["lang_override"] = True
@@ -792,20 +880,20 @@ class PreviewMixin:
         if self._rendered_pages_key(self._current_document_path()) != key:
             return
         self._apply_page_map(result)
-        self.rebuild_preview()
+        self._rebuild_preview_preserving_top()
 
     def _on_page_numbers_toggled(self):
         if self.show_page_numbers_var.get() and not getattr(self, "pdf_view", None):
             self._start_rendered_pages(self._current_document_path())
-        self.rebuild_preview()
+        self._rebuild_preview_preserving_top()
 
     def _paragraph_font_tag(self, info):
         """Cached tag carrying the paragraph's document font (follow mode)."""
         mode = getattr(self, "preview_font_var", None)
         if mode is None or mode.get() != "follow":
             return None
-        font = info.get("font")
-        size = info.get("size")
+        font = info.get("font") or info.get("style_font")
+        size = info.get("size") or info.get("style_size")
         if not font and not size:
             return None
         bold = bool(info.get("bold")) or (info.get("style") or "").startswith("Heading")
@@ -841,12 +929,19 @@ class PreviewMixin:
         if tag is not None:
             self.preview.tag_add(tag, start_index, "end-1c")
 
-    def _insert_page_badge(self, info):
-        """Distinct [Page N] prefix when this paragraph starts a page."""
+    def _page_badge_text(self, info):
         pages_var = getattr(self, "show_page_numbers_var", None)
         if (pages_var is not None and pages_var.get()
                 and info.get("page_start") and info.get("page")):
-            self.preview.insert("end", "[Page %d]  " % info["page"], "pagebadge")
+            return "[Page %d]  " % info["page"]
+        return ""
+
+    def _insert_page_badge(self, info):
+        """Distinct [Page N] prefix when this paragraph starts a page."""
+        badge = self._page_badge_text(info)
+        if badge:
+            self.preview.insert("end", badge, "pagebadge")
+        return badge
 
     def _render_folded_block(self, idx, line_count, block_lang, block_language, likely_start,
                              add_prefix):
@@ -861,9 +956,9 @@ class PreviewMixin:
         self._insert_page_badge(self.para_info.get(idx, {}))
         if idx in likely_start and (lang or "text") == "text":
             # a merely likely block guessed as prose: don't claim a language
-            label = i18n._("CODE BLOCK · %d lines (likely, click to expand)\n") % line_count
+            label = i18n._("CODE BLOCK · %d lines (likely, double-click to expand)\n") % line_count
         else:
-            label = i18n._("[%s] CODE BLOCK · %d lines (%sclick to expand)\n") \
+            label = i18n._("[%s] CODE BLOCK · %d lines (%sdouble-click to expand)\n") \
                 % (lang or "text", line_count, i18n._("likely, ") if idx in likely_start else "")
         self.preview.insert("end", label, tag)
         self.preview.tag_add("codeband", band_start, "end-1c")
@@ -991,16 +1086,51 @@ class PreviewMixin:
             pass
 
     def _scroll_line_to_y(self, widget, line_no, y_px):
-        """Scroll so display line `line_no` sits at pixel y_px in the widget."""
+        """Scroll so display line `line_no` sits at pixel y_px in the widget.
+
+        Pixel-exact via Tk's pixel counting + fractional moveto (iterated
+        to convergence); falls back to whole-line positioning when pixel
+        counting is unavailable. Whole-line steps alone drift by up to a
+        line height, which reads as a visible jump on fold/unfold."""
+        anchor = "%d.0" % line_no
         try:
-            widget.yview("%d.0" % line_no)
+            total_px = widget.count("1.0", "end-1c", "ypixels")[0]
+            end_box = widget.bbox("end-1c")
+            if end_box:
+                total_px += end_box[3]
+            target_first_px = widget.count("1.0", anchor, "ypixels")[0] - y_px
+            if not total_px or total_px <= 0:
+                raise ValueError("no pixel metrics")
+            for _ in range(5):
+                widget.yview_moveto(max(0.0, target_first_px / total_px))
+                widget.update_idletasks()
+                box = widget.bbox(anchor)
+                if not box:
+                    # anchor landed fully off-screen: estimate the error
+                    # from the first visible line's absolute pixel offset
+                    top_line = int(widget.index("@0,0").split(".")[0])
+                    top_box = widget.bbox("%d.0" % top_line)
+                    first_px = (widget.count("1.0", "%d.0" % top_line, "ypixels")[0]
+                                + (top_box[1] if top_box else 0))
+                    anchor_px = widget.count("1.0", anchor, "ypixels")[0]
+                    target_first_px += (anchor_px - first_px) - y_px
+                    continue
+                error = box[1] - y_px
+                if abs(error) <= 2:
+                    return
+                target_first_px += error
+            return
+        except Exception:
+            pass
+        try:
+            widget.yview(anchor)
             widget.update_idletasks()
-            box = widget.bbox("%d.0" % line_no)
+            box = widget.bbox(anchor)
         except Exception:
             return
         if not box or not box[3]:
             return
-        delta = round((box[1] - y_px) / box[3])
+        delta = int((box[1] - y_px) / box[3])  # truncate toward zero: keep the anchor line itself
         if delta:
             widget.yview("%d.0" % max(1, line_no + delta))
 
@@ -1033,6 +1163,19 @@ class PreviewMixin:
         self._scroll_line_to_y(widget, pos + 1, y_px)
         return True
 
+    def _rebuild_preview_preserving_top(self):
+        """Rebuild the preview keeping the top paragraph at its pixel offset.
+
+        Bare rebuilds reset the scroll position (visible as a snap to the
+        top), which is wrong for background/settings-driven rebuilds that
+        happen while the user is scrolled deep in the document."""
+        preview = getattr(self, "preview", None)
+        anchor = (self._capture_top_anchor(preview, getattr(self, "display_rows", None) or [])
+                  if preview is not None else None)
+        self.rebuild_preview()
+        if anchor:
+            self._restore_top_anchor(self.preview, anchor, self.display_rows)
+
     def _rebuild_preview_keeping_view(self, anchor=None):
         """Rebuild, keeping `anchor` (a body index) at the same screen offset.
 
@@ -1059,20 +1202,138 @@ class PreviewMixin:
         self.rebuild_preview()
         self.after_idle(lambda: self.preview.yview("moveto", view[0]))
 
+    def _toggle_fold_block(self, start_idx):
+        """Expand/collapse one folded block by rewriting only its widget lines.
+
+        Everything outside the block's display lines is untouched, so text
+        above/below does not repaint and the insert mark / text selection
+        survive (adjusted by the line delta). Returns False to fall back
+        to the full-rebuild path."""
+        rows = getattr(self, "rows", None) or []
+        flags = getattr(self, "code_flags", set())
+        try:
+            pos = next(k for k, row in enumerate(rows) if row[0] == start_idx)
+        except StopIteration:
+            return False
+        end = pos
+        while end < len(rows) and rows[end][0] in flags:
+            end += 1
+        count = end - pos
+        if count <= 1:
+            return False
+        expanding = start_idx not in self.expanded_blocks
+        if expanding:
+            line_no = next((ln for ln, idx in self.folded_rows.items() if idx == start_idx), None)
+            if line_no is None or line_no > len(self.display_rows):
+                return False
+            old_lines = 1
+        else:
+            if start_idx not in self.display_rows:
+                return False
+            line_no = self.display_rows.index(start_idx) + 1
+            old_lines = count
+        box_before = self.preview.bbox("%d.0" % line_no)
+        insert_at = self.preview.index("insert")
+        sel_ranges = [str(s) for s in self.preview.tag_ranges("sel")]
+        code_tokens, block_lang, block_language, likely_start = self._scan_code_blocks()
+        if expanding and any(row[0] not in code_tokens for row in rows[pos:end]):
+            return False  # highlighting off: full rebuild renders plain rows correctly
+        delta = (count - 1) if expanding else -(count - 1)
+        self.preview.delete("%d.0" % line_no, "%d.0" % (line_no + old_lines))
+        cursor = "%d.0" % line_no
+
+        def put(text, tag=None):
+            nonlocal cursor
+            if tag:
+                self.preview.insert(cursor, text, tag)
+            else:
+                self.preview.insert(cursor, text)
+            cursor = self.preview.index("%s+%dc" % (cursor, len(text)))
+
+        if expanding:
+            for row in rows[pos:end]:
+                idx = row[0]
+                put("%4d%s" % (idx, " ?" if idx in likely_start else "  "), "gutter")
+                band_start = cursor
+                badge = self._page_badge_text(self.para_info.get(idx, {}))
+                if badge:
+                    put(badge, "pagebadge")
+                content_start = cursor
+                for value, ttype in code_tokens.get(idx, []):
+                    value = display_text(value)
+                    if value:
+                        put(value, self._preview_token_tag(ttype))
+                if idx in block_lang:
+                    put("  [%s]" % block_lang[idx], "lang")
+                put("\n")
+                self.preview.tag_add("codeband", band_start, cursor)
+                self._tag_line_font(idx, content_start)
+        else:
+            put("%4d%s" % (start_idx, " ?" if start_idx in likely_start else "  "), "gutter")
+            band_start = cursor
+            badge = self._page_badge_text(self.para_info.get(start_idx, {}))
+            if badge:
+                put(badge, "pagebadge")
+            lang = block_lang.get(start_idx)
+            raw = block_language.get(start_idx, "")
+            tag = "lang_" + "".join(ch if ch.isalnum() else "_" for ch in raw or "text")
+            self.preview.tag_configure(tag, foreground=self._language_label_color(raw),
+                                       font=self._fold_label_font())
+            if start_idx in likely_start and (lang or "text") == "text":
+                label = i18n._("CODE BLOCK · %d lines (likely, double-click to expand)\n") % count
+            else:
+                label = i18n._("[%s] CODE BLOCK · %d lines (%sdouble-click to expand)\n") \
+                    % (lang or "text", count, i18n._("likely, ") if start_idx in likely_start else "")
+            put(label, tag)
+            self.preview.tag_add("codeband", band_start, cursor)
+            self.preview.tag_raise(tag)
+        if expanding:
+            self.display_rows[line_no - 1:line_no] = [row[0] for row in rows[pos:end]]
+            self.expanded_blocks.add(start_idx)
+        else:
+            self.display_rows[line_no - 1:line_no + count] = [start_idx]
+            self.expanded_blocks.discard(start_idx)
+        new_folded = {}
+        for ln, idx in self.folded_rows.items():
+            if idx == start_idx:
+                continue
+            new_folded[ln + delta if ln > line_no else ln] = idx
+        if not expanding:
+            new_folded[line_no] = start_idx
+        self.folded_rows = new_folded
+
+        def adjust(index_str):
+            ln_s, col_s = index_str.split(".")
+            ln, col = int(ln_s), int(col_s)
+            if ln < line_no:
+                return index_str
+            if ln >= line_no + old_lines:
+                return "%d.%d" % (ln + delta, col)
+            new_ln = line_no if not expanding else min(ln, line_no + count - 1)
+            return "%d.%d" % (new_ln, col)
+
+        try:
+            self.preview.mark_set("insert", adjust(insert_at))
+        except Exception:
+            pass
+        if sel_ranges:
+            self.preview.tag_remove("sel", "1.0", "end")
+            for i in range(0, len(sel_ranges) - 1, 2):
+                self.preview.tag_add("sel", adjust(sel_ranges[i]), adjust(sel_ranges[i + 1]))
+        self.refresh_matches()
+        self._apply_current()
+        self._apply_multi()
+        self.preview.tag_raise("sel")
+        self._update_context()
+        if box_before:
+            self._scroll_line_to_y(self.preview, line_no, box_before[1])
+        return True
+
     def on_preview_click(self, event):
+        # Single click always selects (fold toggling lives on double-click
+        # and Enter — see _on_preview_double / _on_preview_enter), so the
+        # first line of an expanded block stays clickable for selection.
         line = int(self.preview.index("@%d,%d" % (event.x, event.y)).split(".")[0])
-        if line in self.folded_rows:
-            anchor = self.folded_rows[line]
-            self.expanded_blocks.add(anchor)
-            self._rebuild_preview_keeping_view(anchor=anchor)
-            return
-        if (self.fold_var.get() and 1 <= line <= len(self.display_rows)
-                and self.display_rows[line - 1] in self.expanded_blocks
-                and self.display_rows[line - 1] in self.code_flags):
-            anchor = self.display_rows[line - 1]
-            self.expanded_blocks.discard(anchor)
-            self._rebuild_preview_keeping_view(anchor=anchor)
-            return
         if self._click_in_blank_area(event, line):
             self.deselect()
             return
@@ -1241,16 +1502,17 @@ class PreviewMixin:
             line = int(self.preview.index("insert").split(".")[0])
         except Exception:
             return "break"
-        if line in self.folded_rows:
-            anchor = self.folded_rows[line]
-            self.expanded_blocks.add(anchor)
-            self._rebuild_preview_keeping_view(anchor=anchor)
-        elif 1 <= line <= len(self.display_rows):
-            anchor = self.display_rows[line - 1]
-            if (self.fold_var.get() and anchor in self.expanded_blocks
-                    and anchor in self.code_flags):
-                self.expanded_blocks.discard(anchor)
-                self._rebuild_preview_keeping_view(anchor=anchor)
+        if 1 <= line <= len(self.display_rows) and self.fold_var.get():
+            idx = self.display_rows[line - 1]
+            found = self._code_block_start_for(idx)
+            if found:
+                anchor = found[0]
+                if not self._toggle_fold_block(anchor):
+                    if anchor in self.expanded_blocks:
+                        self.expanded_blocks.discard(anchor)
+                    else:
+                        self.expanded_blocks.add(anchor)
+                    self._rebuild_preview_keeping_view(anchor=anchor)
         return "break"
 
     def _on_preview_motion(self, event=None):
@@ -1676,7 +1938,11 @@ class PreviewMixin:
                 pos += 1
                 continue
             start = pos
+            first_item = snapshot[start].get("item")
             while pos < len(snapshot) and snapshot[pos]["kind"] == "code":
+                item = snapshot[pos].get("item")
+                if item is not None and first_item is not None and item is not first_item:
+                    break  # adjacent Markdown blocks stay separate blocks
                 pos += 1
             entry = snapshot[start]
             language = None
@@ -1955,12 +2221,14 @@ class PreviewMixin:
         if self.pdf_view:
             changed = any(lines[k] != snapshot[k]["text"]
                           for k in range(min(len(lines), len(snapshot)))) \
-                or len(lines) != len(snapshot)
+                or len(lines) != len(snapshot) \
+                or bool(getattr(self, "_md_pending_fence", None))
             ops = None
         else:
             ops = _plan_edit_ops(snapshot, lines)
             changed = bool(ops["plain_edits"] or ops["deletions"]
-                           or ops["insertions"] or ops["code_replacements"])
+                           or ops["insertions"] or ops["code_replacements"]
+                           or self._lang_overrides())
         if not changed:
             self._edit_snapshot = None
             self._finish_edit_mode(None, reload=False)
@@ -2006,6 +2274,9 @@ class PreviewMixin:
 
     def _finish_edit_mode(self, select_index, reload=True):
         self.preview_edit_var.set(False)
+        pending = getattr(self, "_md_pending_fence", None)
+        if pending:
+            pending.clear()
         try:
             fraction = self.preview_edit_text.yview()[0]
         except Exception:
@@ -2078,6 +2349,19 @@ class PreviewMixin:
     def _commit_markdown_edit(self, source, snapshot, lines):
         import shutil as _shutil
 
+        # Apply fence-language choices made during this edit session now
+        # (deferred from _set_edit_block_language so discards stay clean).
+        # Pending entries survive a failed commit for retry; _finish_edit_mode
+        # clears them on every successful exit path.
+        pending = getattr(self, "_md_pending_fence", None) or {}
+        if pending:
+            from meikadocs.engine import markdown as md_engine
+
+            for item, language in pending.values():
+                try:
+                    md_engine.set_fence_language(source, item, language)
+                except Exception:
+                    pass
         with open(source, encoding="utf-8") as fh:
             file_lines = fh.read().split("\n")
         snap_texts = [entry["text"] for entry in snapshot]
