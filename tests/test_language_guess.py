@@ -60,6 +60,11 @@ def test_bash_function_with_local_and_rsync_is_bash():
     assert engine.guess_language(code) == "bash"
 
 
+def test_directory_tree_line_is_not_a_bogus_language():
+    tree = "├── repository.py      <-- BARU: Jembatan konversi Objek <-> Database SQLite"
+    assert engine.guess_language(tree) == "text"
+
+
 def test_icon_prefix_does_not_hide_shell_lines():
     assert engine.guess_language("\uec03pip install flask") == "bash"
     assert engine.guess_language("\uec03python app.py") == "bash"

@@ -68,6 +68,63 @@ def test_real_single_line_code_is_detected(line):
     assert line in _found([line])
 
 
+def test_monospace_sql_fragments_join_neighbouring_block():
+    doc = docx.Document()
+    doc.add_heading("Chapter", 1)
+    for text in PROSE:
+        doc.add_paragraph(text)
+    lines = [
+        "def init_db(conn):",
+        '    conn.execute("""',
+        "        CREATE TABLE IF NOT EXISTS karyawan (",
+        "        id INTEGER PRIMARY KEY AUTOINCREMENT,",
+        "        nama TEXT NOT NULL,",
+        "        gaji_pokok REAL DEFAULT 0",
+        "    )",
+        '    """)',
+    ]
+    for line in lines:
+        run = doc.add_paragraph().add_run(line)
+        run.font.name = "Roboto Mono"
+        run.font.size = docx.shared.Pt(9)
+    doc.add_paragraph(PROSE[1])
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    with zipfile.ZipFile(buffer) as z:
+        data = {name: z.read(name) for name in z.namelist()}
+    body = etree.fromstring(data["word/document.xml"]).find(engine.qn("w:body"))
+    texts = [engine.paragraph_text(child) for child in body]
+    found = engine.detect_code_blocks(data)
+    fragment_idx = texts.index("        id INTEGER PRIMARY KEY AUTOINCREMENT,")
+    assert fragment_idx in found
+    assert texts.index("        nama TEXT NOT NULL,") in found
+
+
+def test_long_sentence_single_line_is_not_a_block_even_when_strong():
+    doc = docx.Document()
+    doc.add_heading("Chapter", 1)
+    for text in PROSE:
+        doc.add_paragraph(text)
+    run = doc.add_paragraph().add_run(
+        "Class Diagram lanjutan berikut memvisualisasikan penerapan Abstraksi, "
+        "Enkapsulasi, Inheritance, dan Polimorfisme pada sistem penggajian.")
+    # monospace + small size: the strong-signal shape the sample line had
+    run.font.name = "Roboto Mono"
+    run.font.size = docx.shared.Pt(9)
+    doc.add_paragraph(PROSE[1])
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    with zipfile.ZipFile(buffer) as z:
+        data = {name: z.read(name) for name in z.namelist()}
+    body = etree.fromstring(data["word/document.xml"]).find(engine.qn("w:body"))
+    texts = [engine.paragraph_text(child) for child in body]
+    found = engine.detect_code_blocks(data)
+    idx = next(i for i, t in enumerate(texts) if t.startswith("Class Diagram lanjutan"))
+    assert idx not in found
+
+
 def test_closing_brace_inside_multiline_block_stays_detected():
     lines = ["const add = (a, b) => {", "  return a + b;", "};"]
     found = _found(lines)

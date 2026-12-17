@@ -273,7 +273,13 @@ def guess_language(code, fallback="python"):
         name = guess_lexer(code).name.lower().split()[0]
     except Exception:
         return fallback
-    return name if _plausible_language(name, code) else "text"
+    if not _plausible_language(name, code):
+        return "text"
+    # Pygments will happily name an obscure lexer ("s" for a directory
+    # tree); only languages this app supports may label a block.
+    if name not in LANGUAGES and name not in ("c++", "c#"):
+        return "text"
+    return name
 
 
 @functools.lru_cache(maxsize=32)
@@ -1690,7 +1696,7 @@ def _code_score(p, context):
     return max(0.0, min(1.0, score))
 
 
-def _look_alike(a, b, body_size):
+def _look_alike(a, b, body_size, ctx=None):
     """Same run size and paragraph style, and that size sits below the document body size (or both are
     set in a fixed-pitch font)."""
     sa, sb = _para_size(a), _para_size(b)
@@ -1703,7 +1709,9 @@ def _look_alike(a, b, body_size):
         return ps.get(qn("w:val")) if ps is not None else None
     if style(a) != style(b):
         return False
-    return bool(body_size and sa <= body_size - 2)
+    if body_size and sa <= body_size - 2:
+        return True
+    return ctx is not None and _monospace(a, ctx) and _monospace(b, ctx)
 
 
 def detect_code_block_ranges(data, context=None, manual_code=(), manual_not_code=(), root=None):
@@ -1905,25 +1913,38 @@ def _promote_neighbour_code(scores, paras, ctx):
     order = [i for i, _ in paras if i in scores]
     strong = {i for i in order if scores[i] >= STRONG_CODE}
     body_size = ctx.body_font_size
-    for pos, i in enumerate(order):
-        if (scores[i] >= DETECTION_THRESHOLD
-                or not _para_text(para_at[i], ctx.para_text_cache).strip()
-                or para_at[i] in ctx.manual_not_code):
-            continue
-        for step in (-1, 1):
-            q = pos + step
-            hops = 0
-            while (0 <= q < len(order) and hops < 3
-                   and not _para_text(para_at[order[q]], ctx.para_text_cache).strip()):
-                q += step
-                hops += 1
-            if not (0 <= q < len(order)) or order[q] not in strong:
+    # Promote in passes: a promoted line is strong for the next pass, so a
+    # run of sub-threshold lines (e.g. SQL column definitions inside a
+    # triple-quoted string) joins the block line by line instead of
+    # splitting it. Bounded passes keep pathological docs linear-ish.
+    for _pass in range(8):
+        current_strong = {i for i in order if scores[i] >= STRONG_CODE}
+        changed = False
+        for pos, i in enumerate(order):
+            if (scores[i] >= DETECTION_THRESHOLD
+                    or not _para_text(para_at[i], ctx.para_text_cache).strip()
+                    or para_at[i] in ctx.manual_not_code):
                 continue
-            a, b = para_at[i], para_at[order[q]]
-            if (_look_alike(a, b, body_size)
-                    and not _prose_line(_para_text(a, ctx.para_text_cache))):
-                scores[i] = min(1.0, scores[i] + DETECTION_WEIGHTS["neighbour_code"])
-                break
+            for step in (-1, 1):
+                q = pos + step
+                hops = 0
+                while (0 <= q < len(order) and hops < 3
+                       and not _para_text(para_at[order[q]], ctx.para_text_cache).strip()):
+                    q += step
+                    hops += 1
+                if not (0 <= q < len(order)) or order[q] not in current_strong:
+                    continue
+                a, b = para_at[i], para_at[order[q]]
+                # Monospace lines are never prose, whatever their word shapes
+                # (SQL fragments like "id INTEGER PRIMARY KEY AUTOINCREMENT,").
+                if (_look_alike(a, b, body_size, ctx)
+                        and not (_prose_line(_para_text(a, ctx.para_text_cache))
+                                 and not _monospace(a, ctx))):
+                    scores[i] = min(1.0, scores[i] + DETECTION_WEIGHTS["neighbour_code"])
+                    changed = True
+                    break
+        if not changed:
+            break
     return strong
 
 
@@ -2050,19 +2071,24 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
 
 
 def _drop_isolated_text_singles(blocks, children, ctx, members, scores):
-    """Drop one-paragraph blocks whose only evidence is a marginal score and
-    whose text guesses as plain prose (sentences starting with a keyword-like
-    word). Real one-liners guess as a language or score strong; certain
-    signals (CodeBlock style, shading+mono, manual marks) score 1.0."""
+    """Drop one-paragraph blocks whose text guesses as plain prose and whose
+    evidence is not certain: either a marginal score, or a long multi-word
+    line (prose sentences can score strong from keyword-like starts plus
+    size/mono signals). Real one-liners guess as a language, are short, or
+    score strong without being long; certain signals (CodeBlock style,
+    shading+mono, manual marks) score 1.0 and always keep."""
     kept = []
     for start, end, extra in blocks:
         block_members = [k for k in range(start, end) if k in members]
         if len(block_members) == 1 and end - start == 1:
             idx = block_members[0]
-            if scores.get(idx, 0.0) < STRONG_CODE and children[idx] not in ctx.manual_code \
-                    and guess_language(_para_text(children[idx], ctx.para_text_cache)) == "text":
-                members.discard(idx)
-                continue
+            score = scores.get(idx, 0.0)
+            if score < 1.0 and children[idx] not in ctx.manual_code:
+                text = _para_text(children[idx], ctx.para_text_cache)
+                if guess_language(text) == "text" and (
+                        score < STRONG_CODE or len(text.split()) > 6):
+                    members.discard(idx)
+                    continue
         kept.append((start, end, extra))
     return kept
 
