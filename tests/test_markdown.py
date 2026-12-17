@@ -116,6 +116,11 @@ def test_set_fence_language_rejects_non_utf8_without_corruption(tmp_path):
 def test_set_fence_language_preserves_mode_and_symlink(tmp_path):
     import os
 
+    if os.name == "nt":
+        import pytest
+
+        pytest.skip("POSIX permission bits only")
+
     real = tmp_path / "real.md"
     real.write_text("# T\n\n```python\nx = 1\n```\n", encoding="utf-8")
     os.chmod(real, 0o640)
