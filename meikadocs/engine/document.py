@@ -12,7 +12,6 @@ CLI usage:
 Dependencies: pip install lxml pygments PyMuPDF
 """
 import argparse
-import contextvars
 import copy
 import datetime
 import ast
@@ -33,14 +32,16 @@ import zipfile
 
 from meikadocs.languages import LANGUAGES
 from meikadocs.settings import VERSION
+from meikadocs.engine.ooxml import (
+    W, XML_SPACE, _FORMAT_MEMO, qn, _ooxml_bool_on, _para_text, paragraph_text,
+    paragraph_lines_text, _para_size, _para_color, _para_colors, _shaded,
+    _bordered, _leading_whitespace, _dominant_run_style, _has_noise_ref)
 
 from lxml import etree
 from pygments import lex
 from pygments.lexers import PythonLexer, get_lexer_by_name, guess_lexer
 from pygments.token import Token
 
-W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 NUMBERING_PART = "word/numbering.xml"
 STYLES_PART = "word/styles.xml"
 
@@ -58,13 +59,6 @@ NUMBERING_FORMATS = {
     "A.": "upperLetter",
     "legal": "decimal",
 }
-
-
-@functools.lru_cache(maxsize=None)
-def qn(tag):
-    """Turn 'w:p' into '{http://...}p' (cached: one 3000-paragraph pass calls it ~130k times)."""
-    prefix, local = tag.split(":")
-    return "{%s}%s" % ({"w": W}[prefix], local)
 
 
 # Color palettes. Keys are Pygments token types; values are hex RGB (no '#').
@@ -312,28 +306,6 @@ def tokenize_lines(code, language="python"):
     if lines and not lines[-1]:
         lines.pop()
     return lines
-
-
-def paragraph_text(p):
-    """Plain text of the w:t runs (used for matching; tabs and breaks are not part of it)."""
-    return "".join(t.text or "" for t in p.iter(qn("w:t")))
-
-
-def paragraph_lines_text(p, skip=None):
-    """Like paragraph_text but line breaks (Shift+Enter) become newlines and tabs stay tabs, so code
-    typed into one paragraph with soft breaks keeps its lines."""
-    out = []
-    for el in p.iter(qn("w:t"), qn("w:br"), qn("w:tab")):
-        if skip and el in skip:
-            continue
-        if el.tag == qn("w:t"):
-            out.append(el.text or "")
-        elif el.tag == qn("w:tab"):
-            if el.getparent() is not None and el.getparent().tag == qn("w:r"):
-                out.append("\t")
-        elif el.get(qn("w:type")) in (None, "textWrapping"):
-            out.append("\n")
-    return "".join(out)
 
 
 R_ID_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -1196,74 +1168,6 @@ STRONG_CODE = 0.5
 CODE_STYLE_HINTS = ("code", "source", "preformatted", "listing", "verbatim")
 
 
-def _para_text(p, cache=None):
-    """Text the detector reads (noise-stripped). `cache`, when given, is a per-call
-    {id: (element, text)} memo scoped to ONE detect pass; nothing crosses documents."""
-    if cache is not None:
-        entry = cache.get(id(p))
-        if entry is not None and entry[0] is p:
-            return entry[1]
-    result = _para_text_compute(p)
-    if cache is not None:
-        cache[id(p)] = (p, result)
-    return result
-
-
-def _para_text_compute(p):
-    """Text the detector reads: like paragraph_lines_text but without footnote marks, superscripts and
-    page-number fields, so a "2" or a page number can neither make nor hide a code line."""
-    if _has_noise_ref(p):
-        return paragraph_lines_text(p, skip=_noise_elements(p))
-    return paragraph_lines_text(p)
-
-
-_FORMAT_MEMO = contextvars.ContextVar("para_format_memo", default=None)
-
-
-def _para_format(p):
-    """(largest w:sz, first non-auto colour, set of non-auto colours) from ONE walk over the run properties.
-    Inside a detect pass the result is remembered per paragraph (a context variable, so it is thread-safe
-    and never survives the pass)."""
-    memo = _FORMAT_MEMO.get()
-    if memo is not None:
-        hit = memo.get(id(p))
-        if hit is not None and hit[0] is p:
-            return hit[1]
-    size, first, colors = None, None, set()
-    sz_tag, color_tag, rpr_tag = qn("w:sz"), qn("w:color"), qn("w:rPr")
-    val = qn("w:val")
-    for rpr in p.iter(rpr_tag):
-        sz = rpr.find(sz_tag)
-        if sz is not None and sz.get(val):
-            try:
-                number = int(sz.get(val))
-                size = number if size is None or number > size else size
-            except ValueError:
-                pass
-        col = rpr.find(color_tag)
-        if col is not None and col.get(val) and col.get(val).lower() != "auto":
-            upper = col.get(val).upper()
-            colors.add(upper)
-            if first is None:
-                first = upper
-    result = (size, first, colors)
-    if memo is not None:
-        memo[id(p)] = (p, result)
-    return result
-
-
-def _para_size(p):
-    return _para_format(p)[0]
-
-
-def _para_color(p):
-    return _para_format(p)[1]
-
-
-def _para_colors(p):
-    return set(_para_format(p)[2])
-
-
 def _monospace(p, context):
     fonts = set()
     for rpr in p.iter(qn("w:rPr")):
@@ -1289,31 +1193,6 @@ def _monospace(p, context):
             if f:
                 fonts.add(f)
     return any(f in CODE_FONTS or any(k in f.lower() for k in MONO_FONT_HINTS) for f in fonts)
-
-
-def _shaded(p):
-    for el in [p] + list(p.iter()):
-        if el.tag == qn("w:shd"):
-            fill = el.get(qn("w:fill"))
-            if fill and fill.lower() not in ("auto", "clear", "none", "transparent", "ffffff", "000000"):
-                return True
-    return False
-
-
-def _bordered(p):
-    ppr = p.find(qn("w:pPr"))
-    if ppr is None:
-        return False
-    for name in ("w:pBdr",):
-        if ppr.find(qn(name)) is not None:
-            return True
-    return False
-
-
-def _leading_whitespace(p, text=None):
-    text = _para_text(p) if text is None else text
-    stripped = text.lstrip(" \t")
-    return len(text) != len(stripped) and bool(stripped)
 
 
 _CODE_START = re.compile(
@@ -1463,65 +1342,6 @@ def _is_noise_paragraph(text, context):
     if len(words) < 2 or _CODE_START.match(stripped) or _COMMENT_START.match(stripped):
         return False
     return _content_score(stripped) < 0.3
-
-
-_NOISE_FIELD = re.compile(r"\b(PAGE|NUMPAGES|SECTIONPAGES|NUMWORDS)\b")
-
-
-def _is_superscript_run(run):
-    rpr = run.find(qn("w:rPr"))
-    va = rpr.find(qn("w:vertAlign")) if rpr is not None else None
-    return va is not None and va.get(qn("w:val")) == "superscript"
-
-
-def _noise_elements(p):
-    """Set of elements whose text is page furniture rather than content.
-
-    Elements are held by reference (lxml proxies can be recycled, so id() is not
-    safe): superscript runs (footnote and reference marks), footnote/endnote
-    references, and the result of PAGE/NUMPAGES fields."""
-    skip = set()
-    for run in p.iter(qn("w:r")):
-        if _is_superscript_run(run) or run.find(qn("w:footnoteReference")) is not None \
-                or run.find(qn("w:endnoteReference")) is not None:
-            skip.update(run.iter())
-    for fld in p.iter(qn("w:fldSimple")):
-        if _NOISE_FIELD.search(fld.get(qn("w:instr")) or ""):
-            skip.update(fld.iter())
-    stack = []                                   # complex fields: begin ... instrText ... separate ... end
-    for el in p.iter(qn("w:fldChar"), qn("w:instrText"), qn("w:t")):
-        if el.tag == qn("w:fldChar"):
-            kind = el.get(qn("w:fldCharType"))
-            if kind == "begin":
-                stack.append({"instr": "", "noise": False})
-            elif kind == "separate" and stack:
-                stack[-1]["noise"] = bool(_NOISE_FIELD.search(stack[-1]["instr"]))
-            elif kind == "end" and stack:
-                stack.pop()
-        elif el.tag == qn("w:instrText") and stack:
-            stack[-1]["instr"] += el.text or ""
-        elif any(f["noise"] for f in stack):
-            skip.add(el)
-    return skip
-
-
-def _has_noise_ref(p):
-    """True when the paragraph holds a footnote/endnote reference, a superscript run or a page field."""
-    footnote, endnote = qn("w:footnoteReference"), qn("w:endnoteReference")
-    run, instr, simple = qn("w:r"), qn("w:instrText"), qn("w:fldSimple")
-    for el in p.iter(footnote, endnote, run, instr, simple):
-        tag = el.tag
-        if tag == footnote or tag == endnote:
-            return True
-        if tag == run:
-            if _is_superscript_run(el):
-                return True
-        elif tag == instr:
-            if el.text and _NOISE_FIELD.search(el.text):
-                return True
-        elif _NOISE_FIELD.search(el.get(qn("w:instr")) or ""):
-            return True
-    return False
 
 
 class _DetectContext:
@@ -2553,14 +2373,6 @@ def _page_break_count(el):
     return count
 
 
-def _ooxml_bool_on(element):
-    """OOXML on/off element: bare or non-false val counts as on."""
-    if element is None:
-        return False
-    val = (element.get(qn("w:val")) or "").strip().lower()
-    return val not in ("0", "false", "off", "none")
-
-
 def _section_page_increment(sect_pr):
     """1 when a section break starts a new page, else 0 (continuous/nextColumn)."""
     if sect_pr is None:
@@ -2568,22 +2380,6 @@ def _section_page_increment(sect_pr):
     type_el = sect_pr.find(qn("w:type"))
     value = (type_el.get(qn("w:val")) if type_el is not None else "nextPage") or "nextPage"
     return 0 if value in ("continuous", "nextColumn") else 1
-
-
-def _dominant_run_style(p):
-    """(font_name, size_pt, bold) of the first styled run in a paragraph."""
-    for run in p.findall(qn("w:r")):
-        rpr = run.find(qn("w:rPr"))
-        if rpr is None:
-            continue
-        fonts = rpr.find(qn("w:rFonts"))
-        name = (fonts.get(qn("w:ascii")) or fonts.get(qn("w:hAnsi"))) if fonts is not None else None
-        sz = rpr.find(qn("w:sz"))
-        size = int(sz.get(qn("w:val"))) // 2 if sz is not None and (sz.get(qn("w:val")) or "").isdigit() else None
-        bold = _ooxml_bool_on(rpr.find(qn("w:b")))
-        if name or size or bold:
-            return name, size, bold
-    return None, None, False
 
 
 def _assign_page_numbers(body, para_info):
