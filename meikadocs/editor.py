@@ -522,6 +522,7 @@ class EditorMixin:
                 from meikadocs.pdf_view import _file_hash
 
                 self._md_saved_hash = _file_hash(original)
+                self._touch_session(getattr(self, "_md_work_dir", None), self._md_saved_hash)
             except Exception as exc:
                 messagebox.showerror(i18n._('Save'), str(exc))
                 return
@@ -564,6 +565,7 @@ class EditorMixin:
             from meikadocs.pdf_view import _file_hash
 
             self._saved_hash = _file_hash(target)
+            self._touch_session(getattr(self, "_work_dir", None), self._saved_hash)
         self.status.set(i18n._('Saved %s') % target)
 
     def save_as(self):

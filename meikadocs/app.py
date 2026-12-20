@@ -14,6 +14,7 @@ import os
 import platform
 import re
 import sys
+import time
 import tkinter as tk
 
 from tkinter import (colorchooser, messagebox, ttk,
@@ -35,6 +36,7 @@ from meikadocs.pdf_view import PdfViewMixin, _remove_noise_occurrences  # noqa: 
 from meikadocs.preview import PreviewMixin  # noqa: E402
 from meikadocs.languages import LANGUAGES  # noqa: E402
 from meikadocs import i18n  # noqa: E402
+from meikadocs.sessions import SessionStore  # noqa: E402
 from meikadocs.language_colors import DEFAULT_LANGUAGE_COLOR, LANGUAGE_COLORS, ensure_contrast  # noqa: E402
 from meikadocs.editor import EditorMixin  # noqa: E402
 
@@ -147,6 +149,8 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self._md_work_dir = None
         self._md_original_path = None
         self._md_saved_hash = None
+        self._session_store = SessionStore()
+        self._work_sessions = {}      # working-copy folder (str) -> sessions.Session
         self._keybinds = dict(KEYBIND_DEFAULTS)
         self._bound_keybinds = {}
         self._tooltip_objs = []       # Tooltip instances (for retranslation)
@@ -262,6 +266,46 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._schedule_syntax_check()
         self._update_action_states()
+        self._offer_session_recovery()
+
+    def _offer_session_recovery(self):
+        """Offer unsaved working copies left behind by a crashed instance."""
+        try:
+            stale = self._session_store.scan_stale()
+        except Exception:
+            return
+        for session in stale:
+            manifest = session.manifest
+            name = os.path.basename(manifest.get("original") or session.work_path.name)
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(manifest.get("created_at") or 0))
+            if messagebox.askyesno(
+                    i18n._("Recover"),
+                    i18n._("Recover unsaved changes to %s (from %s)?") % (name, when)):
+                self._adopt_session(session)
+            else:
+                session.discard()
+
+    def _adopt_session(self, session):
+        """Reopen a recovered session as the current document (unsaved edits intact)."""
+        manifest = session.manifest
+        original = manifest.get("original") or ""
+        folder = str(session.folder)
+        self._work_sessions[folder] = session
+        if manifest.get("kind") == "md":
+            self._md_work_path = str(session.work_path)
+            self._md_work_dir = folder
+            self._md_original_path = original
+            self._md_saved_hash = manifest.get("saved_hash")
+            self._reload_md_source()
+        else:
+            self._work_path = str(session.work_path)
+            self._work_dir = folder
+            self._doc_original = original
+            self._saved_hash = manifest.get("saved_hash")
+            self.doc_var.set(original)
+            self.refresh()
+        self.status.set(i18n._("Recovered unsaved changes to %s") % os.path.basename(original))
+        self.update()
 
     def _focus_in_text_input(self):
         """True only when focus is inside an EDITABLE text-entry widget.

@@ -3,7 +3,6 @@ import difflib
 import hashlib
 import os
 import shutil
-import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -78,7 +77,7 @@ class PdfViewMixin:
     def _open_markdown_source(self, path):
         self._cleanup_md_work()
         try:
-            work, folder = self._make_work_copy(path)
+            work, folder = self._make_work_copy(path, kind="md")
         except Exception as exc:
             messagebox.showerror(i18n._('Markdown source'), i18n._('Could not read this Markdown file.\n%s') % exc)
             return False
@@ -149,21 +148,34 @@ class PdfViewMixin:
             self._doc_original = os.path.abspath(path)
             self._saved_hash = None
 
-    def _make_work_copy(self, path):
-        folder = tempfile.mkdtemp(prefix="meikadocs-work-")
-        work = os.path.join(folder, os.path.basename(path))
-        try:
-            shutil.copyfile(path, work)
-        except Exception:
+    def _make_work_copy(self, path, kind="docx"):
+        """Working copy inside a crash-recoverable session folder."""
+        session = self._session_store.create(path, kind=kind)
+        self._work_sessions[str(session.folder)] = session
+        return str(session.work_path), str(session.folder)
+
+    def _touch_session(self, folder, saved_hash):
+        """Record that the working copy was saved (no recovery prompt later)."""
+        session = getattr(self, "_work_sessions", {}).get(str(folder))
+        if session is not None and saved_hash:
+            try:
+                session.update_saved_hash(saved_hash)
+            except Exception:
+                pass
+
+    def _discard_work_folder(self, folder):
+        """End a working-copy session: normal cleanup deletes it entirely."""
+        session = getattr(self, "_work_sessions", {}).pop(str(folder), None)
+        if session is not None:
+            session.discard()
+        else:
             shutil.rmtree(folder, ignore_errors=True)
-            raise
-        return work, folder
 
     def _cleanup_work(self):
         for attr in ("_work_dir", "_md_work_dir"):
             folder = getattr(self, attr, None)
             if folder:
-                shutil.rmtree(folder, ignore_errors=True)
+                self._discard_work_folder(folder)
                 setattr(self, attr, None)
         self._work_path = None
         self._md_work_path = None
@@ -171,7 +183,7 @@ class PdfViewMixin:
     def _cleanup_md_work(self):
         folder = getattr(self, "_md_work_dir", None)
         if folder:
-            shutil.rmtree(folder, ignore_errors=True)
+            self._discard_work_folder(folder)
             self._md_work_dir = None
         self._md_work_path = None
 

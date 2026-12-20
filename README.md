@@ -171,6 +171,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 **Keep it safe**
 - Edits stay in a working copy until **Save**; if the file changed on disk or appears open in Word/LibreOffice, Save asks before overwriting. A single rolling `.bak` beside the document is refreshed only when a save actually changes the file
+- **Crash recovery:** working copies live in locked session folders, so unsaved edits survive a crash or kill; the next launch offers to recover or discard them
 - Timestamped backups are kept; Undo, Redo and Restore are always available
 - Style presets export/import as JSON
 - Standard shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+R refresh, Ctrl+F find
