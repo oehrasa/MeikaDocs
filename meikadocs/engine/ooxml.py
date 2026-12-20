@@ -562,3 +562,7 @@ def _update_run_rpr(rpr, font=None, size=20, bold=False, color=None, italic=Fals
     if szcs is None:
         szcs = _insert_rpr_child(rpr, etree.Element(qn("w:szCs")))
     szcs.set(qn("w:val"), str(size))
+
+
+_READ_PARTS = ("word/document.xml", "word/styles.xml", "word/numbering.xml",
+               "word/theme/theme1.xml")
