@@ -3,6 +3,8 @@ import contextvars
 import functools
 import re
 
+from lxml import etree
+
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
@@ -212,3 +214,84 @@ def _has_noise_ref(p):
         elif _NOISE_FIELD.search(el.get(qn("w:instr")) or ""):
             return True
     return False
+
+
+STYLES_PART = "word/styles.xml"
+
+
+NUMBERING_PART = "word/numbering.xml"
+
+
+THEME_PART = "word/theme/theme1.xml"
+
+
+def _theme_fonts(data):
+    """Theme latin typefaces keyed by theme-font slot name (major/minor × script)."""
+    raw = data.get(THEME_PART) if data else None
+    if not raw:
+        return {}
+    try:
+        root = etree.fromstring(raw)
+    except Exception:
+        return {}
+    a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    scheme = root.find(".//%sfontScheme" % a)
+    if scheme is None:
+        return {}
+    out = {}
+    for slot, tag in (("major", "majorFont"), ("minor", "minorFont")):
+        latin = scheme.find("%s%s/%slatin" % (a, tag, a))
+        typeface = latin.get("typeface") if latin is not None else None
+        if typeface:
+            for suffix in ("Ascii", "HAnsi", "EastAsia", "Cs"):
+                out[slot + suffix] = typeface
+    return out
+
+
+def read_style_fonts(data, root=None):
+    """Map styleId -> (font name, size in half-points) from styles.xml.
+
+    Fonts/sizes inherit through `w:basedOn` chains; theme font references
+    (`w:asciiTheme="majorHAnsi"` etc.) resolve via theme1.xml when present."""
+    if root is None:
+        if STYLES_PART not in data:
+            return {}
+        root = etree.fromstring(data[STYLES_PART])
+    theme_fonts = _theme_fonts(data)
+    raw = {}
+    for style in root.iter(qn("w:style")):
+        sid = style.get(qn("w:styleId"))
+        if not sid:
+            continue
+        based_on = style.find(qn("w:basedOn"))
+        base = based_on.get(qn("w:val")) if based_on is not None else None
+        rpr = style.find(qn("w:rPr"))
+        font, size = None, None
+        if rpr is not None:
+            fonts = rpr.find(qn("w:rFonts"))
+            if fonts is not None:
+                # OOXML: a theme attribute supersedes the direct font for
+                # the same script; direct fonts remain the fallback.
+                font = (theme_fonts.get(fonts.get(qn("w:asciiTheme")))
+                        or fonts.get(qn("w:ascii"))
+                        or theme_fonts.get(fonts.get(qn("w:hAnsiTheme")))
+                        or fonts.get(qn("w:hAnsi"))
+                        or theme_fonts.get(fonts.get(qn("w:eastAsiaTheme")))
+                        or theme_fonts.get(fonts.get(qn("w:csTheme"))))
+            sz = rpr.find(qn("w:sz"))
+            if sz is not None and sz.get(qn("w:val")):
+                size = int(sz.get(qn("w:val")))
+        raw[sid] = (font, size, base)
+    resolved = {}
+
+    def _resolve(sid, seen=()):
+        if sid in resolved:
+            return resolved[sid]
+        font, size, base = raw.get(sid, (None, None, None))
+        bfont = bsize = None
+        if base and base in raw and base not in seen:
+            bfont, bsize = _resolve(base, seen + (sid,))
+        resolved[sid] = (font or bfont, size if size is not None else bsize)
+        return resolved[sid]
+
+    return {sid: _resolve(sid) for sid in raw}
