@@ -56,3 +56,44 @@ def _clean_manual_marks():
     yield
     import insert_highlighted_code
     insert_highlighted_code.clear_manual_marks()
+
+
+# Module markers mirroring the engine split, so a refactor's blast radius is
+# a targeted run (e.g. `pytest -m detection`) instead of the full suite.
+_FILE_MARKERS = {
+    "test_language_guess.py": ["detection"],
+    "test_detector_matrix.py": ["detection"],
+    "test_detector_performance.py": ["detection"],
+    "test_detector_single_line.py": ["detection"],
+    "test_detector_language_stress.py": ["detection"],
+    "test_likely_code.py": ["detection"],
+    "test_other_languages_and_layouts.py": ["detection"],
+    "test_write_safety.py": ["package"],
+    "test_save_model.py": ["package", "preview"],
+    "test_validate_docx.py": ["package"],
+    "test_text_insert.py": ["insert"],
+    "test_table_insert.py": ["insert"],
+    "test_image_insert.py": ["insert"],
+    "test_batch_insert.py": ["insert"],
+    "test_engine_edits.py": ["edit"],
+    "test_edit_transaction.py": ["edit"],
+    "test_block_language_override.py": ["edit"],
+    "test_block_language_persist.py": ["edit"],
+    "test_style_actions.py": ["edit"],
+    "test_page_numbers.py": ["pages"],
+    "test_heading_styles.py": ["pages", "preview"],
+    "test_preview_ux.py": ["preview"],
+    "test_preview_edit.py": ["preview", "edit"],
+    "test_preview_selection.py": ["preview"],
+    "test_search_popup.py": ["preview"],
+    "test_editor_keys.py": ["editor"],
+    "test_editor_features.py": ["editor"],
+    "test_highlighting.py": ["editor"],
+    "test_ui_audit.py": ["preview", "editor"],
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        for marker in _FILE_MARKERS.get(item.path.name, []):
+            item.add_marker(getattr(pytest.mark, marker))
