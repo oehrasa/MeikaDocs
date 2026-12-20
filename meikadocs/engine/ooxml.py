@@ -439,3 +439,126 @@ def tokenize_lines(code, language="python"):
     if lines and not lines[-1]:
         lines.pop()
     return lines
+
+
+def make_text_run(text, font=None, size=20, bold=False, color=None):
+    """Build one formatted run for structured text."""
+    run = etree.Element(qn("w:r"))
+    rpr = etree.SubElement(run, qn("w:rPr"))
+    if font:
+        fonts = etree.SubElement(rpr, etree.QName(W, "rFonts"))
+        for attr in ("ascii", "hAnsi", "cs"):
+            fonts.set(qn("w:" + attr), font)
+    if bold:
+        etree.SubElement(rpr, qn("w:b"))
+    if color:
+        etree.SubElement(rpr, qn("w:color")).set(qn("w:val"), color)
+    etree.SubElement(rpr, qn("w:sz")).set(qn("w:val"), str(size))
+    etree.SubElement(rpr, qn("w:szCs")).set(qn("w:val"), str(size))
+    _append_text_content(run, text)
+    return run
+
+
+def _insert_in_ppr_order(ppr, element):
+    """Insert a child of w:pPr where the schema wants it (Word can reject out-of-order children)."""
+    name = etree.QName(element).localname
+    rank = _PPR_ORDER.index(name) if name in _PPR_ORDER else len(_PPR_ORDER)
+    for position, child in enumerate(ppr):
+        other = etree.QName(child).localname
+        if (_PPR_ORDER.index(other) if other in _PPR_ORDER else len(_PPR_ORDER)) > rank:
+            ppr.insert(position, element)
+            return
+    ppr.append(element)
+
+
+_PPR_ORDER = ("pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
+              "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap",
+              "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
+              "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc",
+              "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr",
+              "sectPr", "pPrChange")
+
+
+R_ID_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+_NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+
+
+_NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+_NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+
+
+_NS_REL_PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+
+_NS_CT = "http://schemas.openxmlformats.org/package/2006/content-types"
+
+
+_NS_ASVG = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+
+
+_IMAGE_TYPES = {
+    "PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),
+    "GIF": ("gif", "image/gif"), "BMP": ("bmp", "image/bmp"),
+    "TIFF": ("tiff", "image/tiff"),
+}
+
+
+_RPR_MANAGED = (
+    qn("w:rFonts"),
+    qn("w:b"),
+    qn("w:i"),
+    qn("w:color"),
+    qn("w:sz"),
+    qn("w:szCs"),
+)
+
+
+def _insert_rpr_child(rpr, element, first=False):
+    """Insert an rPr child, keeping the managed OOXML order (rFonts, b, i, color, sz, szCs)."""
+    if first:
+        rpr.insert(0, element)
+        return element
+    last = None
+    for child in list(rpr):
+        if child.tag in _RPR_MANAGED:
+            last = child
+    index = 0 if last is None else rpr.index(last) + 1
+    rpr.insert(index, element)
+    return element
+
+
+def _update_run_rpr(rpr, font=None, size=20, bold=False, color=None, italic=False):
+    """Update run properties in place: create only missing children, never duplicate,
+    and keep the OOXML run-rPr child order (rFonts, b, i, color, sz, szCs)."""
+    if font:
+        fonts = rpr.find(qn("w:rFonts"))
+        if fonts is None:
+            fonts = _insert_rpr_child(rpr, etree.Element(qn("w:rFonts")), first=True)
+        for attr in ("ascii", "hAnsi", "cs"):
+            fonts.set(qn("w:" + attr), font)
+    if bold:
+        b = rpr.find(qn("w:b"))
+        if b is None:
+            _insert_rpr_child(rpr, etree.Element(qn("w:b")))
+    if italic:
+        i = rpr.find(qn("w:i"))
+        if i is None:
+            _insert_rpr_child(rpr, etree.Element(qn("w:i")))
+    if color:
+        color_el = rpr.find(qn("w:color"))
+        if color_el is None:
+            color_el = etree.Element(qn("w:color"))
+            _insert_rpr_child(rpr, color_el)
+        color_el.set(qn("w:val"), color)
+    sz = rpr.find(qn("w:sz"))
+    if sz is None:
+        sz = _insert_rpr_child(rpr, etree.Element(qn("w:sz")))
+    sz.set(qn("w:val"), str(size))
+    szcs = rpr.find(qn("w:szCs"))
+    if szcs is None:
+        szcs = _insert_rpr_child(rpr, etree.Element(qn("w:szCs")))
+    szcs.set(qn("w:val"), str(size))
