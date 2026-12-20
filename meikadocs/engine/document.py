@@ -195,9 +195,11 @@ _SQL_HINT = re.compile(
 # e.g. a Java/Go "import" line is not claimed as Python.
 _LANG_MARKERS = (
     ("cpp", re.compile(r"std::|namespace\s+\w+\s*\{|template\s*<|#include\s*<iostream>")),
-    ("c", re.compile(r"^\s*#include\s*[<\"]", re.M)),
+    ("c", re.compile(r"^\s*#(?:include|define)\s*[<\"(]|\bstruct\s+\w+\s*\{|\bint\s+main\s*\(",
+                     re.M)),
     ("java", re.compile(r"\bpublic\s+(?:final\s+)?class\b|^\s*package\s+[\w.]+;|"
-                        r"public\s+static\s+void\s+main|System\.out\.print", re.M)),
+                        r"public\s+static\s+void\s+main|System\.out\.print|@Override\b|"
+                        r"\bnew\s+\w+<[^>]*>\(\)|^\s*public\s+[\w<>\[\], ?]+\s+\w+\s*\(", re.M)),
     ("go", re.compile(r"^\s*package\s+\w+\s*$|\bfunc\s+(?:\w+\s+)?\w*\s*\(", re.M)),
     ("php", re.compile(r"<\?php")),
     ("javascript", re.compile(r"^\s*(?:const|let|var)\s+\w+\s*=|=>|\bfunction\s*\w*\s*\(", re.M)),
@@ -253,13 +255,15 @@ def guess_language(code, fallback="python"):
     results are cached: every refresh re-guesses the same blocks."""
     if _looks_shell(code):
         return "bash"                       # before ast: "ls -a" parses as a Python expression
-    if _MARKUP_START.search(code):
-        return "html"                       # before the keyword hint: HTML has class= and <p> etc.
+    if _MARKUP_START.match(code.lstrip()):
+        return "html"                       # markup first: before the keyword hint (HTML has class= etc.)
     if _looks_json(code):
         return "json"                       # before ast: JSON objects parse as Python expressions
     for language, marker in _LANG_MARKERS:
         if marker.search(code):
             return language                 # before the keyword hint: Java/Go imports say "import" too
+    if _MARKUP_START.search(code):
+        return "html"                       # markup elsewhere (e.g. after a JS template literal? JS won above)
     if re.search(r"\b(def|class|import|from|self|elif|lambda)\b", code):
         return "python"                     # also when the indentation is broken
     try:
@@ -1945,7 +1949,52 @@ def _promote_neighbour_code(scores, paras, ctx):
                     break
         if not changed:
             break
+    _promote_mono_runs(scores, paras, ctx)
     return strong
+
+
+def _promote_mono_runs(scores, paras, ctx):
+    """A uniform monospace run containing strong code lines is a listing.
+
+    Bridges interior lines the content scorer reads as prose-ish (SQL column
+    definitions, struct fields, tagged lines) without letting a marginal
+    lone line recruit its neighbours: a run is only promoted when at least
+    one line in it is genuinely strong.
+    """
+    para_at = dict(paras)
+    order = [i for i, _ in paras if i in scores]
+    pos = 0
+    while pos < len(order):
+        p = para_at[order[pos]]
+        if not _para_text(p, ctx.para_text_cache).strip() or not _monospace(p, ctx):
+            pos += 1
+            continue
+        size, style = _para_size(p), _para_style_id(p)
+        run = []
+        q = pos
+        while q < len(order):
+            kp = para_at[order[q]]
+            if not _para_text(kp, ctx.para_text_cache).strip():
+                r = q + 1
+                while r < len(order) and not _para_text(para_at[order[r]],
+                                                        ctx.para_text_cache).strip():
+                    r += 1
+                if (r < len(order) and _monospace(para_at[order[r]], ctx)
+                        and _para_size(para_at[order[r]]) == size
+                        and _para_style_id(para_at[order[r]]) == style):
+                    q = r
+                    continue
+                break
+            if (not _monospace(kp, ctx) or _para_size(kp) != size
+                    or _para_style_id(kp) != style):
+                break
+            run.append(order[q])
+            q += 1
+        if run and any(scores[k] >= STRONG_CODE for k in run):
+            for k in run:
+                if scores[k] >= 0.15:  # floor: never drag in near-empty lines
+                    scores[k] = max(scores[k], DETECTION_THRESHOLD)
+        pos = max(q, pos + 1)
 
 
 def _noise_before_paragraphs(paras, noise, ctx):
