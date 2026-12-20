@@ -4,6 +4,9 @@ import functools
 import re
 
 from lxml import etree
+from pygments import lex
+from pygments.lexers import PythonLexer, get_lexer_by_name
+from pygments.token import Token
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
@@ -295,3 +298,144 @@ def read_style_fonts(data, root=None):
         return resolved[sid]
 
     return {sid: _resolve(sid) for sid in raw}
+
+
+THEMES = {
+    "Editor (Geany-like)": {
+        Token.Keyword: "0000CC",
+        Token.Keyword.Namespace: "800080",
+        Token.Name.Function: "800000",
+        Token.Name.Class: "800000",
+        Token.Name.Decorator: "800080",
+        Token.Name.Exception: "800000",
+        Token.Name.Builtin: "000080",
+        Token.Literal.String: "008000",
+        Token.Literal.Number: "0000FF",
+        Token.Comment: "808080",
+        Token.Operator: "000000",
+        Token.Punctuation: "000000",
+    },
+    "Dark": {
+        Token.Keyword: "569CD6",
+        Token.Keyword.Namespace: "C586C0",
+        Token.Name.Function: "DCDCAA",
+        Token.Name.Class: "4EC9B0",
+        Token.Name.Decorator: "C586C0",
+        Token.Name.Exception: "4EC9B0",
+        Token.Name.Builtin: "4EC9B0",
+        Token.Literal.String: "CE9178",
+        Token.Literal.Number: "B5CEA8",
+        Token.Comment: "6A9955",
+        Token.Operator: "D4D4D4",
+        Token.Punctuation: "D4D4D4",
+        Token.Name: "D4D4D4",
+        Token.Text: "D4D4D4",
+    },
+    "Plain black": {},
+}
+
+
+def color_for(ttype, colors=None):
+    """Return the hex color for a token, preferring the most specific match."""
+    if colors is None:
+        colors = THEMES["Editor (Geany-like)"]
+    best, depth = "000000", -1
+    for key, color in colors.items():
+        if ttype in key:
+            d = len(str(key).split("."))
+            if d > depth:
+                best, depth = color, d
+    return best
+
+
+def is_comment(ttype):
+    return ttype in Token.Comment
+
+
+def _append_text_content(run, text):
+    """Append run content, turning \n into <w:br/> and \t into <w:tab/>.
+
+    <w:t> pieces keep xml:space="preserve" for indentation/leading spaces.
+    """
+    if text is None:
+        return
+    parts = re.split("(\n|\t)", str(text))
+    for part in parts:
+        if part == "":
+            continue
+        if part == "\n":
+            etree.SubElement(run, qn("w:br"))
+        elif part == "\t":
+            etree.SubElement(run, qn("w:tab"))
+        else:
+            node = etree.SubElement(run, qn("w:t"))
+            node.set(XML_SPACE, "preserve")
+            node.text = part
+
+
+def make_run(text, color, font="Consolas", size=20, italic=False):
+    """Create one <w:r>: a colored, monospaced piece of text."""
+    run = etree.Element(qn("w:r"))
+    rpr = etree.SubElement(run, qn("w:rPr"))
+    fonts = etree.SubElement(rpr, etree.QName(W, "rFonts"))
+    for attr in ("ascii", "hAnsi", "cs"):
+        fonts.set(qn("w:" + attr), font)
+    if italic:
+        etree.SubElement(rpr, qn("w:i"))
+    etree.SubElement(rpr, qn("w:color")).set(qn("w:val"), color)
+    etree.SubElement(rpr, qn("w:sz")).set(qn("w:val"), str(size))
+    etree.SubElement(rpr, qn("w:szCs")).set(qn("w:val"), str(size))
+    _append_text_content(run, text)
+    return run
+
+
+def make_paragraph(tokens, colors=None, font="Consolas", size=20,
+                   fill="F7F7F7", indent=360):
+    """Create one <w:p> (one code line) containing colored runs."""
+    p = etree.Element(qn("w:p"))
+    ppr = etree.SubElement(p, qn("w:pPr"))
+    pstyle = etree.SubElement(ppr, qn("w:pStyle"))
+    pstyle.set(qn("w:val"), "CodeBlock")
+    shd = etree.SubElement(ppr, qn("w:shd"))
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    spacing = etree.SubElement(ppr, qn("w:spacing"))
+    for k, v in (("before", "0"), ("after", "0"), ("line", "240"), ("lineRule", "auto")):
+        spacing.set(qn("w:" + k), v)
+    ind = etree.SubElement(ppr, qn("w:ind"))
+    ind.set(qn("w:left"), str(indent))
+    ind.set(qn("w:right"), str(indent))
+    for text, ttype in tokens:
+        if text:
+            p.append(make_run(text, color_for(ttype, colors), font, size,
+                              is_comment(ttype)))
+    return p
+
+
+@functools.lru_cache(maxsize=32)
+def _get_lexer(language):
+    """Return a cached Pygments lexer for a language name."""
+    if not language or language == "python":
+        return PythonLexer(stripnl=False)
+    try:
+        return get_lexer_by_name(language, stripnl=False)
+    except TypeError:
+        return get_lexer_by_name(language)
+    except Exception:
+        return PythonLexer(stripnl=False)
+
+
+def tokenize_lines(code, language="python"):
+    """Split highlighted code into lines of (text, token_type) pairs."""
+    lexer = _get_lexer(language)
+    lines = [[]]
+    for ttype, value in lex(code, lexer):
+        for i, part in enumerate(value.split("\n")):
+            if i:
+                lines.append([])
+            if part:
+                lines[-1].append((part, ttype))
+    if lines and not lines[-1]:
+        lines.pop()
+    return lines
