@@ -596,11 +596,8 @@ def _record(block, offset=0):
     language = _guess_language(text)
     parses = None
     if language == "python":
-        try:
-            ast.parse(text)
-            parses = True
-        except SyntaxError:
-            parses = False
+        from meikadocs.engine.detection import python_parses
+        parses = python_parses(text)
     first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     return {"text": text, "language": language, "page_start": block["page_start"] + offset,
             "page_end": block["page_end"] + offset, "first_line": first, "parses": parses}

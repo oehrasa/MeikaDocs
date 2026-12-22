@@ -9,7 +9,6 @@ Supported: fenced blocks (``` and ~~~, any length >= 3, closing fence must match
 (only where Markdown allows them: after a blank line and not inside a list), ATX and setext headings,
 YAML front matter (skipped), and plain paragraphs. Inline markup is flattened for display.
 """
-import ast
 import os
 import re
 import shutil
@@ -88,11 +87,8 @@ def _block(lines, start, language_info, fenced=False):
     first = next((ln.strip() for ln in lines if ln.strip()), "")
     parses = None
     if language == "python":
-        try:
-            ast.parse(text)
-            parses = True
-        except SyntaxError:
-            parses = False
+        from meikadocs.engine.detection import python_parses
+        parses = python_parses(text)
     end = start + len(lines) - 1
     return {"kind": "code", "text": text, "language": language, "first_line": first, "parses": parses,
             "fenced": fenced,

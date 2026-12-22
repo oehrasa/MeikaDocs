@@ -72,6 +72,12 @@ def test_python_for_loop_is_not_bash():
     assert engine.guess_language("if not ready:\n    return None") == "python"
 
 
+def test_icon_prefixed_python_still_parses():
+    code = "\uec03import sqlite3\n\ndef init():\n    return sqlite3.connect('x.db')\n"
+    assert engine.python_parses(code) is True
+    assert engine.python_parses("def broken(:\n") is False
+
+
 def test_directory_tree_line_is_not_a_bogus_language():
     tree = "├── repository.py      <-- BARU: Jembatan konversi Objek <-> Database SQLite"
     assert engine.guess_language(tree) == "text"

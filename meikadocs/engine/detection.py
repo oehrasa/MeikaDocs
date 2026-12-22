@@ -204,6 +204,18 @@ def _looks_shell(code):
     return hits >= max(1, int(0.6 * len(lines) + 0.5))
 
 
+def python_parses(code):
+    """True when the code is valid Python after dropping icon-font prefixes.
+
+    PDF-to-DOCX conversions prefix lines with private-use glyphs; ast.parse
+    rejects those as non-printable even though the line is fine."""
+    try:
+        ast.parse("\n".join(_strip_invisible_prefix(line) for line in code.splitlines()))
+        return True
+    except SyntaxError:
+        return False
+
+
 def _plausible_language(name, code):
     marker = _OBSCURE_MARKERS.get(name)
     return True if marker is None else bool(re.search(marker, code, re.I | re.M))
@@ -975,6 +987,7 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
 
 
 _NUMBERED_PROSE = re.compile(r"^\s*\d{1,2}[.)]\s+\S")
+_BRACKET_PLACEHOLDER = re.compile(r"^\[[^\[\]\n]+\]$")
 
 
 def _drop_numbered_prose(members, children, ctx, scores):
@@ -1002,9 +1015,16 @@ def _drop_isolated_text_singles(blocks, children, ctx, members, scores):
         if len(block_members) == 1 and end - start == 1:
             idx = block_members[0]
             score = scores.get(idx, 0.0)
-            if score < 1.0 and children[idx] not in ctx.manual_code:
-                text = _para_text(children[idx], ctx.para_text_cache)
-                if guess_language(text) == "text" and (
+            if children[idx] not in ctx.manual_code:
+                text = _para_text(children[idx], ctx.para_text_cache).strip()
+                placeholder = (_BRACKET_PLACEHOLDER.match(text)
+                               and len(text.split()) >= 3
+                               and _para_style_id(children[idx]) != "CodeBlock"
+                               and guess_language(text) == "text")
+                if placeholder:
+                    members.discard(idx)   # "[perintah atau skrip]" fill-in box
+                    continue
+                if score < 1.0 and guess_language(text) == "text" and (
                         score < STRONG_CODE or len(text.split()) > 6):
                     members.discard(idx)
                     continue

@@ -151,6 +151,33 @@ def test_lone_numbered_prose_line_is_not_a_block():
     assert line not in _found([line], mono=True)
 
 
+def test_bracketed_placeholder_line_is_not_a_block():
+    # like a template's shaded monospace fill-in box: certain code evidence
+    from docx.oxml import OxmlElement
+
+    line = "[perintah atau skrip]"
+    doc = docx.Document()
+    doc.add_heading("Chapter", 1)
+    for text in PROSE:
+        doc.add_paragraph(text)
+    p = doc.add_paragraph()
+    run = p.add_run(line)
+    run.font.name = "Courier New"
+    run.font.size = docx.shared.Pt(10)
+    shd = OxmlElement("w:shd")
+    shd.set("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fill", "F7F7F7")
+    p._p.get_or_add_pPr().append(shd)
+    doc.add_paragraph(PROSE[1])
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    with zipfile.ZipFile(buffer) as z:
+        data = {name: z.read(name) for name in z.namelist()}
+    body = etree.fromstring(data["word/document.xml"]).find(engine.qn("w:body"))
+    texts = [engine.paragraph_text(child) for child in body]
+    assert texts.index(line) not in engine.detect_code_blocks(data)
+
+
 def test_closing_brace_inside_multiline_block_stays_detected():
     lines = ["const add = (a, b) => {", "  return a + b;", "};"]
     found = _found(lines)

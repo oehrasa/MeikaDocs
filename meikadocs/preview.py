@@ -1,5 +1,4 @@
 """Document preview rendering, navigation and selection for the MeikaDocs GUI."""
-import ast
 import os
 import re
 import threading
@@ -774,11 +773,9 @@ class PreviewMixin:
                         or self._override_language(start_idx, self.rows[start][1])
                         or engine.guess_language(guess_source))
             label = language
-            if language in ("python", "py", "python3"):
-                try:
-                    ast.parse(guess_source)
-                except SyntaxError:
-                    label += " (unparsed)"       # broken indent or an incomplete suite
+            if language in ("python", "py", "python3") \
+                    and not engine.python_parses(guess_source):
+                label += " (unparsed)"           # broken indent or an incomplete suite
             block_lang[self.rows[start][0]] = label
             block_language[self.rows[start][0]] = language
             if any(scores.get(self.rows[k][0], 1.0) < 1.0 for k in range(start, i)):
