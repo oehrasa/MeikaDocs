@@ -39,13 +39,18 @@ KEEPERS = [
 ]
 
 
-def _found(lines):
+def _found(lines, mono=False):
     doc = docx.Document()
     doc.add_heading("Chapter", 1)
     for text in PROSE:
         doc.add_paragraph(text)
     for line in lines:
-        doc.add_paragraph(line)
+        if mono:
+            run = doc.add_paragraph().add_run(line)
+            run.font.name = "Courier New"
+            run.font.size = docx.shared.Pt(10)
+        else:
+            doc.add_paragraph(line)
     doc.add_paragraph(PROSE[1])
     buffer = io.BytesIO()
     doc.save(buffer)
@@ -123,6 +128,27 @@ def test_long_sentence_single_line_is_not_a_block_even_when_strong():
     found = engine.detect_code_blocks(data)
     idx = next(i for i, t in enumerate(texts) if t.startswith("Class Diagram lanjutan"))
     assert idx not in found
+
+
+NUMBERED_PROSE = [
+    "1. Terapkan lima mode numerik pada data.txt secara berurutan.",
+    "2. Amati bentuk simbolik dan nilai oktal setiap mode dengan stat.",
+    "3. Catat hasilnya pada tabel laporan.",
+]
+
+
+def test_numbered_prose_list_is_not_a_block():
+    # the real documents format instructions in the listing's monospace font,
+    # directly after a code block (where the output-run rule applies)
+    listing = ["chmod u+x halo.sh", "ls -l data.txt", "sudo -u citra cat data.txt"]
+    found = _found(listing + NUMBERED_PROSE, mono=True)
+    assert not set(NUMBERED_PROSE) & found
+    assert set(listing) <= found
+
+
+def test_lone_numbered_prose_line_is_not_a_block():
+    line = "4. Bandingkan dengan /tmp dan amati SUID pada /usr/bin/passwd."
+    assert line not in _found([line], mono=True)
 
 
 def test_closing_brace_inside_multiline_block_stays_detected():

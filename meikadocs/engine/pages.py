@@ -10,7 +10,7 @@ from lxml import etree
 
 from meikadocs.engine.ooxml import (
     NUMBERING_PART, _READ_PARTS, qn, _ooxml_bool_on, paragraph_text,
-    _dominant_run_style)
+    paragraph_lines_text, _dominant_run_style)
 from meikadocs.engine.package import load
 from meikadocs.engine.detection import (
     detect_code_block_ranges, _build_detect_context, guess_language)
@@ -219,7 +219,7 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
                     if node is not None and node.get(qn("w:val")):
                         ilvl = int(node.get(qn("w:val")))
             run_font, run_size, run_bold = _dominant_run_style(el)
-            para_info[i] = {"text": text, "image": image, "style": style,
+            para_info[i] = {"text": text, "lines_text": paragraph_lines_text(el), "image": image, "style": style,
                             "num_id": num_id, "ilvl": ilvl, "font": run_font,
                             "size": run_size, "bold": run_bold,
                             "image_anchor": any(

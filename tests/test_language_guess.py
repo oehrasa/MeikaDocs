@@ -60,6 +60,18 @@ def test_bash_function_with_local_and_rsync_is_bash():
     assert engine.guess_language(code) == "bash"
 
 
+def test_shell_keywords_and_common_commands_are_bash():
+    loop = ("for m in 600 640 644 700 755; do\n    chmod $m data.txt\n"
+            "    stat -c '%a %A %n' data.txt\ndone")
+    assert engine.guess_language(loop) == "bash"
+    assert engine.guess_language("umask 027\ntouch baru.txt\nstat -c '%a %n' baru.txt") == "bash"
+
+
+def test_python_for_loop_is_not_bash():
+    assert engine.guess_language("for x in items:\n    print(x)") == "python"
+    assert engine.guess_language("if not ready:\n    return None") == "python"
+
+
 def test_directory_tree_line_is_not_a_bogus_language():
     tree = "├── repository.py      <-- BARU: Jembatan konversi Objek <-> Database SQLite"
     assert engine.guess_language(tree) == "text"

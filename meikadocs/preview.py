@@ -765,15 +765,18 @@ class PreviewMixin:
             while i < len(self.rows) and self.rows[i][0] in self.code_flags:
                 i += 1
             source = "\n".join(self.rows[k][1] for k in range(start, i))
+            guess_source = "\n".join(
+                (self.para_info.get(self.rows[k][0], {}) or {}).get("lines_text")
+                or self.rows[k][1] for k in range(start, i))
             start_idx = self.rows[start][0]
             persisted = (getattr(self, "para_info", {}) or {}).get(start_idx, {}).get("block_language")
             language = (persisted
                         or self._override_language(start_idx, self.rows[start][1])
-                        or engine.guess_language(source))
+                        or engine.guess_language(guess_source))
             label = language
             if language in ("python", "py", "python3"):
                 try:
-                    ast.parse(source)
+                    ast.parse(guess_source)
                 except SyntaxError:
                     label += " (unparsed)"       # broken indent or an incomplete suite
             block_lang[self.rows[start][0]] = label

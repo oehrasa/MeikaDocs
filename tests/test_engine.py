@@ -30,6 +30,23 @@ def _xml(body):
             '<w:document %s><w:body>%s</w:body></w:document>' % (NS, body))
 
 
+def test_read_document_keeps_soft_line_breaks(tmp_path):
+    from insert_highlighted_code import load, read_document
+
+    path = tmp_path / "soft.docx"
+    make_docx(path)
+    _infos, data = load(str(path))
+    data["word/document.xml"] = _xml(
+        '<w:p><w:r><w:t>echo one</w:t><w:br/><w:t>echo two</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t>after</w:t></w:r></w:p>'
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>').encode("UTF-8")
+    from insert_highlighted_code import save
+
+    save(str(path), _infos, data)
+    _rows, info, _flags = read_document(str(path))
+    assert info[0]["lines_text"] == "echo one\necho two"
+
+
 def make_docx(path):
     documents = _xml(
         '<w:p><w:r><w:t>Hel</w:t></w:r><w:r><w:t>lo world</w:t></w:r></w:p>'

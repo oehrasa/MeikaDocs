@@ -17,7 +17,9 @@ from meikadocs.engine.ooxml import (
 SHELL_COMMANDS = frozenset("""ls cd rm mkdir cp mv cat grep find chmod echo git pip pip3 python
 python3 apt apt-get sudo tar zip unzip head tail nano vi vim touch pwd curl wget ssh scp make gcc npm
 node docker brew conda source export history man less more diff sort uniq wc du df ps kill mount
-umount ping ip ifconfig systemctl service local rsync""".split())
+umount ping ip ifconfig systemctl service local rsync umask stat touch chown chgrp ln tee
+xargs awk sed cut tr sleep wait exit read seq date whoami id groups useradd groupadd usermod
+passwd su printf getent""".split())
 
 
 _SHELL_FIRST = re.compile(r"^\s*(?:\$\s+|>\s+|#\s+)?([A-Za-z0-9_.-]+)")
@@ -173,6 +175,10 @@ def _looks_json(code):
         return False
 
 
+_SHELL_KEYWORD = re.compile(
+    r"^\s*(?:(?:for|while|if|case|until)\b|(?:do|done|then|fi|else|elif|esac)\b|function\b)")
+
+
 def _looks_shell(code):
     """Most lines start with a shell command (or the file has a shell shebang)."""
     lines = [l for l in code.splitlines() if l.strip()]
@@ -181,13 +187,20 @@ def _looks_shell(code):
     if lines[0].startswith("#!") and re.search(r"\b(?:ba|z|k)?sh\b", lines[0]):
         return True
     hits = 0
+    command_hits = 0
     for line in lines:
         stripped = _strip_invisible_prefix(line)
         m = _SHELL_FIRST.match(stripped)
         if m and m.group(1).lower() in SHELL_COMMANDS:
             hits += 1
+            command_hits += 1
         elif re.match(r"\s*[A-Za-z_][\w-]*\s*\(\s*\)\s*\{", stripped):
-            hits += 1  # bash function definition: name() {
+            hits += 1
+            command_hits += 1  # bash function definition: name() {
+        elif _SHELL_KEYWORD.match(stripped):
+            hits += 1          # for/then/done/... only counts alongside real commands
+    if command_hits == 0:
+        return False           # keywords alone are not evidence (a Python for loop)
     return hits >= max(1, int(0.6 * len(lines) + 0.5))
 
 
@@ -953,11 +966,27 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
     strong = _promote_neighbour_code(scores, paras, ctx)
     _promote_output_runs(children, scores, strong, noise, ctx)
     members = {i for i, score in scores.items() if score >= DETECTION_THRESHOLD}
+    _drop_numbered_prose(members, children, ctx, scores)
     noise |= _noise_before_paragraphs(paras, noise, ctx)
     blocks = _assemble_blocks(sorted(members), children, ctx, members, noise)
     _promote_bridged_blanks(blocks, children, ctx, members, noise)
     blocks = _drop_isolated_text_singles(blocks, children, ctx, members, scores)
     return _ranges_from_blocks(blocks, noise), sorted(noise), sorted(members), scores
+
+
+_NUMBERED_PROSE = re.compile(r"^\s*\d{1,2}[.)]\s+\S")
+
+
+def _drop_numbered_prose(members, children, ctx, scores):
+    """Instruction lists ("1. Buat ...", "2. Setel ...") are prose even when
+    formatted in the listing's monospace font and promoted by the output-run
+    rule. Only lines that guess as plain text and are not certain (1.0) drops."""
+    for k in list(members):
+        if scores.get(k, 0.0) >= 1.0 or children[k] in ctx.manual_code:
+            continue
+        text = _para_text(children[k], ctx.para_text_cache).strip()
+        if _NUMBERED_PROSE.match(text) and guess_language(text) == "text":
+            members.discard(k)
 
 
 def _drop_isolated_text_singles(blocks, children, ctx, members, scores):
