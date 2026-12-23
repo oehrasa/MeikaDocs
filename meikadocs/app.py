@@ -200,6 +200,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             value=bool(saved.get("editor_autopair", True)))
         self.editor_indent_var = tk.IntVar(value=int(saved.get("editor_indent", 4)))
         self.editor_run_var = tk.BooleanVar(value=bool(saved.get("editor_run", True)))
+        self.run_sandbox_var = tk.BooleanVar(value=bool(saved.get("run_sandbox", True)))
         self.editor_ghost_var = tk.BooleanVar(
             value=bool(saved.get("editor_ghost", saved.get("editor_autocomplete", False))))
         self.preview_highlight_var = tk.BooleanVar(
@@ -239,7 +240,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
                     self.editor_lines_var, self.editor_autopair_var,
                     self.editor_ghost_var, self.preview_highlight_var,
                     self.context_lines_var, self.editor_indent_var,
-                    self.editor_run_var, self.batch_headers_var,
+                    self.editor_run_var, self.run_sandbox_var, self.batch_headers_var,
                     self.batch_insert_var, self.bold_code_var,
                     self.bold_fold_label_var, self.preview_font_var, self.code_label_color_var,
                     self.ui_language_name_var):

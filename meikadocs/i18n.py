@@ -464,6 +464,9 @@ _ID = {
     'Run the current Python code in a temporary directory': 'Jalankan kode Python saat ini di direktori sementara',
     'Running code...': 'Menjalankan kode...',
     'Save': 'Simpan',
+    'Sandbox (no network, read-only files)': 'Sandbox (tanpa jaringan, berkas hanya-baca)',
+    'This runs the code with your full user privileges. Continue?':
+    'Kode ini dijalankan dengan hak akses penuh pengguna Anda. Lanjutkan?',
     'Save As': 'Simpan Sebagai',
     'Save As…': 'Simpan sebagai…',
     'Save PDF code blocks to…': 'Simpan blok kode PDF ke…',
@@ -1059,6 +1062,8 @@ _ZH = {
     'Saved %d block(s) to %s': '已将 %d 个代码块保存到 %s',
     'Saved %s': '已保存 %s',
     'Saved copy to %s; active document is now %s': '副本已保存到 %s；当前活动文档为 %s',
+    'Sandbox (no network, read-only files)': '沙盒（无网络，只读文件）',
+    'This runs the code with your full user privileges. Continue?': '代码将以您的完整用户权限运行。是否继续？',
     'Search paragraph text or type a paragraph number': '搜索段落文本或输入段落编号',
     'Select a cell paragraph first.': '请先选择单元格段落。',
     'Select a heading in the preview first.': '请先在预览中选择标题。',

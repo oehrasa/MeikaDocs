@@ -3,6 +3,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -82,6 +83,7 @@ class EditorMixin:
             "editor_ghost": self.editor_ghost_var.get(),
             "editor_indent": self.editor_indent_var.get(),
             "editor_run": self.editor_run_var.get(),
+            "run_sandbox": self.run_sandbox_var.get(),
             "preview_highlight": self.preview_highlight_var.get(),
             "context_lines": self.context_lines_var.get(),
             "last_doc_dir": self._last_doc_dir,
@@ -253,6 +255,7 @@ class EditorMixin:
         self.editor_ghost_var.set(False)
         self.editor_indent_var.set(4)
         self.editor_run_var.set(True)
+        self.run_sandbox_var.set(True)
         self.preview_highlight_var.set(True)
         self.context_lines_var.set(2)
         self.bold_code_var.set(False)
@@ -1543,6 +1546,12 @@ class EditorMixin:
             messagebox.showwarning(i18n._('Run code'),
                                    i18n._('Enable Run code in Editor settings first.'))
             return
+        if not getattr(self, "_run_warned", False):
+            if not messagebox.askokcancel(
+                    i18n._('Run code'),
+                    i18n._('This runs the code with your full user privileges. Continue?')):
+                return
+            self._run_warned = True
         try:
             code = self._code()
         except ValueError:
@@ -1563,11 +1572,16 @@ class EditorMixin:
         self._run_result = None
         self._run_poll_after = self.after(50, self._poll_run_code)
 
+        sandbox = (
+            getattr(self, "run_sandbox_var", tk.BooleanVar(value=True)).get()
+            and shutil.which("bwrap") is not None
+        )
+
         def worker():
             try:
                 with tempfile.TemporaryDirectory(prefix="meikadocs-run-") as wd:
                     result = subprocess.run(
-                        [sys.executable, "-c", code], cwd=wd,
+                        _run_command(wd, code, sandbox), cwd=wd,
                         capture_output=True, text=True, timeout=10)
                 output = "exit %d\n" % result.returncode
                 if result.stdout:
@@ -1724,6 +1738,9 @@ class EditorMixin:
             ttk.Checkbutton(frame, text=label, variable=var,
                             command=self._apply_editor_settings
                             ).grid(row=row, column=0, sticky="w")
+        ttk.Checkbutton(frame, text=i18n._("Sandbox (no network, read-only files)"),
+                        variable=self.run_sandbox_var
+                        ).grid(row=5, column=1, sticky="w")
         ttk.Label(frame, text=i18n._('Indent size:')).grid(row=6, column=0, sticky="w", pady=(8, 0))
         ttk.Spinbox(frame, from_=2, to=8, width=4,
                     textvariable=self.editor_indent_var
@@ -1829,3 +1846,19 @@ class EditorMixin:
         if not code.strip():
             raise ValueError("Paste Python code in the box or load a .py file first.")
         return code
+
+
+def _run_command(workdir, code, sandbox):
+    """Command for running a user snippet. With sandbox, bwrap gives it no
+    network, a read-only filesystem and only the temp workdir writable."""
+    if not sandbox:
+        return [sys.executable, "-c", code]
+    return [
+        "bwrap", "--unshare-all", "--die-with-parent",
+        "--proc", "/proc", "--dev", "/dev",
+        "--ro-bind", "/", "/",
+        "--bind", workdir, workdir, "--chdir", workdir,
+        "--setenv", "HOME", workdir,
+        "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
+        sys.executable, "-c", code,
+    ]
