@@ -4,6 +4,7 @@ import os
 import re
 
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 
 from meikadocs.languages import LANGUAGES
 from meikadocs.engine.blocklang import (
@@ -22,7 +23,7 @@ def copy_paragraph_format(docx_path, source_index, target_indexes,
                           out=None, backup=True):
     """Copy paragraph style, numbering and run formatting; keep target text."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None or not 0 <= source_index < len(body):
         raise ValueError("Source paragraph out of range")
@@ -66,7 +67,7 @@ def replace_text(docx_path, old, new, out=None, backup=True, match_case=False):
     if not old:
         raise ValueError("Search text cannot be empty")
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     flags = 0 if match_case else re.IGNORECASE
     pattern = re.compile(re.escape(old), flags)
     changed = 0
@@ -197,7 +198,7 @@ def _remove_empty_runs(p):
 def _editable_paragraph(docx_path, index, guard_rich):
     """Load and validate one editable paragraph; returns (infos, data, root, p, ppr)."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -277,7 +278,7 @@ def move_paragraph(docx_path, index, step, out=None, backup=True, timestamped=Tr
     if step not in (-1, 1):
         raise ValueError("Move step must be -1 or +1.")
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -360,7 +361,7 @@ def set_block_language(docx_path, index, language, out=None, backup=True, timest
     if language is not None and language not in LANGUAGES:
         raise ValueError("Unknown language: %r" % (language,))
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -383,7 +384,7 @@ def set_block_language(docx_path, index, language, out=None, backup=True, timest
 def duplicate_paragraph(docx_path, index, out=None, backup=True, timestamped=True):
     """Insert a copy of a body element right after it. Returns backup path."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -408,7 +409,7 @@ def rewrite_paragraphs(docx_path, edits, out=None, backup=True, timestamped=True
     Styles, numbering and unchanged run formatting are preserved
     (minimal-diff text application per paragraph)."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -432,7 +433,7 @@ def apply_preview_edits(docx_path, plain_edits=None, deletions=(), insertions=()
     Operations apply in descending index order so anchors stay valid.
     Returns the backup path."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -534,7 +535,7 @@ def edit_paragraph(docx_path, index, text=None, style=None, numbering=None,
     neighbouring list, or a NUMBERING_FORMATS key creates/reuses a format.
     """
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -598,7 +599,7 @@ def fix_heading_numbering(docx_path, out=None, backup=True):
     style wins; ties use the first heading in document order.
     """
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -646,7 +647,7 @@ def fix_heading_numbering(docx_path, out=None, backup=True):
 
 def describe_paragraphs(data):
     """Map body index -> {text, image, style, num_id, ilvl} for GUI preview."""
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     result = {}
     for i, p in enumerate(body):
@@ -677,7 +678,7 @@ def describe_paragraphs(data):
 def set_paragraph_numbering(docx_path, index, num_id, ilvl=0, out=None, backup=True):
     """Re-point one paragraph at an existing numbering instance."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None or not 0 <= index < len(body) or body[index].tag != qn("w:p"):
         raise ValueError("Paragraph index out of range")

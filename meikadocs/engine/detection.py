@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 from pygments.lexers import guess_lexer
 
 from meikadocs.languages import LANGUAGES
@@ -420,7 +421,7 @@ def _build_detect_context(data, body):
     repeated = {}
     try:
         if STYLES_PART in data:
-            sroot = etree.fromstring(data[STYLES_PART])
+            sroot = _safe_xml(data[STYLES_PART])
             ctx.style_fonts = read_style_fonts(data, sroot)
             for st in sroot.iter(qn("w:style")):
                 sid = st.get(qn("w:styleId"))
@@ -967,7 +968,7 @@ def _ranges_from_blocks(blocks, noise):
 def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root):
     """One detection pass: marks, scoring, neighbour/output promotion, then block ranges."""
     if root is None:
-        root = etree.fromstring(data["word/document.xml"])
+        root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     children = list(body)
     ctx = context or _build_detect_context(data, children)

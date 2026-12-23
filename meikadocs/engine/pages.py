@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 
 from meikadocs.engine.ooxml import (
     NUMBERING_PART, _READ_PARTS, qn, _ooxml_bool_on, paragraph_text,
@@ -40,7 +41,7 @@ def read_paragraph_info(data, body, index):
 
     fmt = None
     if num_id and num_id != "0" and NUMBERING_PART in data:
-        root = etree.fromstring(data[NUMBERING_PART])
+        root = _safe_xml(data[NUMBERING_PART])
         abstract_id = None
         for num in root.findall(qn("w:num")):
             if num.get(qn("w:numId")) == num_id:
@@ -182,7 +183,7 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     manual_* are body-child indexes the user marked. If `detection` is a dict it receives
     ranges / noise / scores for the caller (Normalize needs the noise paragraphs)."""
     _, data = load(path, _READ_PARTS)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -256,7 +257,7 @@ def describe_body(path, data=None):
     """Return [(index, text, is_image), ...] for every body child."""
     if data is None:
         _, data = load(path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -273,7 +274,7 @@ def describe_body(path, data=None):
 
 def paragraph_info(data, index):
     """Convenience wrapper used by the GUI for edit mode."""
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None or not 0 <= index < len(body):
         raise ValueError("Paragraph index out of range")

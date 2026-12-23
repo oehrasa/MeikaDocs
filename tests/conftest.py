@@ -69,6 +69,8 @@ _FILE_MARKERS = {
     "test_likely_code.py": ["detection"],
     "test_other_languages_and_layouts.py": ["detection"],
     "test_write_safety.py": ["package"],
+    "test_zip_safety.py": ["package"],
+    "test_xml_safety.py": ["package"],
     "test_sessions.py": ["package"],
     "test_session_recovery.py": ["package", "preview"],
     "test_save_model.py": ["package", "preview"],

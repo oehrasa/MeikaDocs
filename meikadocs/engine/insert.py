@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 
 from meikadocs.languages import LANGUAGES
 from meikadocs.engine.blocklang import _insert_lang_bookmark, _paragraph_block_language
@@ -27,7 +28,7 @@ def image_info(data, index):
     resolved package part, its bytes (None when missing) and the displayed size in
     pixels (EMU / 9525). Externally linked images are not part of the package.
     """
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None or not 0 <= index < len(body):
         return []
@@ -35,7 +36,7 @@ def image_info(data, index):
     rels = {}
     rels_data = data.get("word/_rels/document.xml.rels")
     if rels_data:
-        for rel in etree.fromstring(rels_data):
+        for rel in _safe_xml(rels_data):
             if rel.get("TargetMode") == "External":
                 continue
             rels[rel.get("Id")] = rel.get("Target")
@@ -150,7 +151,7 @@ def _css_length_px(value):
 
 def _svg_size_px(svg_bytes):
     """(width_px, height_px) of an SVG from its length attributes or viewBox."""
-    root = etree.fromstring(svg_bytes)
+    root = _safe_xml(svg_bytes)
     width = _css_length_px(root.get("width"))
     height = _css_length_px(root.get("height"))
     view_box = root.get("viewBox") or ""
@@ -268,7 +269,7 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True, time
     from PIL import Image
 
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -299,11 +300,11 @@ def insert_image(docx_path, image_path, after_index, out=None, backup=True, time
 
     rels_raw = data.get("word/_rels/document.xml.rels")
     if rels_raw:
-        rels_root = etree.fromstring(rels_raw)
+        rels_root = _safe_xml(rels_raw)
     else:
         rels_root = etree.Element(_q2(_NS_REL_PKG, "Relationships"))
         infos.append(zipfile.ZipInfo("word/_rels/document.xml.rels"))
-    types_root = etree.fromstring(data["[Content_Types].xml"])
+    types_root = _safe_xml(data["[Content_Types].xml"])
     rids = {}
     for part_name, blob, ext, ctype in specs:
         rid = _next_rid(rels_root)
@@ -365,7 +366,7 @@ def insert_text(docx_path, text, after_index, out=None, backup=True, timestamped
     paragraphs, keeping its properties on the first inserted paragraph.
     """
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -445,7 +446,7 @@ def insert_table(docx_path, rows, cols, after_index, out=None, backup=True, time
     if rows < 1 or cols < 1:
         raise ValueError("Table needs at least one row and one column.")
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -485,7 +486,7 @@ def insert_code(docx_path, code, after_index, out=None, theme="Editor (Geany-lik
     """
     colors = THEMES.get(theme, {})
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -526,7 +527,7 @@ def _table_listing(body, index):
 def table_code_text(data, index):
     """Text of a one-column table (Word's "code box": a 1x1 table holding the listing) as code lines,
     or None when body[index] is not such a table. Read-only: tables are never rewritten."""
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     return _table_listing(root.find(qn("w:body")), index)
 
 
@@ -535,7 +536,7 @@ def code_block_text(data, start, count, skip_indexes=()):
 
     `skip_indexes` (body indexes) leaves out bridged noise paragraphs, so a pasted
     running header is never loaded into the editor as if it were code."""
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None or count < 1 or not 0 <= start < len(body) or start + count > len(body):
         raise ValueError("Code block range is out of bounds")
@@ -553,7 +554,7 @@ def replace_code_block(docx_path, start, count, code, out=None,
     Python (legacy default) and preserves any existing marker."""
     colors = THEMES.get(theme, {})
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -604,7 +605,7 @@ def insert_structured(docx_path, after_index, blocks, out=None, backup=True,
     (None, "continue", or a NUMBERING_FORMATS key), level (0-based).
     """
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
         raise ValueError("Invalid document.xml: no <w:body> element")
@@ -703,7 +704,7 @@ def table_insert_code(docx_path, location, code, position="after",
     """Insert a highlighted code block beside a paragraph in a table cell."""
     colors = THEMES.get(theme, {})
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     cell, target = _table_paragraph(root, location)
     anchor = cell.index(target)
     lines = tokenize_lines(code, language)
@@ -719,7 +720,7 @@ def table_edit_paragraph(docx_path, location, text=None, style=None,
                          bold=False, color=None, italic=False, out=None, backup=True):
     """Restyle or rewrite a paragraph inside a table cell."""
     infos, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     _, para = _table_paragraph(root, location)
     ppr = para.find(qn("w:pPr"))
     if ppr is None:
@@ -781,7 +782,7 @@ def table_edit_paragraph(docx_path, location, text=None, style=None,
 def list_table_paragraphs(docx_path):
     """Return paragraphs inside tables as (table, row, col, para) locations."""
     _, data = load(docx_path)
-    root = etree.fromstring(data["word/document.xml"])
+    root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     result = []
     for t, table in enumerate(body.findall(qn("w:tbl"))):

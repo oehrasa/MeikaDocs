@@ -1,5 +1,6 @@
 """Numbering definitions: formats, abstract/num reuse and lookup."""
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 
 from meikadocs.engine.ooxml import NUMBERING_PART, STYLES_PART, qn
 
@@ -169,7 +170,7 @@ def ensure_numbering(data, fmt, level, start=1, restart=False):
         start = 1
     if NUMBERING_PART not in data:
         raise ValueError("This document has no word/numbering.xml")
-    root = etree.fromstring(data[NUMBERING_PART])
+    root = _safe_xml(data[NUMBERING_PART])
 
     abstract = _find_matching_abstract(root, fmt, w_fmt, level)
     if abstract is None:
@@ -182,7 +183,7 @@ def ensure_numbering(data, fmt, level, start=1, restart=False):
 
 def read_heading_styles(data):
     """Return the Heading style IDs actually present in the document."""
-    root = etree.fromstring(data[STYLES_PART])
+    root = _safe_xml(data[STYLES_PART])
     ids = []
     for style in root.iter(qn("w:style")):
         sid = style.get(qn("w:styleId"))

@@ -4,6 +4,7 @@ import functools
 import re
 
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 from pygments import lex
 from pygments.lexers import PythonLexer, get_lexer_by_name
 from pygments.token import Token
@@ -234,7 +235,7 @@ def _theme_fonts(data):
     if not raw:
         return {}
     try:
-        root = etree.fromstring(raw)
+        root = _safe_xml(raw)
     except Exception:
         return {}
     a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -259,7 +260,7 @@ def read_style_fonts(data, root=None):
     if root is None:
         if STYLES_PART not in data:
             return {}
-        root = etree.fromstring(data[STYLES_PART])
+        root = _safe_xml(data[STYLES_PART])
     theme_fonts = _theme_fonts(data)
     raw = {}
     for style in root.iter(qn("w:style")):

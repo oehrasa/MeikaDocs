@@ -8,7 +8,27 @@ import subprocess
 import tempfile
 import zipfile
 
+from pathlib import PurePosixPath
+
 from lxml import etree
+
+# Hard caps for untrusted packages (a .docx is an arbitrary ZIP).
+MAX_ENTRY_BYTES = 512 * 1024 * 1024
+MAX_TOTAL_BYTES = 1024 * 1024 * 1024
+
+
+def _safe_entry_name(name):
+    """False for names that could escape the target directory when extracted."""
+    if not name or "\x00" in name:
+        return False
+    norm = name.replace("\\", "/")
+    pp = PurePosixPath(norm)
+    if pp.is_absolute() or ".." in pp.parts:
+        return False
+    first = pp.parts[0] if pp.parts else ""
+    if len(first) == 2 and first[1] == ":":
+        return False
+    return True
 
 
 def load(path, parts=None):
@@ -22,6 +42,15 @@ def load(path, parts=None):
         names = [info.filename for info in infos]
         if "word/document.xml" not in names:
             raise ValueError("Not a valid .docx: word/document.xml is missing")
+        unsafe = [n for n in names if not _safe_entry_name(n)]
+        if unsafe:
+            raise ValueError("Unsafe entry name in .docx: %r" % unsafe[0])
+        total = sum(max(0, info.file_size) for info in infos)
+        if total > MAX_TOTAL_BYTES:
+            raise ValueError("Refusing to open: uncompressed content too large (%d bytes)" % total)
+        oversized = [i.filename for i in infos if i.file_size > MAX_ENTRY_BYTES]
+        if oversized:
+            raise ValueError("Refusing to open: entry too large: %r" % oversized[0])
         if parts is not None:
             wanted = set(parts)
             names = [n for n in names if n in wanted]
@@ -78,6 +107,8 @@ def save(path, infos, data):
     try:
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as z:
             for info in infos:
+                if not _safe_entry_name(info.filename):
+                    raise ValueError("Refusing to write unsafe entry name: %r" % info.filename)
                 entry = zipfile.ZipInfo(info.filename)
                 entry.date_time = info.date_time
                 entry.compress_type = (

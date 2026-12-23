@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from lxml import etree
+from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 from PIL import Image, ImageTk
 
 from meikadocs import i18n
@@ -409,7 +410,7 @@ class PdfViewMixin:
                 _, data = engine.load(source)
                 text = engine.code_block_text(data, start, count, skip_indexes=noise)
                 noise_texts = []
-                root = etree.fromstring(data["word/document.xml"])
+                root = _safe_xml(data["word/document.xml"])
                 body = root.find(engine.qn("w:body"))
                 if body is not None:
                     for i in noise:
