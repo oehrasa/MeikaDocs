@@ -610,6 +610,156 @@ def test_ctrl_s_in_edit_mode_commits_and_saves(tmp_path):
         app.destroy()
 
 
+SOFT_LINES = ["def hitung(x):", "    return x + 1", "print(hitung(2))"]
+SOFT_PROSE = "Penjelasan berikut menunjukkan contoh perhitungan sederhana."
+
+
+def _softbreak_app(tmp_path):
+    """A foreign listing typed as ONE paragraph with soft breaks (Shift+Enter)."""
+    from docx.oxml import OxmlElement
+
+    from test_editor_advanced import ready_app
+
+    doc = docx.Document()
+    doc.add_heading("Chapter", 1)
+    doc.add_paragraph(SOFT_PROSE)
+    para = doc.add_paragraph()
+    run = para.add_run(SOFT_LINES[0])
+    for line in SOFT_LINES[1:]:
+        run.add_break()
+        run.add_text(line)
+    run.font.name = "Courier New"
+    run.font.size = docx.shared.Pt(10)
+    shd = OxmlElement("w:shd")
+    shd.set("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fill", "F7F7F7")
+    para._p.get_or_add_pPr().append(shd)
+    doc.add_paragraph(SOFT_PROSE)
+    path = tmp_path / "soft.docx"
+    doc.save(str(path))
+    app = ready_app(tmp_path)
+    app.doc_var.set(str(path))
+    app.refresh()
+    app.update()
+    idx = next(i for i, t, _im in app.rows if "def hitung" in t)
+    assert idx in app.code_flags, app.rows
+    assert app.para_info[idx]["lines_text"].split("\n") == SOFT_LINES
+    return app, path, idx
+
+
+def test_softbreak_paragraph_renders_one_display_line_per_soft_line(tmp_path):
+    app, _path, idx = _softbreak_app(tmp_path)
+    try:
+        assert app.display_rows.count(idx) == len(SOFT_LINES), app.display_rows
+        body = app.preview.get("1.0", "end-1c")
+        for line in SOFT_LINES:
+            assert line.strip() in body, body
+        tokens, _lang, _language, _likely = app._scan_code_blocks()
+        assert len(tokens[idx]) == len(SOFT_LINES), tokens
+        plain = [ln.strip() for ln in body.splitlines()
+                 if ln.strip() and ln.strip() not in SOFT_PROSE]
+        assert not any("return x + 1print" in ln for ln in plain), plain
+    finally:
+        app.destroy()
+
+
+def test_softbreak_block_folds_by_display_lines(tmp_path):
+    app, _path, idx = _softbreak_app(tmp_path)
+    try:
+        app.fold_var.set(True)
+        app._on_fold_changed()
+        app.update()
+        assert idx in app.folded_rows.values(), app.folded_rows
+        assert "%d lines" % len(SOFT_LINES) in app.preview.get("1.0", "end-1c")
+        app.preview.mark_set("insert", "%d.0" % min(app.folded_rows))
+        app._on_preview_enter()
+        app.update()
+        assert idx in app.expanded_blocks and app.display_rows.count(idx) == len(SOFT_LINES)
+        app.preview.mark_set("insert", "%d.0" % (app.display_rows.index(idx) + 1))
+        app._on_preview_enter()
+        app.update()
+        assert idx in app.folded_rows.values(), app.folded_rows
+    finally:
+        app.destroy()
+
+
+def test_softbreak_edit_snapshot_sublines_and_noop_commit(tmp_path):
+    import hashlib
+
+    app, path, idx = _softbreak_app(tmp_path)
+    try:
+        before = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        work_before = hashlib.sha256(
+            open(app._current_document_path(), "rb").read()).hexdigest()
+        app.set_preview_edit(True)
+        app.update()
+        entries = [s["text"] for s in app._edit_snapshot if s["index"] == idx]
+        assert entries == SOFT_LINES, entries
+        app.set_preview_edit(False)
+        app.update()
+        assert hashlib.sha256(open(path, "rb").read()).hexdigest() == before
+        assert hashlib.sha256(
+            open(app._current_document_path(), "rb").read()).hexdigest() == work_before
+    finally:
+        app.destroy()
+
+
+def test_softbreak_edit_one_line_commit_expands_paragraphs(tmp_path):
+    app, _path, idx = _softbreak_app(tmp_path)
+    try:
+        app.set_preview_edit(True)
+        app.update()
+        row = next(k for k, s in enumerate(app._edit_snapshot) if s["index"] == idx)
+        app.preview_edit_text.delete("%d.0" % (row + 2), "%d.end" % (row + 2))
+        app.preview_edit_text.insert("%d.0" % (row + 2), "    return x + 41")
+        app.set_preview_edit(False)
+        app.update()
+        texts = [t for _i, t, _im in app.rows]
+        assert SOFT_LINES[0] in texts and "    return x + 41" in texts, texts
+        assert SOFT_LINES[2] in texts, texts
+        assert "def hitung(x):    return x + 41print(hitung(2))" not in texts, texts
+    finally:
+        app.destroy()
+
+
+def test_softbreak_search_and_copy_use_subline_text(tmp_path):
+    app, _path, idx = _softbreak_app(tmp_path)
+    try:
+        app.search_var.set("return x + 1")
+        app.update()
+        assert app.search_hits == [idx], app.search_hits
+        app.select_row(idx)
+        assert app._copy_selected_block()
+        assert app.clipboard_get() == "\n".join(SOFT_LINES), repr(app.clipboard_get())
+    finally:
+        app.destroy()
+
+
+def test_top_anchor_is_occurrence_aware_for_softbreak_blocks(tmp_path):
+    from test_editor_advanced import ready_app
+
+    app = ready_app(tmp_path)
+    try:
+        rows_values = [5, 5, 5, 6]
+
+        class FakeWidget:
+            def index(self, spec):
+                return "3.0"
+
+            def bbox(self, spec):
+                return (0, 7, 0, 20)
+
+        anchor = app._capture_top_anchor(FakeWidget(), rows_values)
+        calls = []
+        app._scroll_line_to_y = lambda widget, line_no, y_px: calls.append((line_no, y_px))
+        assert app._restore_top_anchor(FakeWidget(), anchor, rows_values)
+        assert calls == [(3, 7)], calls
+        calls.clear()
+        assert app._restore_top_anchor(FakeWidget(), anchor, [5, 6])  # folded: sole line
+        assert calls == [(1, 7)], calls
+    finally:
+        app.destroy()
+
+
 def test_gui_edit_mode_refuses_pdf_source(tmp_path):
     fitz = pytest.importorskip("fitz")
     from test_editor_advanced import ready_app

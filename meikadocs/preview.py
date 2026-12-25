@@ -223,7 +223,10 @@ def _plan_edit_ops(snapshot, current_texts):
         old_text = "\n".join(snapshot[p]["text"] for p in range(lo, hi))
         new_text = "\n".join(new_lines)
         if new_text != old_text:
-            code_replacements.append((body_start, hi - lo, new_text))
+            # snapshot entries repeat a soft-broken paragraph once per subline;
+            # a replacement spans distinct body paragraphs, not entries
+            body_count = len(dict.fromkeys(snapshot[p]["index"] for p in range(lo, hi)))
+            code_replacements.append((body_start, body_count, new_text))
     return {"plain_edits": plain_edits, "deletions": deletions,
             "insertions": plain_insertions, "code_replacements": code_replacements}
 
@@ -551,6 +554,21 @@ class PreviewMixin:
         self._lang_overrides().clear()
         self._scan_cache = None
 
+    def _para_sub_lines(self, idx, text=None):
+        """Display lines of one paragraph: soft breaks (Shift+Enter) split it.
+
+        Detection and guessing already read lines_text; the preview row text
+        glues soft breaks away, so anything that shows or tokenizes code must
+        go through here to keep one display line per soft line."""
+        info = (getattr(self, "para_info", {}) or {}).get(idx, {}) or {}
+        lines_text = info.get("lines_text")
+        if not lines_text:
+            lines_text = text if text is not None else ""
+        return lines_text.split("\n")
+
+    def _first_subline(self, idx, text=None):
+        return self._para_sub_lines(idx, text)[0]
+
     def _code_block_start_for(self, idx):
         """(start paragraph index, first line text) of the code block holding idx."""
         rows = getattr(self, "rows", None) or []
@@ -560,7 +578,7 @@ class PreviewMixin:
             return None
         while pos > 0 and rows[pos - 1][0] in flags:
             pos -= 1
-        return rows[pos][0], rows[pos][1]
+        return rows[pos][0], self._first_subline(rows[pos][0], rows[pos][1])
 
     def _set_selected_block_language(self, language):
         found = self._code_block_start_for(self.selected) if self.selected is not None else None
@@ -763,14 +781,14 @@ class PreviewMixin:
             start = i
             while i < len(self.rows) and self.rows[i][0] in self.code_flags:
                 i += 1
-            source = "\n".join(self.rows[k][1] for k in range(start, i))
             guess_source = "\n".join(
                 (self.para_info.get(self.rows[k][0], {}) or {}).get("lines_text")
                 or self.rows[k][1] for k in range(start, i))
             start_idx = self.rows[start][0]
             persisted = (getattr(self, "para_info", {}) or {}).get(start_idx, {}).get("block_language")
             language = (persisted
-                        or self._override_language(start_idx, self.rows[start][1])
+                        or self._override_language(
+                            start_idx, self._first_subline(start_idx, self.rows[start][1]))
                         or engine.guess_language(guess_source))
             label = language
             if language in ("python", "py", "python3") \
@@ -781,10 +799,17 @@ class PreviewMixin:
             if any(scores.get(self.rows[k][0], 1.0) < 1.0 for k in range(start, i)):
                 likely_start.add(self.rows[start][0])
             if self.preview_highlight_var.get():
-                lines = self._tokens_for(source, language)
-                for offset, index in enumerate(range(start, i)):
-                    if offset < len(lines):
-                        code_tokens[index] = lines[offset]
+                # Tokenize the lines_text source (soft breaks intact) and give
+                # each paragraph one token line per subline, in order.
+                lines = self._tokens_for(guess_source, language)
+                cursor = 0
+                for k in range(start, i):
+                    sub_count = len(self._para_sub_lines(self.rows[k][0], self.rows[k][1]))
+                    chunk = lines[cursor:cursor + sub_count]
+                    cursor += sub_count
+                    if len(chunk) < sub_count:
+                        chunk = chunk + [[]] * (sub_count - len(chunk))
+                    code_tokens[self.rows[k][0]] = chunk
         return code_tokens, block_lang, block_language, likely_start
 
     def _rendered_pages_key(self, path):
@@ -981,19 +1006,32 @@ class PreviewMixin:
                 self.preview.insert("end", line)
             self.preview.insert("end", "\n")
 
-    def _render_code_line(self, idx, code_tokens, block_lang):
-        band_start = self.preview.index("end-1c")
-        self._insert_page_badge(self.para_info.get(idx, {}))
-        content_start = self.preview.index("end-1c")
-        for value, ttype in code_tokens[idx]:
-            value = display_text(value)
-            if value:
-                self.preview.insert("end", value, self._preview_token_tag(ttype))
-        if idx in block_lang:
-            self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
-        self.preview.insert("end", "\n")
-        self.preview.tag_add("codeband", band_start, "end-1c")
-        self._tag_line_font(idx, content_start)
+    def _render_code_lines(self, idx, subs, token_lines, block_lang):
+        """Render one code paragraph as one display line per subline.
+
+        The caller already emitted the gutter prefix (and display_rows entry)
+        for the first subline; continuation sublines repeat the body index in
+        display_rows with a blank gutter, like _render_table_lines."""
+        for n, sub in enumerate(subs):
+            if n > 0:
+                self.display_rows.append(idx)
+                self.preview.insert("end", "      ", "gutter")
+            band_start = self.preview.index("end-1c")
+            if n == 0:
+                self._insert_page_badge(self.para_info.get(idx, {}))
+            content_start = self.preview.index("end-1c")
+            if token_lines is not None and n < len(token_lines):
+                for value, ttype in token_lines[n]:
+                    value = display_text(value)
+                    if value:
+                        self.preview.insert("end", value, self._preview_token_tag(ttype))
+            elif sub:
+                self.preview.insert("end", display_text(sub))
+            if n == 0 and idx in block_lang:
+                self.preview.insert("end", "  [%s]" % block_lang[idx], "lang")
+            self.preview.insert("end", "\n")
+            self.preview.tag_add("codeband", band_start, "end-1c")
+            self._tag_line_font(idx, content_start)
 
     def _render_plain_row(self, idx, text, image, info, block_lang):
         line_start = self.preview.index("end-1c")
@@ -1051,8 +1089,10 @@ class PreviewMixin:
                 j = i
                 while j < len(self.rows) and self.rows[j][0] in self.code_flags:
                     j += 1
-                if idx not in self.expanded_blocks and j - i > 1:  # never fold a single line
-                    self._render_folded_block(idx, j - i, block_lang, block_language,
+                display_count = sum(len(self._para_sub_lines(self.rows[k][0], self.rows[k][1]))
+                                    for k in range(i, j))
+                if idx not in self.expanded_blocks and display_count > 1:  # never fold a single line
+                    self._render_folded_block(idx, display_count, block_lang, block_language,
                                               likely_start, add_prefix)
                     i = j
                     continue
@@ -1069,10 +1109,12 @@ class PreviewMixin:
                 i += 1
                 continue
             add_prefix(idx)
-            if idx in code_tokens:
-                self._render_code_line(idx, code_tokens, block_lang)
-                i += 1
-                continue
+            if idx in self.code_flags:
+                subs = self._para_sub_lines(idx, text)
+                if len(subs) > 1 or idx in code_tokens:
+                    self._render_code_lines(idx, subs, code_tokens.get(idx), block_lang)
+                    i += 1
+                    continue
             self._render_plain_row(idx, text, image, info, block_lang)
             i += 1
         self.refresh_matches()
@@ -1135,7 +1177,10 @@ class PreviewMixin:
             widget.yview("%d.0" % max(1, line_no + delta))
 
     def _capture_top_anchor(self, widget, rows_values):
-        """(row value, pixel y) of the widget's top visible line."""
+        """(row value, occurrence, pixel y) of the widget's top visible line.
+
+        The occurrence index disambiguates repeated values: a soft-broken code
+        paragraph occupies several display lines under one body index."""
         try:
             top_line = int(widget.index("@0,0").split(".")[0])
         except Exception:
@@ -1143,7 +1188,9 @@ class PreviewMixin:
         if not rows_values or not 1 <= top_line <= len(rows_values):
             return None
         box = widget.bbox("%d.0" % top_line)
-        return (rows_values[top_line - 1], box[1] if box else 0)
+        value = rows_values[top_line - 1]
+        occurrence = rows_values[:top_line - 1].count(value)
+        return (value, occurrence, box[1] if box else 0)
 
     def _restore_top_anchor(self, widget, anchor, rows_values):
         """Scroll `widget` so the captured top row is at its old pixel offset.
@@ -1152,8 +1199,9 @@ class PreviewMixin:
         inside a block that just folded)."""
         if not anchor or not rows_values:
             return False
-        value, y_px = anchor
-        pos = rows_values.index(value) if value in rows_values else None
+        value, occurrence, y_px = anchor
+        positions = [k for k, v in enumerate(rows_values) if v == value]
+        pos = positions[min(occurrence, len(positions) - 1)] if positions else None
         if pos is None and isinstance(value, int):
             before = [v for v in rows_values if isinstance(v, int) and v < value]
             if before:
@@ -1218,8 +1266,11 @@ class PreviewMixin:
         end = pos
         while end < len(rows) and rows[end][0] in flags:
             end += 1
-        count = end - pos
-        if count <= 1:
+        # Display lines, not paragraphs: a soft-broken paragraph is several
+        # lines under one body index and must fold/expand as those lines.
+        display_count = sum(len(self._para_sub_lines(rows[k][0], rows[k][1]))
+                            for k in range(pos, end))
+        if display_count <= 1:
             return False
         expanding = start_idx not in self.expanded_blocks
         if expanding:
@@ -1231,14 +1282,14 @@ class PreviewMixin:
             if start_idx not in self.display_rows:
                 return False
             line_no = self.display_rows.index(start_idx) + 1
-            old_lines = count
+            old_lines = display_count
         box_before = self.preview.bbox("%d.0" % line_no)
         insert_at = self.preview.index("insert")
         sel_ranges = [str(s) for s in self.preview.tag_ranges("sel")]
         code_tokens, block_lang, block_language, likely_start = self._scan_code_blocks()
         if expanding and any(row[0] not in code_tokens for row in rows[pos:end]):
             return False  # highlighting off: full rebuild renders plain rows correctly
-        delta = (count - 1) if expanding else -(count - 1)
+        delta = (display_count - 1) if expanding else -(display_count - 1)
         self.preview.delete("%d.0" % line_no, "%d.0" % (line_no + old_lines))
         cursor = "%d.0" % line_no
 
@@ -1253,21 +1304,30 @@ class PreviewMixin:
         if expanding:
             for row in rows[pos:end]:
                 idx = row[0]
-                put("%4d%s" % (idx, " ?" if idx in likely_start else "  "), "gutter")
-                band_start = cursor
-                badge = self._page_badge_text(self.para_info.get(idx, {}))
-                if badge:
-                    put(badge, "pagebadge")
-                content_start = cursor
-                for value, ttype in code_tokens.get(idx, []):
-                    value = display_text(value)
-                    if value:
-                        put(value, self._preview_token_tag(ttype))
-                if idx in block_lang:
-                    put("  [%s]" % block_lang[idx], "lang")
-                put("\n")
-                self.preview.tag_add("codeband", band_start, cursor)
-                self._tag_line_font(idx, content_start)
+                token_lines = code_tokens.get(idx, [])
+                for n, sub in enumerate(self._para_sub_lines(idx, row[1])):
+                    if n == 0:
+                        put("%4d%s" % (idx, " ?" if idx in likely_start else "  "), "gutter")
+                    else:
+                        put("      ", "gutter")
+                    band_start = cursor
+                    if n == 0:
+                        badge = self._page_badge_text(self.para_info.get(idx, {}))
+                        if badge:
+                            put(badge, "pagebadge")
+                    content_start = cursor
+                    if n < len(token_lines):
+                        for value, ttype in token_lines[n]:
+                            value = display_text(value)
+                            if value:
+                                put(value, self._preview_token_tag(ttype))
+                    elif sub:
+                        put(display_text(sub))
+                    if n == 0 and idx in block_lang:
+                        put("  [%s]" % block_lang[idx], "lang")
+                    put("\n")
+                    self.preview.tag_add("codeband", band_start, cursor)
+                    self._tag_line_font(idx, content_start)
         else:
             put("%4d%s" % (start_idx, " ?" if start_idx in likely_start else "  "), "gutter")
             band_start = cursor
@@ -1280,18 +1340,20 @@ class PreviewMixin:
             self.preview.tag_configure(tag, foreground=self._language_label_color(raw),
                                        font=self._fold_label_font())
             if start_idx in likely_start and (lang or "text") == "text":
-                label = i18n._("CODE BLOCK · %d lines (likely, double-click to expand)\n") % count
+                label = i18n._("CODE BLOCK · %d lines (likely, double-click to expand)\n") % display_count
             else:
                 label = i18n._("[%s] CODE BLOCK · %d lines (%sdouble-click to expand)\n") \
-                    % (lang or "text", count, i18n._("likely, ") if start_idx in likely_start else "")
+                    % (lang or "text", display_count, i18n._("likely, ") if start_idx in likely_start else "")
             put(label, tag)
             self.preview.tag_add("codeband", band_start, cursor)
             self.preview.tag_raise(tag)
         if expanding:
-            self.display_rows[line_no - 1:line_no] = [row[0] for row in rows[pos:end]]
+            self.display_rows[line_no - 1:line_no] = [
+                row[0] for row in rows[pos:end]
+                for _sub in self._para_sub_lines(row[0], row[1])]
             self.expanded_blocks.add(start_idx)
         else:
-            self.display_rows[line_no - 1:line_no + count] = [start_idx]
+            self.display_rows[line_no - 1:line_no + display_count] = [start_idx]
             self.expanded_blocks.discard(start_idx)
         new_folded = {}
         for ln, idx in self.folded_rows.items():
@@ -1309,7 +1371,7 @@ class PreviewMixin:
                 return index_str
             if ln >= line_no + old_lines:
                 return "%d.%d" % (ln + delta, col)
-            new_ln = line_no if not expanding else min(ln, line_no + count - 1)
+            new_ln = line_no if not expanding else min(ln, line_no + display_count - 1)
             return "%d.%d" % (new_ln, col)
 
         try:
@@ -1479,7 +1541,9 @@ class PreviewMixin:
     def _copy_selected_paragraph(self):
         if self.selected is None or self.selected >= len(self.rows):
             return False
-        return self._copy_text(self.rows[self.selected][1], "paragraph #%d" % self.selected)
+        idx, text, _image = self.rows[self.selected]
+        return self._copy_text("\n".join(self._para_sub_lines(idx, text)),
+                               "paragraph #%d" % self.selected)
 
     def _copy_selected_block(self):
         if self.selected is None:
@@ -1488,7 +1552,9 @@ class PreviewMixin:
         if not block:
             return self._copy_selected_paragraph()
         start, count = block
-        text = "\n".join(self.rows[i][1] for i in range(start, min(start + count, len(self.rows))))
+        text = "\n".join(
+            "\n".join(self._para_sub_lines(self.rows[i][0], self.rows[i][1]))
+            for i in range(start, min(start + count, len(self.rows))))
         return self._copy_text(text, "code block #%d" % start)
 
     def _on_preview_enter(self, event=None):
@@ -1548,14 +1614,20 @@ class PreviewMixin:
         else:
             idx = self.selected
             _, text, image = self.rows[idx]
-            selected = "[IMAGE]" if image else (" ".join(text.split()) or "(empty paragraph)")
+            selected = "[IMAGE]" if image else (
+                self._first_subline(idx, text) if idx in self.code_flags
+                else " ".join(text.split())) or "(empty paragraph)"
 
             def context_line(position):
                 if position < 0 or position >= len(self.rows):
                     return "none"
                 _, value, has_image = self.rows[position]
-                return "[IMAGE]" if has_image else (
-                    " ".join(value.split()) or "(empty paragraph)")
+                if has_image:
+                    return "[IMAGE]"
+                row_idx = self.rows[position][0]
+                shown = (self._first_subline(row_idx, value) if row_idx in self.code_flags
+                         else " ".join(value.split()))
+                return shown or "(empty paragraph)"
 
             self.context_full = ["Selected #%d: %s" % (idx, selected),
                                  "Before: %s" % context_line(idx - 1),
@@ -1582,10 +1654,23 @@ class PreviewMixin:
         if not needle:
             self._update_search_count("")
             return
+        occurrences = {}
+        folded = set(getattr(self, "folded_rows", {}).values())
         for line, idx in enumerate(self.display_rows, start=1):
             _, text, image = self.rows[idx]
-            label = "[IMAGE]" if image else " ".join(text.split()).lower()
-            if needle in label or needle == str(idx):
+            occurrence = occurrences.get(idx, 0)
+            occurrences[idx] = occurrence + 1
+            if image:
+                label = "[IMAGE]"
+            elif idx in self.code_flags and idx in folded:
+                label = "\n".join(self._para_sub_lines(idx, text)).lower()
+            elif idx in self.code_flags:
+                # one hit per matching subline, not one per repeated display row
+                subs = self._para_sub_lines(idx, text)
+                label = subs[occurrence].lower() if occurrence < len(subs) else ""
+            else:
+                label = " ".join(text.split()).lower()
+            if needle in label or (occurrence == 0 and needle == str(idx)):
                 self.preview.tag_add("match", "%d.0" % line, "%d.end" % line)
                 self.search_hits.append(idx)
         self._update_search_count(
@@ -1854,8 +1939,11 @@ class PreviewMixin:
             elif text == "[TABLE]":
                 snapshot.append({"index": idx, "kind": "fixed", "text": "[TABLE]"})
             elif idx in self.code_flags:
-                snapshot.append({"index": idx, "kind": "code",
-                                 "text": " ".join(text.split("\n"))})
+                # one entry per soft line (same body index repeated): the
+                # commit plans by distinct indexes, so an unchanged soft
+                # paragraph stays a no-op and an edited one expands on commit
+                for line in self._para_sub_lines(idx, text):
+                    snapshot.append({"index": idx, "kind": "code", "text": line})
             else:
                 snapshot.append({"index": idx, "kind": "plain",
                                  "text": "" if not text.strip() else " ".join(text.split())})
@@ -1977,14 +2065,17 @@ class PreviewMixin:
                     token_lines[block["lo"] + off] = toks
         else:
             scanned, _lang, _block_lang, _likely = self._scan_code_blocks()
-            pos_to_idx = {pos: row[0] for pos, row in enumerate(self.rows)}
             token_lines = {}
-            for pos, toks in scanned.items():
-                idx = pos_to_idx.get(pos)
-                for snap_pos, entry in enumerate(snapshot):
-                    if entry["index"] == idx:
-                        token_lines[snap_pos] = toks
-                        break
+            occurrences = {}
+            for snap_pos, entry in enumerate(snapshot):
+                idx = entry["index"]
+                sub_lines = scanned.get(idx)
+                if sub_lines is None:
+                    continue
+                occurrence = occurrences.get(idx, 0)
+                occurrences[idx] = occurrence + 1
+                if occurrence < len(sub_lines):
+                    token_lines[snap_pos] = sub_lines[occurrence]
         for pos, toks in token_lines.items():
             column = 0
             for value, ttype in toks:
@@ -2306,7 +2397,9 @@ class PreviewMixin:
 
     def _commit_docx_edit(self, source, ops, snapshot=None):
         theme, font_name, size, fill = self._style()
-        first_lines = {entry["index"]: entry["text"] for entry in (snapshot or [])}
+        first_lines = {}
+        for entry in (snapshot or []):  # first subline wins (soft paragraphs repeat)
+            first_lines.setdefault(entry["index"], entry["text"])
         replacements = [
             (start, count, text,
              (getattr(self, "para_info", {}) or {}).get(start, {}).get("block_language")
