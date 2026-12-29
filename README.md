@@ -141,13 +141,13 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 **Read and navigate the preview**
 - Plain-text preview with paragraph numbers, search, click-to-select and font zoom
-- Code blocks are highlighted in the preview; fold them (double-click a block to fold/unfold) while keeping your scroll position — single-line blocks stay unfolded, and toggling folding keeps your place
+- Code blocks are highlighted in the preview; fold them (double-click a block to fold/unfold) while keeping your scroll position. Single-line blocks stay unfolded, and toggling folding keeps your place.
 - Folded code labels show their language and use its identity colour (GitHub Linguist)
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
-- **Search & go to** (**Go to…** button or **Ctrl+Shift+F**; **Ctrl+F** in the code box opens the same popup): one popup searches both the document and the code box, groups the results, and jumps live as you move with the arrow keys — **Enter** confirms, **Esc** closes. With an empty query it lists the document outline (headings and code blocks)
+- **Search & go to** (**Go to…** button or **Ctrl+Shift+F**; **Ctrl+F** in the code box opens the same popup): one popup searches both the document and the code box, groups the results, and jumps live as you move with the arrow keys. **Enter** confirms, **Esc** closes. With an empty query it lists the document outline (headings and code blocks)
 - **Page numbers (optional):** `Show page numbers` in the preview toolbar adds a distinct `[Page N]` badge at the start of the first paragraph of each page, from the page breaks stored in the file (Word/LibreOffice may paginate slightly differently after edits). **Page break before** in the preview menu toggles a break on the selected paragraph
-- **Insert image:** right-click a preview paragraph (or Settings) → **Insert image…** puts the picture in its own paragraph, fitted to the text width — inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported. **Insert caption** below a selected image adds a numbered `Figure N` paragraph
+- **Insert image:** right-click a preview paragraph (or Settings) → **Insert image…** puts the picture in its own paragraph, fitted to the text width. Inline like Word's default, so text above/below flows predictably in both Word and LibreOffice (no anchors or wrap). PNG/JPEG/GIF/BMP/TIFF and SVG (embedded with a PNG fallback) are supported. **Insert caption** below a selected image adds a numbered `Figure N` paragraph
 - **Insert text:** **Insert text from code box** puts the code-box lines in as plain paragraphs (the prose counterpart of code/image insertion)
 - **Set style / Promote / Demote:** the preview menu restyles the selected paragraph (Normal, Heading 1–6, Title) without touching its runs; **Ctrl+[** / **Ctrl+]** promote/demote headings
 - **Insert table:** rows × columns with an optional shaded header row, inserted at the selected paragraph; edit its cells with the Table cell dialog
@@ -166,7 +166,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 **The code editor**
 - Line numbers, live syntax colours (IDLE-like for Python) and 45 programming languages
-- Auto-indent and bracket/quote pairing, plus optional inline ghost suggestions — all toggleable in **Editor settings…**
+- Auto-indent and bracket/quote pairing, plus optional inline ghost suggestions. All are toggleable in **Editor settings…**
 - Select all / copy all with Ctrl+A or the code box's right-click menu
 
 **Keep it safe**
@@ -191,7 +191,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 5. For a heading followed by a numbered list, open **Structured text…**. Each row
    is one paragraph. For example: a `Heading4` row with `None`, then a `Normal`
    row with `A) B) C)`, then another with `Continue previous`. A/B/C is only an
-   example — decimal, lower-letter, Roman and bullet formats are also available.
+   example. Decimal, lower-letter, Roman and bullet formats are also available.
    Click **Apply**, then save from the main window.
 6. If a heading sequence looks wrong, see **Headings and lists** below. Use
    **Settings → Refresh** after editing the file in LibreOffice, and **Undo** / **Redo**
@@ -328,8 +328,8 @@ Reviews with CodeRabbit are documented in [docs/coderabbit.md](docs/coderabbit.m
 
 `scripts/validate_docx.py` checks a generated `.docx` for OOXML structure
 problems (element order, numbering references, `w:sectPr` placement,
-control characters in `w:t`): `python scripts/validate_docx.py output.docx`
-— prints nothing and exits 0 when clean.
+control characters in `w:t`): `python scripts/validate_docx.py output.docx`.
+It prints nothing and exits 0 when clean.
 
 ### Windows manual checklist
 
@@ -370,4 +370,4 @@ Unsigned builds trigger SmartScreen (Windows) or Gatekeeper (macOS) warnings. To
 
 ## License
 
-[MIT](LICENSE) — free to use, modify and distribute, with attribution.
+[MIT](LICENSE): free to use, modify and distribute, with attribution.

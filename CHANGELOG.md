@@ -13,7 +13,7 @@
   and size now come from the document's Heading styles (basedOn
   chains and theme fonts) when runs carry no direct formatting.
 - Folding reworked: double-click a block (or press Enter in it)
-  to fold/unfold — single click always selects, including the
+  to fold/unfold. Single click always selects, including the
   first line of an expanded block. Fold toggles update in place
   (no whole-preview repaint; selection and caret survive), and
   scroll anchoring is pixel-exact across fold toggles, Edit-mode

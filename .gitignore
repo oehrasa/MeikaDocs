@@ -22,3 +22,7 @@ dist/
 .coverage
 .coverage.*
 *.egg-info/
+
+# local-only working notes (never committed)
+AGENTS.md
+PLAN.md
