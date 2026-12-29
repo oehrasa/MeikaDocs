@@ -141,7 +141,7 @@ for headings and lists, **Save** / **Save As…** to write the result.
 
 **Read and navigate the preview**
 - Plain-text preview with paragraph numbers, search, click-to-select and font zoom
-- Code blocks are highlighted in the preview; fold them (double-click a block to fold/unfold) while keeping your scroll position. Single-line blocks stay unfolded, and toggling folding keeps your place.
+- Code blocks are highlighted in the preview; fold them (double-click a block to fold/unfold) while keeping your scroll position. Single-line blocks stay unfolded, and toggling folding keeps your place. Listings typed as one paragraph with soft line breaks (Shift+Enter) display—and edit—as one line per break; the file is only rewritten if you actually change a line.
 - Folded code labels show their language and use its identity colour (GitHub Linguist)
 - **Esc**, a click below the list, or the right-click menu deselects; the strip under the list then shrinks so the preview is taller
 - **Enter** toggles the folded block under the caret; Find shows the match count and **Shift+Enter** goes to the previous hit
