@@ -109,16 +109,18 @@ def test_run_output_prints_real_newline_after_exit(tmp_path, monkeypatch):
 def test_refresh_loads_document_once(tmp_path):
     app = ready_app(tmp_path)
     _open_doc(app, tmp_path, "p.docx")
+    from meikadocs.engine import pages as pages_mod
     calls = {"n": 0}
-    orig = engine.load
+    orig = pages_mod.load
     def counting(*a, **k):
         calls["n"] += 1
         return orig(*a, **k)
-    engine.load = counting
+    pages_mod.load = counting
     try:
+        engine.clear_read_document_cache()      # a cache hit skips the load by design
         app.refresh()
     finally:
-        engine.load = orig
+        pages_mod.load = orig
     assert calls["n"] == 1, "refresh loaded document %d times" % calls["n"]
     app.destroy()
 
@@ -127,9 +129,10 @@ def test_refresh_single_load_single_parse(tmp_path):
     app = ready_app(tmp_path)
     doc = make_docx(tmp_path / "r61.docx")
     app.doc_var.set(str(doc))
+    from meikadocs.engine import pages as pages_mod
     load_calls = []
     parse_calls = []
-    orig_load = engine.load
+    orig_load = pages_mod.load
     orig_parse = ET.fromstring
     def c_load(*a, **k):
         load_calls.append(1)
@@ -137,12 +140,13 @@ def test_refresh_single_load_single_parse(tmp_path):
     def c_parse(*a, **k):
         parse_calls.append(1)
         return orig_parse(*a, **k)
-    engine.load = c_load
+    pages_mod.load = c_load
     ET.fromstring = c_parse
     try:
+        engine.clear_read_document_cache()      # a cache hit skips the load by design
         app.refresh()
     finally:
-        engine.load = orig_load
+        pages_mod.load = orig_load
         ET.fromstring = orig_parse
     assert len(load_calls) == 1, f"loads={len(load_calls)}"
     # document.xml once, plus styles.xml once for the detector's font/size evidence

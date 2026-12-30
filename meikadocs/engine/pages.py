@@ -1,10 +1,12 @@
 """Document reading and page mapping (stored breaks and rendered pages)."""
+import hashlib
 import os
 import pathlib
 import platform
 import shutil
 import subprocess
 import tempfile
+from collections import OrderedDict
 
 from lxml import etree
 from meikadocs.engine.xmlsafe import fromstring as _safe_xml
@@ -17,6 +19,36 @@ from meikadocs.engine.detection import (
     detect_code_block_ranges, _build_detect_context, guess_language)
 from meikadocs.engine.insert import _table_listing
 from meikadocs.engine.blocklang import _paragraph_block_language
+
+_READ_CACHE_MAX = 4
+_READ_CACHE = OrderedDict()          # content key -> cached read_document result
+
+
+def clear_read_document_cache():
+    """Drop the read_document result cache (tests and session resets)."""
+    _READ_CACHE.clear()
+
+
+def _read_content_key(data, manual_code, manual_not_code):
+    """Key read_document's result by the parts it loads plus the manual marks.
+
+    Content-keyed, never path-keyed: working copies and sessions that point at
+    the same bytes share one entry, and any edit changes the key."""
+    h = hashlib.sha256()
+    for name in sorted(data):
+        h.update(name.encode("utf-8") + b"\0")
+        h.update(hashlib.sha256(data[name]).digest())
+    h.update(b"|marks|")
+    h.update(repr((tuple(manual_code), tuple(manual_not_code))).encode("ascii"))
+    return h.hexdigest()
+
+
+def _copy_read_result(rows, para_info, code_flags):
+    """Fresh containers so a caller cannot mutate what the cache holds."""
+    return (list(rows),
+            {i: {k: (list(v) if isinstance(v, list) else v) for k, v in info.items()}
+             for i, info in para_info.items()},
+            set(code_flags))
 
 
 def read_paragraph_info(data, body, index):
@@ -67,11 +99,14 @@ def read_paragraph_info(data, body, index):
 def _page_break_count(el):
     """Stored page breaks inside an element (rendered breaks + explicit page breaks)."""
     count = 0
+    br, kind = qn("w:br"), qn("w:type")
     for node in el.iter():
-        local = etree.QName(node).localname
-        if local == "lastRenderedPageBreak":
+        tag = node.tag
+        if not isinstance(tag, str):
+            continue
+        if tag == "lastRenderedPageBreak" or tag.endswith("}lastRenderedPageBreak"):
             count += 1
-        elif local == "br" and node.get(qn("w:type")) == "page":
+        elif (tag == br or tag.endswith("}br")) and node.get(kind) == "page":
             count += 1
     return count
 
@@ -183,6 +218,16 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
     manual_* are body-child indexes the user marked. If `detection` is a dict it receives
     ranges / noise / scores for the caller (Normalize needs the noise paragraphs)."""
     _, data = load(path, _READ_PARTS)
+    manual_code = tuple(sorted(manual_code))
+    manual_not_code = tuple(sorted(manual_not_code))
+    key = _read_content_key(data, manual_code, manual_not_code)
+    cached = _READ_CACHE.get(key)
+    if cached is not None:
+        _READ_CACHE.move_to_end(key)
+        rows, para_info, code_flags, ranges, noise, scores = cached
+        if detection is not None:
+            detection.update(ranges=list(ranges), noise=set(noise), scores=dict(scores))
+        return _copy_read_result(rows, para_info, code_flags)
     root = _safe_xml(data["word/document.xml"])
     body = root.find(qn("w:body"))
     if body is None:
@@ -200,8 +245,18 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
         style_fonts = {}
     for i, el in enumerate(body):
         if el.tag == qn("w:p"):
-            image = any(a.endswith("}embed")
-                        for node in el.iter() for a in node.attrib)
+            # one walk for both: an embedded image and an anchored (floating) drawing
+            image = image_anchor = False
+            for node in el.iter():
+                tag = node.tag
+                if not isinstance(tag, str):
+                    continue
+                if not image_anchor and (tag == "anchor" or tag.endswith("}anchor")):
+                    image_anchor = True
+                if not image and any(a.endswith("}embed") for a in node.attrib):
+                    image = True
+                if image and image_anchor:
+                    break
             text = paragraph_text(el)
             rows.append((i, text, image))
             ppr = el.find(qn("w:pPr"))
@@ -223,8 +278,7 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
             para_info[i] = {"text": text, "lines_text": paragraph_lines_text(el), "image": image, "style": style,
                             "num_id": num_id, "ilvl": ilvl, "font": run_font,
                             "size": run_size, "bold": run_bold,
-                            "image_anchor": any(
-                                etree.QName(node).localname == "anchor" for node in el.iter())}
+                            "image_anchor": image_anchor}
             marker = _paragraph_block_language(el)
             if marker:
                 para_info[i]["block_language"] = marker
@@ -248,9 +302,13 @@ def read_document(path, manual_code=(), manual_not_code=(), detection=None):
         data, context=detect_ctx, manual_code=manual_code,
         manual_not_code=manual_not_code, root=root)
     code_flags = set(members)
+    ranges, noise, scores = list(ranges), set(noise), dict(scores)
+    _READ_CACHE[key] = (rows, para_info, code_flags, ranges, noise, scores)
+    while len(_READ_CACHE) > _READ_CACHE_MAX:
+        _READ_CACHE.popitem(last=False)
     if detection is not None:
-        detection.update(ranges=ranges, noise=set(noise), scores=scores)
-    return rows, para_info, code_flags
+        detection.update(ranges=list(ranges), noise=set(noise), scores=dict(scores))
+    return _copy_read_result(rows, para_info, code_flags)
 
 
 def describe_body(path, data=None):

@@ -682,6 +682,11 @@ _ID = {
     'This file appears open in LibreOffice or Word (%s). Continue anyway?':
     'Berkas ini tampaknya terbuka di LibreOffice atau Word (%s). '
     'Lanjutkan?',
+    'Recover': 'Pulihkan',
+    'Recover unsaved changes to %s (from %s)?':
+    'Pulihkan perubahan yang belum disimpan pada %s (dari %s)?',
+    'Recovered unsaved changes to %s':
+    'Perubahan yang belum disimpan pada %s telah dipulihkan',
 }
 
 _ZH = {
@@ -1221,6 +1226,11 @@ _ZH = {
     'Block language key:': '代码块语言快捷键：',
     'This file appears open in LibreOffice or Word (%s). Continue anyway?':
     '此文件似乎已在 LibreOffice 或 Word 中打开（%s）。仍要继续吗？',
+    'Recover': '恢复',
+    'Recover unsaved changes to %s (from %s)?':
+    '恢复 %s 的未保存更改（来自 %s）？',
+    'Recovered unsaved changes to %s':
+    '已恢复 %s 的未保存更改',
 }
 
 CATALOGS = {"id": _ID, "zh_CN": _ZH}

@@ -36,6 +36,157 @@ def _ooxml_bool_on(element):
     return val not in ("0", "false", "off", "none")
 
 
+class _ParaProps:
+    """Every fact the detector needs about ONE paragraph, from a single subtree walk.
+
+    Built by `_compute_para_props` and remembered per pass (see `_para_props`), so the
+    format / font / shading / noise / text readers cost one walk together instead of
+    five separate ones per paragraph."""
+    __slots__ = ("size", "color", "colors", "fonts", "pstyle", "bordered", "numpr",
+                 "line", "before", "shaded", "noise", "text")
+
+
+_NO_SHADE_FILLS = ("auto", "clear", "none", "transparent", "ffffff", "000000")
+
+
+def _compute_para_props(p):
+    """One walk over the paragraph subtree collecting its properties.
+
+    Same facts, and the same answers, as the separate readers it replaces
+    (`_para_format`, `_monospace`'s font scan, `_shaded`, `_bordered`, the spacing
+    and numbering lookups, `_noise_elements` and the paragraph text)."""
+    sz_tag, color_tag, rpr_tag = qn("w:sz"), qn("w:color"), qn("w:rPr")
+    val, rfonts, shd_tag = qn("w:val"), qn("w:rFonts"), qn("w:shd")
+    ppr_tag, pstyle_tag = qn("w:pPr"), qn("w:pStyle")
+    numpr_tag, spacing_tag = qn("w:numPr"), qn("w:spacing")
+    r_tag, footnote, endnote = qn("w:r"), qn("w:footnoteReference"), qn("w:endnoteReference")
+    fldsimple, fldchar = qn("w:fldSimple"), qn("w:fldChar")
+    instr, t_tag, br_tag, tab_tag = qn("w:instrText"), qn("w:t"), qn("w:br"), qn("w:tab")
+
+    size = first = None
+    colors, fonts = set(), set()
+    shaded = bordered = numpr = False
+    pstyle = line = before = None
+    skip = set()                      # elements whose text is page furniture
+    pieces = []                       # (kind, element) in document order
+    seen_ppr = False
+
+    for el in p.iter():
+        tag = el.tag
+        if tag == rpr_tag:
+            sz = el.find(sz_tag)
+            if sz is not None and sz.get(val):
+                try:
+                    number = int(sz.get(val))
+                except ValueError:
+                    number = None
+                if number is not None and (size is None or number > size):
+                    size = number
+            col = el.find(color_tag)
+            if col is not None and col.get(val) and col.get(val).lower() != "auto":
+                upper = col.get(val).upper()
+                colors.add(upper)
+                if first is None:
+                    first = upper
+            rf = el.find(rfonts)
+            if rf is not None:
+                for attr in ("ascii", "hAnsi", "cs"):
+                    found = rf.get(qn("w:" + attr))
+                    if found:
+                        fonts.add(found)
+        elif tag == ppr_tag and not seen_ppr and el.getparent() is p:
+            seen_ppr = True
+            ps = el.find(pstyle_tag)
+            if ps is not None:
+                pstyle = ps.get(val)
+            numpr = el.find(numpr_tag) is not None
+            bordered = el.find(qn("w:pBdr")) is not None
+            sp = el.find(spacing_tag)
+            if sp is not None:
+                raw = sp.get(qn("w:line"))
+                if raw is not None:
+                    try:
+                        line = int(raw)
+                    except ValueError:
+                        line = None
+                raw = sp.get(qn("w:before"))
+                if raw is not None:
+                    try:
+                        before = int(raw)
+                    except ValueError:
+                        before = None
+        elif tag == shd_tag:
+            fill = el.get(qn("w:fill"))
+            if fill and fill.lower() not in _NO_SHADE_FILLS:
+                shaded = True
+        elif tag == r_tag:
+            if _is_superscript_run(el) or el.find(footnote) is not None \
+                    or el.find(endnote) is not None:
+                skip.update(el.iter())
+        elif tag == fldsimple:
+            if _NOISE_FIELD.search(el.get(qn("w:instr")) or ""):
+                skip.update(el.iter())
+        if tag == fldchar:
+            pieces.append(("fld", el))
+        elif tag == instr:
+            pieces.append(("instr", el))
+        elif tag == t_tag:
+            pieces.append(("t", el))
+        elif tag == br_tag:
+            pieces.append(("br", el))
+        elif tag == tab_tag:
+            pieces.append(("tab", el))
+
+    # complex fields: begin ... instrText ... separate ... end (the result text is furniture)
+    stack = []
+    for kind, el in pieces:
+        if kind == "fld":
+            ftype = el.get(qn("w:fldCharType"))
+            if ftype == "begin":
+                stack.append({"instr": "", "noise": False})
+            elif ftype == "separate" and stack:
+                stack[-1]["noise"] = bool(_NOISE_FIELD.search(stack[-1]["instr"]))
+            elif ftype == "end" and stack:
+                stack.pop()
+        elif kind == "instr" and stack:
+            stack[-1]["instr"] += el.text or ""
+        elif kind == "t" and any(f["noise"] for f in stack):
+            skip.add(el)
+
+    out = []
+    for kind, el in pieces:
+        if skip and el in skip:
+            continue
+        if kind == "t":
+            out.append(el.text or "")
+        elif kind == "tab":
+            parent = el.getparent()
+            if parent is not None and parent.tag == r_tag:
+                out.append("\t")
+        elif kind == "br" and el.get(qn("w:type")) in (None, "textWrapping"):
+            out.append("\n")
+
+    rec = _ParaProps()
+    rec.size, rec.color, rec.colors = size, first, colors
+    rec.fonts, rec.pstyle, rec.bordered, rec.numpr = fonts, pstyle, bordered, numpr
+    rec.line, rec.before, rec.shaded, rec.noise = line, before, shaded, skip
+    rec.text = "".join(out)
+    return rec
+
+
+def _para_props(p):
+    """The paragraph's property record, remembered for the running detect pass."""
+    memo = _FORMAT_MEMO.get()
+    if memo is not None:
+        hit = memo.get(id(p))
+        if hit is not None and hit[0] is p:
+            return hit[1]
+    rec = _compute_para_props(p)
+    if memo is not None:
+        memo[id(p)] = (p, rec)
+    return rec
+
+
 def _para_text(p, cache=None):
     """Text the detector reads (noise-stripped). `cache`, when given, is a per-call
     {id: (element, text)} memo scoped to ONE detect pass; nothing crosses documents."""
@@ -43,7 +194,10 @@ def _para_text(p, cache=None):
         entry = cache.get(id(p))
         if entry is not None and entry[0] is p:
             return entry[1]
-    result = _para_text_compute(p)
+    if _FORMAT_MEMO.get() is not None:
+        result = _para_props(p).text          # a running pass already holds the walk
+    else:
+        result = _para_text_compute(p)
     if cache is not None:
         cache[id(p)] = (p, result)
     return result
@@ -51,7 +205,10 @@ def _para_text(p, cache=None):
 
 def _para_text_compute(p):
     """Text the detector reads: like paragraph_lines_text but without footnote marks, superscripts and
-    page-number fields, so a "2" or a page number can neither make nor hide a code line."""
+    page-number fields, so a "2" or a page number can neither make nor hide a code line.
+
+    Outside a detect pass this stays the light text-only path: `read_document` asks for
+    the text of every paragraph and must not pay for the full property record."""
     if _has_noise_ref(p):
         return paragraph_lines_text(p, skip=_noise_elements(p))
     return paragraph_lines_text(p)
@@ -80,66 +237,31 @@ def paragraph_lines_text(p, skip=None):
 
 
 def _para_format(p):
-    """(largest w:sz, first non-auto colour, set of non-auto colours) from ONE walk over the run properties.
-    Inside a detect pass the result is remembered per paragraph (a context variable, so it is thread-safe
-    and never survives the pass)."""
-    memo = _FORMAT_MEMO.get()
-    if memo is not None:
-        hit = memo.get(id(p))
-        if hit is not None and hit[0] is p:
-            return hit[1]
-    size, first, colors = None, None, set()
-    sz_tag, color_tag, rpr_tag = qn("w:sz"), qn("w:color"), qn("w:rPr")
-    val = qn("w:val")
-    for rpr in p.iter(rpr_tag):
-        sz = rpr.find(sz_tag)
-        if sz is not None and sz.get(val):
-            try:
-                number = int(sz.get(val))
-                size = number if size is None or number > size else size
-            except ValueError:
-                pass
-        col = rpr.find(color_tag)
-        if col is not None and col.get(val) and col.get(val).lower() != "auto":
-            upper = col.get(val).upper()
-            colors.add(upper)
-            if first is None:
-                first = upper
-    result = (size, first, colors)
-    if memo is not None:
-        memo[id(p)] = (p, result)
-    return result
+    """(largest w:sz, first non-auto colour, set of non-auto colours); the record behind it is
+    remembered per paragraph inside a detect pass (a context variable, so it is thread-safe and
+    never survives the pass)."""
+    rec = _para_props(p)
+    return rec.size, rec.color, rec.colors
 
 
 def _para_size(p):
-    return _para_format(p)[0]
+    return _para_props(p).size
 
 
 def _para_color(p):
-    return _para_format(p)[1]
+    return _para_props(p).color
 
 
 def _para_colors(p):
-    return set(_para_format(p)[2])
+    return set(_para_props(p).colors)
 
 
 def _shaded(p):
-    for el in [p] + list(p.iter()):
-        if el.tag == qn("w:shd"):
-            fill = el.get(qn("w:fill"))
-            if fill and fill.lower() not in ("auto", "clear", "none", "transparent", "ffffff", "000000"):
-                return True
-    return False
+    return _para_props(p).shaded
 
 
 def _bordered(p):
-    ppr = p.find(qn("w:pPr"))
-    if ppr is None:
-        return False
-    for name in ("w:pBdr",):
-        if ppr.find(qn(name)) is not None:
-            return True
-    return False
+    return _para_props(p).bordered
 
 
 def _leading_whitespace(p, text=None):

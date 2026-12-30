@@ -48,7 +48,8 @@ def test_qn_is_cached_and_unchanged():
 
 
 def test_detection_budget_on_a_3000_paragraph_document():
-    """A regression guard (it was ~0.5 s before caching), not a benchmark."""
+    """A regression guard, not a benchmark: 0.75 s before the one-walk property record,
+    0.36 s after (measured here), so 1.0 s leaves room for a slower machine."""
     d = docx.Document()
     for i in range(3000):
         if i % 10 < 4:
@@ -61,7 +62,7 @@ def test_detection_budget_on_a_3000_paragraph_document():
         data = {n: z.read(n) for n in z.namelist()}
     start = time.perf_counter()
     engine.detect_code_block_ranges(data)
-    assert time.perf_counter() - start < 3.0
+    assert time.perf_counter() - start < 1.0
 
 
 SNIPPETS = ["def f(x):", "    return x * 2", "SELECT * FROM t;", "<div class=\"a\">", "$ pip install x", "});", "x = 1", "}",
@@ -81,3 +82,78 @@ def test_cached_text_scoring_equals_the_uncached_functions(text):
 def test_cached_language_guess_equals_the_uncached_one(code):
     assert engine.guess_language(code) == engine.guess_language.__wrapped__(code)
     assert engine.guess_language(code, "text") == engine.guess_language.__wrapped__(code, "text")
+
+
+# --- Phase 2: one property walk per paragraph per pass ----------------------
+
+def _docx_data(paragraphs):
+    d = docx.Document()
+    for text, font in paragraphs:
+        r = d.add_paragraph(text).runs[0]
+        if font:
+            r.font.name = font
+    buffer = io.BytesIO()
+    d.save(buffer)
+    with zipfile.ZipFile(buffer) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def _ctx_with_root(data):
+    root = etree.fromstring(data["word/document.xml"])
+    body = list(root.find(engine.qn("w:body")))
+    return engine._build_detect_context(data, body), root, body
+
+
+def test_paragraph_properties_are_remembered_per_pass():
+    data = _docx_data([("x = 1", "Consolas"), ("plain sentence here", None), ("y = 2", "Consolas")])
+    ctx, _root, body = _ctx_with_root(data)
+    p = next(el for el in body if el.tag == engine.qn("w:p"))
+    assert engine._monospace(p, ctx) is True
+    assert id(p) in ctx.mono_cache               # the probe was remembered for this pass
+    assert engine._monospace(p, ctx) is True    # and the second probe is a cache hit
+
+
+def test_context_build_and_the_pass_share_the_format_memo():
+    data = _docx_data([("x = 1", "Consolas"), ("plain sentence here", None)])
+    ctx, _root, body = _ctx_with_root(data)
+    p = next(el for el in body if el.tag == engine.qn("w:p"))
+    assert id(p) in ctx.fmt_memo                 # already walked during the context build
+    assert engine._FORMAT_MEMO.get() is None     # but nothing outlives the build
+
+
+def test_detection_pass_reuses_the_context_format_memo():
+    data = _docx_data([("x = 1", "Consolas")] * 40 + [("plain sentence here", None)] * 40)
+    ctx, root, _body = _ctx_with_root(data)
+    before = len(ctx.fmt_memo)
+    engine.detect_code_block_ranges(data, context=ctx, root=root)
+    assert len(ctx.fmt_memo) == before           # the pass re-walked nothing
+
+
+def _walk_counting_root(data):
+    """Parse document.xml with elements that count subtree walks started AT a paragraph."""
+    walks = []
+    p_tag = engine.qn("w:p")
+
+    class _Counted(etree.ElementBase):
+        def iter(self, *args, **kwargs):
+            if self.tag == p_tag:
+                walks.append(args)
+            return super().iter(*args, **kwargs)
+
+    parser = etree.XMLParser()
+    parser.set_element_class_lookup(etree.ElementDefaultClassLookup(element=_Counted))
+    return etree.fromstring(data["word/document.xml"], parser), walks
+
+
+def test_one_detect_pass_walks_each_paragraph_once():
+    """The per-paragraph property record is built by ONE subtree walk and reused by
+    every consumer (format, mono, shading, noise, text). Before the fusion a pass
+    walked each paragraph 5x (plus 6-7 single-tag finds)."""
+    data = _docx_data([("    value_%d = compute(%d)" % (i, i), "Consolas" if i % 10 < 4 else None)
+                       for i in range(200)])
+    root, walks = _walk_counting_root(data)
+    n_paras = sum(1 for ch in root.find(engine.qn("w:body")) if ch.tag == engine.qn("w:p"))
+    engine.clear_read_document_cache()
+    engine.detect_code_block_ranges(data, root=root)
+    assert n_paras == 200
+    assert len(walks) <= 1.5 * n_paras, "%d walks for %d paragraphs" % (len(walks), n_paras)

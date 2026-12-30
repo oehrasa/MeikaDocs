@@ -18,6 +18,7 @@ from meikadocs.settings import VERSION
 from meikadocs.engine.pages import describe_body
 from meikadocs.engine.insert import insert_code
 from meikadocs.engine import (
+    batch as _batch_module,
     detection as _detection_module,
     edit as _edit_module,
     insert as _insert_module,
@@ -31,7 +32,7 @@ from meikadocs.engine import (
 # tests/tools patch engine.<name> directly, so this namespace must stay a
 # superset of the pre-split module's.
 for _module in (_ooxml_module, _detection_module, _package_module, _numbering_module,
-                _insert_module, _edit_module, _pages_module):
+                _insert_module, _edit_module, _pages_module, _batch_module):
     globals().update({_name: _value for _name, _value in vars(_module).items()
                       if not _name.startswith("__") and _name not in globals()})
 del _module
@@ -55,7 +56,12 @@ def main():
     ap.add_argument("--language", default="python", help="Pygments language name")
     ap.add_argument("--no-backup", action="store_true",
                     help="do not create a .bak when overwriting the original")
+    ap.add_argument("--batch", action="store_true",
+                    help="treat docx as a glob and apply the same insertion to every match")
     args = ap.parse_args()
+
+    if args.batch:
+        return _run_batch(args, ap)
 
     rows = describe_body(args.docx)
     if args.list:
@@ -91,6 +97,36 @@ def main():
           % (count, idx, args.out or args.docx))
     if backup_path:
         print("Backup:", backup_path)
+
+
+def _run_batch(args, ap):
+    """--batch: run the same insertion on every .docx matching the glob.
+
+    One failing document never stops the others; returns the failure count."""
+    if args.list:
+        ap.error("--list cannot be combined with --batch")
+    if args.out:
+        ap.error("--out cannot be combined with --batch")
+    if not args.code:
+        ap.error("a Python source file is required unless --list is used")
+    if args.after_index is None and not args.after_text:
+        ap.error("choose an insertion point with --after-index or --after-text")
+    paths = _batch_module.expand(args.docx)
+    if not paths:
+        ap.error("no documents match %s" % args.docx)
+    with open(args.code, encoding="utf-8") as f:
+        code = f.read()
+    results = _batch_module.insert_many(
+        paths, code, after_index=args.after_index, after_text=args.after_text,
+        backup=not args.no_backup, theme=args.theme, font=args.font,
+        size=args.size * 2, fill=args.background, language=args.language)
+    failures = 0
+    for path, ok, message, _count in results:
+        if not ok:
+            failures += 1
+        print("%s %s: %s" % ("ok  " if ok else "FAIL", path, message))
+    print("Updated %d of %d documents" % (len(results) - failures, len(results)))
+    return failures
 
 
 if __name__ == "__main__":

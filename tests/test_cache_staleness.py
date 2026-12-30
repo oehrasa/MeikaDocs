@@ -133,3 +133,139 @@ def test_has_noise_ref_matches_each_kind():
     for xml in ('<w:r><w:t>plain</w:t></w:r>', '<w:r><w:instrText> HYPERLINK "x" </w:instrText></w:r>',
                 '<w:fldSimple w:instr=" HYPERLINK x "><w:r><w:t>a</w:t></w:r></w:fldSimple>'):
         assert not engine._has_noise_ref(etree.fromstring("<w:p %s>%s</w:p>" % (W, xml)))
+
+
+# --- Phase 1: read_document result cache (content-keyed) ---------------------
+
+@pytest.fixture(autouse=True)
+def _clean_read_cache():
+    engine.clear_read_document_cache()
+    yield
+    engine.clear_read_document_cache()
+
+
+def _rewrite_document_xml(path, mutate):
+    """Apply mutate(root) to word/document.xml and rewrite the zip in place."""
+    with zipfile.ZipFile(path) as z:
+        data = {n: z.read(n) for n in z.namelist()}
+    root = etree.fromstring(data["word/document.xml"])
+    mutate(root)
+    data["word/document.xml"] = etree.tostring(root, xml_declaration=True, encoding="UTF-8",
+                                                standalone=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, payload in data.items():
+            z.writestr(name, payload)
+
+
+def _spy_detection(monkeypatch):
+    import meikadocs.engine.pages as pages
+    calls = []
+    real = pages.detect_code_block_ranges
+    def spy(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(pages, "detect_code_block_ranges", spy)
+    return calls
+
+
+def test_read_document_reuses_detection_for_unchanged_content(tmp_path, monkeypatch):
+    path = _save(_build(CODE, font="Consolas", size=9), tmp_path / "a.docx")
+    calls = _spy_detection(monkeypatch)
+    r1 = engine.read_document(path)
+    r2 = engine.read_document(path)
+    assert len(calls) == 1                      # the second read is a cache hit
+    assert r1[0] == r2[0] and r1[1] == r2[1] and r1[2] == r2[2]
+
+
+def test_read_document_recomputes_after_document_xml_change(tmp_path, monkeypatch):
+    path = _save(_build(CODE, font="Consolas", size=9), tmp_path / "a.docx")
+    calls = _spy_detection(monkeypatch)
+    assert engine.read_document(path)[2]
+    def make_prose(root):
+        for t in root.iter(engine.qn("w:t")):
+            t.text = "Ordinary prose that is certainly a sentence."
+    _rewrite_document_xml(path, make_prose)
+    assert not engine.read_document(path)[2]   # stale code flags must not survive
+    assert len(calls) == 2
+
+
+def test_read_document_recomputes_when_manual_marks_change(tmp_path, monkeypatch):
+    path = _save(_build(["Some words that are prose, marked by hand."], size=11), tmp_path / "a.docx")
+    calls = _spy_detection(monkeypatch)
+    plain = engine.read_document(path)[2]
+    marked = engine.read_document(path, manual_code=(2,))[2]
+    assert len(calls) == 2                      # marks are part of the key
+    assert not plain and 2 in marked
+
+
+def test_read_document_ignores_media_only_changes(tmp_path, monkeypatch):
+    path = _save(_build(CODE, font="Consolas", size=9), tmp_path / "a.docx")
+    calls = _spy_detection(monkeypatch)
+    first = engine.read_document(path)
+    with zipfile.ZipFile(path) as z:
+        data = {n: z.read(n) for n in z.namelist()}
+    data["word/media/new-image.bin"] = b"\x89PNG fake payload"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, payload in data.items():
+            z.writestr(name, payload)
+    second = engine.read_document(path)
+    assert len(calls) == 1                      # media is not read by read_document
+    assert first[2] == second[2]
+
+
+def test_read_document_cache_is_bounded(tmp_path):
+    for i in range(engine._READ_CACHE_MAX + 3):
+        d = docx.Document()
+        d.add_paragraph("Document number %d, a plain sentence." % i)
+        d.save(str(tmp_path / ("d%d.docx" % i)))
+        engine.read_document(tmp_path / ("d%d.docx" % i))
+    assert len(engine._READ_CACHE) <= engine._READ_CACHE_MAX
+
+
+def test_read_document_returns_copies_so_callers_cannot_corrupt_the_cache(tmp_path):
+    path = _save(_build(CODE, font="Consolas", size=9), tmp_path / "a.docx")
+    rows1, info1, flags1 = engine.read_document(path)
+    info1[0]["text"] = "MUTATED"
+    rows1.append((999, "junk", False))
+    flags1.clear()
+    rows2, info2, flags2 = engine.read_document(path)
+    assert info2[0]["text"] != "MUTATED"
+    assert (999, "junk", False) not in rows2
+    assert flags2
+
+
+def test_a_second_refresh_of_the_same_document_does_not_re_detect(tmp_path):
+    """The GUI refresh path re-reads the document; unchanged content must come from the
+    content-keyed cache instead of running the detector again."""
+    from test_gui_editor_undo import ready_app
+    from meikadocs.engine import pages as pages_mod
+
+    doc = tmp_path / "refresh.docx"
+    d = docx.Document()
+    d.add_paragraph("Intro paragraph that explains the topic in a plain sentence.")
+    for line in CODE:
+        r = d.add_paragraph().add_run(line)
+        r.font.name = "Consolas"
+    d.save(str(doc))
+
+    app = ready_app(tmp_path)
+    app.doc_var.set(str(doc))
+    engine.clear_read_document_cache()
+    calls = []
+    orig = pages_mod.detect_code_block_ranges
+
+    def counting(*a, **k):
+        calls.append(1)
+        return orig(*a, **k)
+
+    pages_mod.detect_code_block_ranges = counting
+    try:
+        app.refresh()                            # cold: one detection pass
+        first = len(calls)
+        app.refresh()                            # warm: content unchanged
+        second = len(calls)
+    finally:
+        pages_mod.detect_code_block_ranges = orig
+        app.destroy()
+    assert first >= 1, "the cold refresh should detect"
+    assert second == first, "the warm refresh re-ran the detector %d times" % (second - first)

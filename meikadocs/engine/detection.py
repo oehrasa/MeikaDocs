@@ -12,7 +12,7 @@ from pygments.lexers import guess_lexer
 from meikadocs.languages import LANGUAGES
 from meikadocs.engine.ooxml import (
     STYLES_PART, _FORMAT_MEMO, qn, _para_text, _para_size, _para_color, _para_colors,
-    _shaded, _bordered, _leading_whitespace, _has_noise_ref, read_style_fonts,
+    _para_props, _shaded, _bordered, _leading_whitespace, _has_noise_ref, read_style_fonts,
     paragraph_lines_text)
 
 SHELL_COMMANDS = frozenset("""ls cd rm mkdir cp mv cat grep find chmod echo git pip pip3 python
@@ -262,30 +262,21 @@ def guess_language(code, fallback="python"):
 
 
 def _monospace(p, context):
-    fonts = set()
-    for rpr in p.iter(qn("w:rPr")):
-        rf = rpr.find(qn("w:rFonts"))
-        if rf is not None:
-            for attr in ("ascii", "hAnsi", "cs"):
-                v = rf.get(qn("w:" + attr))
-                if v:
-                    fonts.add(v)
-    ppr = p.find(qn("w:pPr"))
-    if ppr is not None:
-        rpr = ppr.find(qn("w:rPr"))
-        if rpr is not None:
-            rf = rpr.find(qn("w:rFonts"))
-            if rf is not None:
-                for attr in ("ascii", "hAnsi", "cs"):
-                    v = rf.get(qn("w:" + attr))
-                    if v:
-                        fonts.add(v)
-        pstyle = ppr.find(qn("w:pStyle"))
-        if pstyle is not None and context and pstyle.get(qn("w:val")) in context.style_fonts:
-            f = context.style_fonts[pstyle.get(qn("w:val"))][0]
-            if f:
-                fonts.add(f)
-    return any(f in CODE_FONTS or any(k in f.lower() for k in MONO_FONT_HINTS) for f in fonts)
+    cache = getattr(context, "mono_cache", None) if context is not None else None
+    if cache is not None:
+        hit = cache.get(id(p))
+        if hit is not None and hit[0] is p:
+            return hit[1]
+    rec = _para_props(p)                    # the walk is shared with the other readers
+    fonts = rec.fonts
+    if context is not None and rec.pstyle and rec.pstyle in context.style_fonts:
+        f = context.style_fonts[rec.pstyle][0]
+        if f:
+            fonts = fonts | {f}
+    result = any(f in CODE_FONTS or any(k in f.lower() for k in MONO_FONT_HINTS) for f in fonts)
+    if cache is not None:
+        cache[id(p)] = (p, result)
+    return result
 
 
 @functools.lru_cache(maxsize=8192)
@@ -410,55 +401,60 @@ class _DetectContext:
         # per-paragraph neighbour signals filled during scoring
         self.neighbor_props = {}
         self.para_text_cache = {}
+        # per-paragraph properties walked once per pass (id(p) -> (p, value);
+        # the element reference keeps a recycled id from answering for a new one)
+        self.fmt_memo = {}
+        self.mono_cache = {}
 
 
 def _build_detect_context(data, body):
     ctx = _DetectContext()
-    children = list(body)
-    size_counts = {}
-    color_counts = {}
-    spacing = []
-    repeated = {}
+    # The size/colour walk below is remembered on the context: the detection
+    # pass that follows reads the same paragraphs and must not walk them again.
+    token = _FORMAT_MEMO.set(ctx.fmt_memo)
     try:
-        if STYLES_PART in data:
-            sroot = _safe_xml(data[STYLES_PART])
-            ctx.style_fonts = read_style_fonts(data, sroot)
-            for st in sroot.iter(qn("w:style")):
-                sid = st.get(qn("w:styleId"))
-                nm = st.find(qn("w:name"))
-                if sid:
-                    ctx.style_names[sid] = (nm.get(qn("w:val")) if nm is not None else sid)
-    except Exception:
-        pass
-    for p in children:
-        if p.tag != qn("w:p"):
-            continue
-        text = _para_text(p, ctx.para_text_cache)
-        if text.strip():
-            repeated[text.strip()] = repeated.get(text.strip(), 0) + 1
-        sz = _para_size(p)
-        n = max(1, len(text))
-        if sz is not None:
-            size_counts[sz] = size_counts.get(sz, 0) + n
-        col = _para_color(p)
-        if col:
-            color_counts[col] = color_counts.get(col, 0) + n
-        ppr = p.find(qn("w:pPr"))
-        if ppr is not None:
-            sp = ppr.find(qn("w:spacing"))
-            if sp is not None and sp.get(qn("w:before")):
-                try:
-                    spacing.append(int(sp.get(qn("w:before"))))
-                except ValueError:
-                    pass
-    if size_counts:
-        ctx.body_font_size = max(size_counts, key=size_counts.get)
-    if color_counts:
-        ctx.body_color = max(color_counts, key=color_counts.get)
-    if spacing:
-        spacing.sort()
-        ctx.body_spacing = spacing[len(spacing) // 2]
-    ctx.repeated = repeated
+        children = list(body)
+        size_counts = {}
+        color_counts = {}
+        spacing = []
+        repeated = {}
+        try:
+            if STYLES_PART in data:
+                sroot = _safe_xml(data[STYLES_PART])
+                ctx.style_fonts = read_style_fonts(data, sroot)
+                for st in sroot.iter(qn("w:style")):
+                    sid = st.get(qn("w:styleId"))
+                    nm = st.find(qn("w:name"))
+                    if sid:
+                        ctx.style_names[sid] = (nm.get(qn("w:val")) if nm is not None else sid)
+        except Exception:
+            pass
+        for p in children:
+            if p.tag != qn("w:p"):
+                continue
+            text = _para_text(p, ctx.para_text_cache)
+            if text.strip():
+                repeated[text.strip()] = repeated.get(text.strip(), 0) + 1
+            sz = _para_size(p)
+            n = max(1, len(text))
+            if sz is not None:
+                size_counts[sz] = size_counts.get(sz, 0) + n
+            col = _para_color(p)
+            if col:
+                color_counts[col] = color_counts.get(col, 0) + n
+            before = _para_props(p).before
+            if before is not None:
+                spacing.append(before)
+        if size_counts:
+            ctx.body_font_size = max(size_counts, key=size_counts.get)
+        if color_counts:
+            ctx.body_color = max(color_counts, key=color_counts.get)
+        if spacing:
+            spacing.sort()
+            ctx.body_spacing = spacing[len(spacing) // 2]
+        ctx.repeated = repeated
+    finally:
+        _FORMAT_MEMO.reset(token)
     ctx.manual_code = set(_MANUAL_CODE)
     ctx.manual_not_code = set(_MANUAL_NOT_CODE)
     return ctx
@@ -497,20 +493,14 @@ def _score_additive_signals(p, context, text, content, mono, shaded, pstyle_val)
     id_hit = bool(pstyle_val) and any(h in pstyle_val.lower() for h in CODE_STYLE_HINTS)
     if style_hit or id_hit:
         score += w["style"]
+    rec = _para_props(p)
     if shaded:
         score += w["shading"]
-    if _bordered(p):
+    if rec.bordered:
         score += w["border"]
     # tight spacing relative to body spacing
-    ppr2 = p.find(qn("w:pPr"))
-    if ppr2 is not None and context.body_spacing:
-        sp = ppr2.find(qn("w:spacing"))
-        if sp is not None and sp.get(qn("w:line")) is not None:
-            try:
-                if int(sp.get(qn("w:line"))) <= context.body_spacing:
-                    score += w["tight_spacing"]
-            except ValueError:
-                pass
+    if rec.line is not None and context.body_spacing and rec.line <= context.body_spacing:
+        score += w["tight_spacing"]
     # leading whitespace differs from body
     if _leading_whitespace(p, text):
         score += w["leading_whitespace"]
@@ -536,8 +526,7 @@ def _score_caps(p, text, content, mono, shaded, pstyle_val, score):
         if total_len and mono_len / total_len < 0.5 and content < 0.2:
             score = min(score, DETECTION_THRESHOLD - 0.01)
     # numbered/bulleted prose list is not code
-    ppr2 = p.find(qn("w:pPr"))
-    if ppr2 is not None and ppr2.find(qn("w:numPr")) is not None and content < 0.25:
+    if _para_props(p).numpr and content < 0.25:
         score = min(score, DETECTION_THRESHOLD - 0.01)
     return score
 
@@ -546,11 +535,7 @@ def _code_score(p, context):
     """8.4: 0..1 score for a single paragraph. 1.0 certain for CodeBlock or shaded+monospace."""
     if p.tag != qn("w:p"):
         return 0.0
-    ppr = p.find(qn("w:pPr"))
-    pstyle_val = None
-    if ppr is not None:
-        ps = ppr.find(qn("w:pStyle"))
-        pstyle_val = ps.get(qn("w:val")) if ps is not None else None
+    pstyle_val = _para_props(p).pstyle
     if pstyle_val == "CodeBlock":
         return 1.0
     text = _para_text(p, context.para_text_cache if context is not None else None)
@@ -601,9 +586,7 @@ def detect_code_block_ranges(data, context=None, manual_code=(), manual_not_code
 
 
 def _para_style_id(p):
-    ppr = p.find(qn("w:pPr"))
-    node = ppr.find(qn("w:pStyle")) if ppr is not None else None
-    return node.get(qn("w:val")) if node is not None else None
+    return _para_props(p).pstyle
 
 
 def _prose_line(text):
@@ -972,6 +955,8 @@ def _detect_code_block_ranges(data, context, manual_code, manual_not_code, root)
     body = root.find(qn("w:body"))
     children = list(body)
     ctx = context or _build_detect_context(data, children)
+    if _FORMAT_MEMO.get() is not ctx.fmt_memo:
+        _FORMAT_MEMO.set(ctx.fmt_memo)      # reuse the walk the context build already did
     _apply_manual_marks(ctx, children, manual_code, manual_not_code)
     paras = [(i, ch) for i, ch in enumerate(children) if ch.tag == qn("w:p")]
     _collect_neighbour_props(ctx, paras)
