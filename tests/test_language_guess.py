@@ -27,6 +27,13 @@ def test_html_with_class_attributes_is_not_python():
     assert engine.guess_language(html) == "html"
 
 
+def test_css_is_not_python_because_of_align_self():
+    css = ("*{box-sizing:border-box}"
+           "body{margin:0;color:#203047}"
+           ".form-action{align-self:end}\n")
+    assert engine.guess_language(css) == "css"
+
+
 def test_java_import_is_not_python():
     code = "import java.util.List;\npublic class Main {}"
     assert engine.guess_language(code) == "java"

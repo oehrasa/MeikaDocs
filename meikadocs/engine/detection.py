@@ -30,9 +30,19 @@ _MARKUP_START = re.compile(r"^\s*<(?:!doctype|\?xml|html|head|body|div|span|p|ta
                            re.I | re.M)
 
 
+# Python signals strong enough to win even when the indentation is broken. A bare
+# word like "self" is not one of them: CSS says `align-self:end`.
+_PY_HINT = re.compile(
+    r"\b(?:def|class)\s+\w|\bimport\s+\w|\bfrom\s+\w+\s+import\b|\bself\.\w|\belif\b|\blambda\b"
+)
+
+
 _SQL_HINT = re.compile(
     r"^\s*(select\b.+|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(table|index|view)\b|"
     r"alter\s+table\b|drop\s+(table|index|view)\b)", re.I | re.M)
+
+
+_CSS_HINT = re.compile(r"[.#]?[A-Za-z][\w-]*[^\n{};]*\{[^{}]*:[^{}]*\}", re.M)
 
 
 _LANG_MARKERS = (
@@ -239,7 +249,7 @@ def guess_language(code, fallback="python"):
             return language                 # before the keyword hint: Java/Go imports say "import" too
     if _MARKUP_START.search(code):
         return "html"                       # markup elsewhere (e.g. after a JS template literal? JS won above)
-    if re.search(r"\b(def|class|import|from|self|elif|lambda)\b", code):
+    if _PY_HINT.search(code):
         return "python"                     # also when the indentation is broken
     try:
         ast.parse(code)
@@ -248,6 +258,8 @@ def guess_language(code, fallback="python"):
         pass
     if _SQL_HINT.match("\n".join(_strip_invisible_prefix(line) for line in code.splitlines())):
         return "sql"
+    if _CSS_HINT.search(code):
+        return "css"                         # selector{prop:value} without a py hint above
     try:
         name = guess_lexer(code).name.lower().split()[0]
     except Exception:

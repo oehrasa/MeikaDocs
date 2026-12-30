@@ -312,6 +312,14 @@ class PreviewMixin:
         except Exception as exc:
             messagebox.showerror(i18n._('Edit code block'), str(exc))
             return
+        # the code box follows the block: a pseudocode or JavaScript block must not be
+        # checked (and highlighted) as one language just because the dropdown says python
+        try:
+            block_language = self._scan_code_blocks()[2].get(start)
+        except Exception:
+            block_language = None
+        if block_language in LANGUAGES:
+            self.lang_var.set(block_language)
         # extracted code for a programming language must be syntactically indented; preserve spaces/tabs otherwise
         try:
             from meikadocs.engine import repair as code_repair

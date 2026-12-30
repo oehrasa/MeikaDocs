@@ -4,6 +4,8 @@ import pytest
 from meikadocs.engine import document as engine
 from meikadocs.engine import markdown as md_code
 from test_preview_ux import _docx_with_code
+from test_editor_advanced import ready_app
+from test_engine import make_docx
 
 docx = pytest.importorskip("docx")
 
@@ -16,6 +18,26 @@ def _plain_doc(tmp_path):
     d.add_paragraph("Gamma.")
     d.save(str(path))
     return path
+
+
+def test_editing_a_non_python_block_sets_the_language(tmp_path):
+    """Replacing a pseudocode block must not be checked as Python just because the
+    dropdown still says python (reported as a false syntax warning)."""
+    app = ready_app(tmp_path)
+    try:
+        doc = make_docx(tmp_path / "pseudo.docx")
+        engine.insert_code(doc, "function buat_objek(form):\n    return form\n", 0,
+                           backup=False, language="text")
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.update()
+        app.selected = next(i for i, t, _im in app.rows if "buat_objek" in t)
+        app.edit_code_block()
+        app.update()
+        assert app.lang_var.get() != "python", app.lang_var.get()
+        assert "error" not in app.syntax_var.get().lower(), app.syntax_var.get()
+    finally:
+        app.destroy()
 
 
 def test_rewrite_paragraphs_batch(tmp_path):
