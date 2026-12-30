@@ -1033,9 +1033,12 @@ class PreviewMixin:
             self.preview.tag_add("codeband", band_start, "end-1c")
             self._tag_line_font(idx, content_start)
 
+    def _follows_document_font(self):
+        mode = getattr(self, "preview_font_var", None)
+        return mode is not None and mode.get() == "follow"
+
     def _render_plain_row(self, idx, text, image, info, block_lang):
-        line_start = self.preview.index("end-1c")
-        band_start = line_start if idx in self.code_flags else None
+        band_start = self.preview.index("end-1c") if idx in self.code_flags else None
         style = info.get("style") or ""
         if image:
             label, tag = i18n._("[IMAGE]"), "image"
@@ -1053,11 +1056,17 @@ class PreviewMixin:
         if idx in block_lang:
             label += "  [%s]" % block_lang[idx]
         self._insert_page_badge(info)
-        content_start = self.preview.index("end-1c")
-        self.preview.insert("end", display_text(label), tag)
-        if badge:
-            self.preview.insert("end", "  " + badge, "hbadge")
-        self.preview.insert("end", "\n")
+        # index() and a second insert are Tk round trips: only pay for them when
+        # the row needs that range (follow-document font tag, badge).
+        content_start = self.preview.index("end-1c") if self._follows_document_font() else None
+        if badge or tag:
+            self.preview.insert("end", display_text(label), tag)
+            if badge:
+                self.preview.insert("end", "  " + badge, "hbadge")
+            self.preview.insert("end", "\n")
+        else:
+            # a plain row: one insert covers the text and its newline
+            self.preview.insert("end", display_text(label) + "\n")
         if band_start is not None:
             self.preview.tag_add("codeband", band_start, "end-1c")
         self._tag_line_font(idx, content_start)

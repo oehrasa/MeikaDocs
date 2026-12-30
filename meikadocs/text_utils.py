@@ -66,6 +66,24 @@ def _validate_keybind(sequence):
                 and sequence.lower() not in _RESERVED_KEYBINDS)
 
 
+_DISPLAY_TEXT_CACHE = {}
+_DISPLAY_TEXT_CACHE_MAX = 4096
+
+
 def display_text(text):
-    """Hide icon-font (private use) and format characters that have no visible glyph."""
-    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Co", "Cf"))
+    """Hide icon-font (private use) and format characters that have no visible glyph.
+
+    Rendering asks for this once per preview row, so plain ASCII text (the common
+    case) returns without a per-character category look-up, and repeated strings
+    are remembered."""
+    if not text:
+        return text
+    if text.isascii():
+        return text
+    hit = _DISPLAY_TEXT_CACHE.get(text)
+    if hit is not None:
+        return hit
+    cleaned = "".join(ch for ch in text if unicodedata.category(ch) not in ("Co", "Cf"))
+    if len(_DISPLAY_TEXT_CACHE) < _DISPLAY_TEXT_CACHE_MAX:
+        _DISPLAY_TEXT_CACHE[text] = cleaned
+    return cleaned
