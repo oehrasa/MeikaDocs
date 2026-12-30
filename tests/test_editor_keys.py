@@ -500,3 +500,56 @@ def test_quote_prefix_limited_to_python(tmp_path):
     finally:
         if app is not None:
             app.destroy()
+
+
+def test_pasting_non_python_code_switches_the_language(tmp_path):
+    """Pasting HTML/CSS/JS while the dropdown still says python must follow the
+    paste, not warn 'syntax error on line 1' (user report). One-liners stay."""
+    app = ready_app(tmp_path)
+    try:
+        app.lang_var.set("python")
+        app.update()
+        app.clipboard_clear()
+        app.clipboard_append(
+            "*{box-sizing:border-box}\n"
+            "body{margin:0;color:#203047}\n"
+            ".form-action{align-self:end}\n")
+        app.code_text.event_generate("<<Paste>>")
+        app.update()
+        assert app.lang_var.get() == "css", app.lang_var.get()
+        assert "error" not in app.syntax_var.get().lower(), app.syntax_var.get()
+    finally:
+        if app is not None:
+            app.destroy()
+
+
+def test_pasting_python_keeps_the_python_language(tmp_path):
+    app = None
+    try:
+        app = ready_app(tmp_path)
+        app.lang_var.set("python")
+        app.update()
+        app.clipboard_clear()
+        app.clipboard_append("def f(x):\n    return x + 1\n")
+        app.code_text.event_generate("<<Paste>>")
+        app.update()
+        assert app.lang_var.get() == "python", app.lang_var.get()
+    finally:
+        if app is not None:
+            app.destroy()
+
+
+def test_pasting_a_one_liner_does_not_switch_the_language(tmp_path):
+    app = None
+    try:
+        app = ready_app(tmp_path)
+        app.lang_var.set("python")
+        app.update()
+        app.clipboard_clear()
+        app.clipboard_append("align-self:end\n")
+        app.code_text.event_generate("<<Paste>>")
+        app.update()
+        assert app.lang_var.get() == "python", app.lang_var.get()
+    finally:
+        if app is not None:
+            app.destroy()

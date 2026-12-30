@@ -1249,7 +1249,26 @@ class EditorMixin:
             self.code_text.replace("sel.first", "sel.last", text)
         else:
             self.code_text.insert("insert", text)
+        self._adapt_language_to_paste()
         return "break"
+
+    def _adapt_language_to_paste(self):
+        """Pasted code that is clearly another language follows the paste.
+
+        The dropdown stays when the text still parses as Python or guesses as
+        plain text, and a single line never flips it (the detector's one-liner
+        rule): a stray `align-self:end` is prose until proven otherwise."""
+        if (self.lang_var.get() or "").lower() not in ("python", "py", "python3"):
+            return
+        code = self._code_without_ghost()
+        lines = [line for line in code.splitlines() if line.strip()]
+        if len(lines) < 2 or engine.python_parses(code):
+            return
+        guessed = engine.guess_language(code)
+        if guessed in ("python", "text") or guessed not in LANGUAGES:
+            return
+        self.lang_var.set(guessed)
+        self.status.set(i18n._('Language switched to %s.') % guessed)
 
     def _index_to_offset(self, text, index):
         line, column = index.split(".")

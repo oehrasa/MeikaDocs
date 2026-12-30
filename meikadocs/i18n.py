@@ -282,6 +282,7 @@ _ID = {
     ' atomik; cadangan disimpan di backups/.',
     'JSON preset': 'Preset JSON',
     'Language of the code in the box': 'Bahasa kode di kotak',
+    'Language switched to %s.': 'Bahasa diganti ke %s.',
 
     'Latest status message — use Log… for the full se'
     'ssion history':
@@ -905,6 +906,7 @@ _ZH = {
     '开结果、帮助\n\n所有内容均原子写入；备份保存在 backups/ 中。',
     'JSON preset': 'JSON 预设',
     'Language of the code in the box': '代码框中代码的语言',
+    'Language switched to %s.': '已切换语言为 %s。',
 
     'Latest status message — use Log… for the full se'
     'ssion history': '最新状态消息 — 使用日志…查看完整会话历史',
