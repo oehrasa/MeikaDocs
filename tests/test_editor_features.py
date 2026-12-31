@@ -263,3 +263,57 @@ def test_ghost_disabled_by_default_does_not_appear(tmp_path):
     app._maybe_ghost()
     assert not app.code_text.tag_ranges("ghost")
     app.destroy()
+
+
+def _has_highlight(app):
+    return any(app.code_text.tag_ranges(tag) for tag in app._editor_tags)
+
+
+def test_paste_schedules_highlight_and_syntax_check(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        app.lang_var.set("python")
+        app.clear_code()
+        app._refresh_editor()
+        assert not _has_highlight(app)
+        app.code_text.clipboard_clear()
+        app.code_text.clipboard_append("def f(x):\n    return x + 1\n")
+        app._paste_code()
+        app._refresh_editor()
+        app.update_idletasks()
+        assert _has_highlight(app)
+        assert app.code_source.get().startswith("Source: pasted")
+    finally:
+        app.destroy()
+
+
+def test_code_edited_hook_schedules_highlight(tmp_path):
+    """Programmatic edits that call _on_code_edited must still be highlighted."""
+    app = ready_app(tmp_path)
+    try:
+        app.lang_var.set("python")
+        app.clear_code()
+        app._refresh_editor()
+        app.code_text.insert("1.0", "def f():\n    return 42\n")
+        app._on_code_edited()
+        app._refresh_editor()
+        app.update_idletasks()
+        assert _has_highlight(app)
+    finally:
+        app.destroy()
+
+
+def test_load_code_schedules_highlight_for_unknown_extension(tmp_path):
+    app = ready_app(tmp_path)
+    try:
+        app.lang_var.set("python")
+        app.clear_code()
+        app._refresh_editor()
+        src = tmp_path / "snippet.inc"
+        src.write_text("def f():\n    return 1\n", encoding="utf-8")
+        app._load_code(str(src))
+        app._refresh_editor()
+        app.update_idletasks()
+        assert _has_highlight(app)
+    finally:
+        app.destroy()

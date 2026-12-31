@@ -153,6 +153,7 @@ class EditorMixin:
         self.code_block_target = None
         self._update_code_block_state()
         self._schedule_syntax_check()
+        self._schedule_highlight()
         self.status.set(i18n._('Loaded %s (encoding %s)') % (os.path.basename(path), used_encoding))
 
     def browse_doc(self):
@@ -1250,6 +1251,7 @@ class EditorMixin:
         else:
             self.code_text.insert("insert", text)
         self._adapt_language_to_paste()
+        self._on_code_edited()
         return "break"
 
     def _adapt_language_to_paste(self):
@@ -1828,6 +1830,7 @@ class EditorMixin:
         if self.code_source.get().startswith("Source: none"):
             self.code_source.set("Source: pasted here")
         self._schedule_syntax_check()
+        self._schedule_highlight()
         self._update_action_states()
 
     def _schedule_syntax_check(self):
