@@ -5,14 +5,13 @@ import json
 import re
 import unicodedata
 
-from lxml import etree
 from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 from pygments.lexers import guess_lexer
 
 from meikadocs.languages import LANGUAGES
 from meikadocs.engine.ooxml import (
     STYLES_PART, _FORMAT_MEMO, qn, _para_text, _para_size, _para_color, _para_colors,
-    _para_props, _shaded, _bordered, _leading_whitespace, _has_noise_ref, read_style_fonts,
+    _para_props, _shaded, _leading_whitespace, _has_noise_ref, read_style_fonts,
     paragraph_lines_text)
 
 SHELL_COMMANDS = frozenset("""ls cd rm mkdir cp mv cat grep find chmod echo git pip pip3 python
