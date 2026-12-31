@@ -163,6 +163,13 @@ def test_heading_numbering_can_be_unified(tmp_path):
     assert info[1]["num_id"] == info[2]["num_id"] == master
 
 
+def test_heading_numbering_accepts_timestamped(tmp_path):
+    """The GUI calls it with timestamped=False; every edit helper takes it."""
+    doc = make_docx(tmp_path / "report.docx")
+    fixed, master = fix_heading_numbering(doc, backup=False, timestamped=False)
+    assert len(fixed) == 1 and master in ("1", "2")
+
+
 def test_edit_and_replace_code_block(tmp_path):
     doc = make_docx(tmp_path / "report.docx")
     count, _ = insert_code(doc, "a = 1\n", 0, backup=False)

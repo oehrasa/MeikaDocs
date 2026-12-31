@@ -592,7 +592,7 @@ def _set_num_pr(p, num_id, ilvl=0):
     numid_node.set(qn("w:val"), str(num_id))
 
 
-def fix_heading_numbering(docx_path, out=None, backup=True):
+def fix_heading_numbering(docx_path, out=None, backup=True, timestamped=True):
     """Unify headings of the same style onto one numbering instance.
 
     Returns (fixed_indexes, master_num_id). The most common numId per heading
@@ -640,7 +640,7 @@ def fix_heading_numbering(docx_path, out=None, backup=True):
     data["word/document.xml"] = etree.tostring(
         root, xml_declaration=True, encoding="UTF-8", standalone=True)
     target = out or docx_path
-    _finish_write(docx_path, target, infos, data, backup)
+    _finish_write(docx_path, target, infos, data, backup, timestamped=timestamped)
     master = max(masters)[1]
     return sorted(fixed), master
 

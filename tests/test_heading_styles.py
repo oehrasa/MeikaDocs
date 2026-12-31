@@ -116,3 +116,19 @@ def test_follow_mode_uses_resolved_heading_sizes(tmp_path):
         assert s1 > s3 > s2, (s1, s2, s3)
     finally:
         app.destroy()
+
+
+def test_fix_heading_lists_unifies_lists_from_the_gui(tmp_path):
+    """The Fix heads button must work (it once crashed on a stray kwarg)."""
+    doc = make_docx(tmp_path / "report.docx")
+    app = ready_app(tmp_path)
+    try:
+        app.doc_var.set(str(doc))
+        app.refresh()
+        app.fix_heading_lists()
+        assert "Fixed 1 headings" in app.status.get(), app.status.get()
+        work = app._current_document_path()
+        info = engine.describe_paragraphs(engine.load(work)[1])
+        assert info[1]["num_id"] == info[2]["num_id"]
+    finally:
+        app.destroy()

@@ -36,7 +36,7 @@ from meikadocs.pdf_view import PdfViewMixin, _remove_noise_occurrences  # noqa: 
 from meikadocs.preview import PreviewMixin  # noqa: E402
 from meikadocs.languages import LANGUAGES  # noqa: E402
 from meikadocs import i18n  # noqa: E402
-from meikadocs.sessions import SessionStore  # noqa: E402
+from meikadocs.sessions import SessionStore, sessions_root  # noqa: E402
 from meikadocs.language_colors import DEFAULT_LANGUAGE_COLOR, LANGUAGE_COLORS, ensure_contrast  # noqa: E402
 from meikadocs.editor import EditorMixin  # noqa: E402
 
@@ -1804,7 +1804,11 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.code_block_target = None
             self._update_code_block_state()
             self.refresh()
-        extra = "\nBackup saved as " + backup_path if backup_path else ""
+        extra = ""
+        if backup_path and not str(backup_path).startswith(sessions_root()):
+            # A session working-copy backup lives in the crash-recovery scratch
+            # folder; naming it would show an internal temp path to the user.
+            extra = "\nBackup saved as " + backup_path
         if batch_done:
             messagebox.showinfo(i18n._('Done'), i18n._('Replaced %d code blocks%s') % (batch_blocks, extra))
             self.status.set(i18n._('Replaced %d code blocks') % batch_blocks)
@@ -1822,7 +1826,7 @@ class App(EditorMixin, PreviewMixin, PdfViewMixin, TkinterDnD.Tk if DND_AVAILABL
             self.select_row(inserted_at, scroll=True)
             return
         messagebox.showinfo(i18n._('Done'), i18n._('Inserted %d highlighted lines after paragraph #%d\ninto %s%s')
-                            % (count, inserted_at, target, extra))
+                            % (count, inserted_at, self._display_path(target), extra))
         self.status.set(i18n._('Inserted %d lines into %s') % (count, os.path.basename(target)))
         self.select_row(inserted_at + 1, scroll=True)
 

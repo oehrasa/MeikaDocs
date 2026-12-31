@@ -6,7 +6,6 @@ import shutil
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from lxml import etree
 from meikadocs.engine.xmlsafe import fromstring as _safe_xml
 from PIL import Image, ImageTk
 
@@ -630,6 +629,15 @@ class PdfViewMixin:
             return work
         path = self.doc_var.get().strip()
         return path if path and os.path.isfile(path) else self.doc_var.get().strip()
+
+    def _display_path(self, path):
+        """Path to name in the UI: never the crash-recovery working copy."""
+        work = getattr(self, "_work_path", None)
+        if work and path and os.path.abspath(str(path)) == os.path.abspath(str(work)):
+            shown = self.doc_var.get().strip()
+            if shown:
+                return shown
+        return str(path)
 
     def _activate_document(self, path, keep_history=False):
         path = os.path.abspath(path)

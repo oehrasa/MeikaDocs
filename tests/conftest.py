@@ -95,6 +95,7 @@ _FILE_MARKERS = {
     "test_editor_features.py": ["editor"],
     "test_highlighting.py": ["editor"],
     "test_ui_audit.py": ["preview", "editor"],
+    "test_ui_paths.py": ["insert", "editor"],
 }
 
 
