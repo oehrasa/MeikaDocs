@@ -22,13 +22,13 @@ and keep every change recoverable. Built for lab reports edited in LibreOffice.
            └────────────► backups/ + undo snapshots ◄────┘
 ```
 
-<img width="750" src="docs/main-preview.png" alt="Main window with heading badges" align="center">
+<img width="750" src="docs/main-preview.png" alt="Main window with heading language badges and page numbers" align="center">
 
-https://github.com/user-attachments/assets/914f28fb-43ba-4a1b-bf5a-7a10537f337e
+*Main window: lab-report headings with language badges and page numbers.*
 
-*Demo: page badges, search & go-to, in-place edit with undo/redo, image + caption insertion.*
+<img width="750" src="docs/demo.gif" alt="Demo: inserting code, unifying heading lists, editing a code block in place, and saving" align="center">
 
-*Main window.*
+*Demo: open a lab report, insert code, unify heading lists, enable page numbers, edit a code block in place with a diff confirmation, and save.*
 
 ## Contents
 
